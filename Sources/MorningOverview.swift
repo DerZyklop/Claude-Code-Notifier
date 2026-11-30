@@ -474,6 +474,7 @@ enum MorningOverview {
 		text = withNewReviewTasks(input.appData[newReviewsKey] as? [NewReview] ?? [],
 			jiraBrowseURL: (input.data["jira"] as? [String: Any])?["browseURL"] as? String, in: text)
 		text = withDeleteTasks(input.appData[deleteTasksKey] as? [DeleteTask] ?? [], in: text)
+		text = withRemoteTasksMerged(in: text)
 		text = withWeekdayTasks(tasks(of: system), done: isSameDay ? doneWeekdayTasks(in: old) : [], in: text)
 		text = Report.hashLinksAsCode(in: subItemsIndented(in: text))
 		text = withMarks(othersTurn: input.appData[othersTurnKey] as? Set<Int> ?? [], stale: input.appData[staleKey] as? Set<Int> ?? [],
@@ -1680,6 +1681,42 @@ enum MorningOverview {
 		return parts.joined(separator: "\n## ")
 	}
 
+	/// The overview with one task for all open tasks of the subsection »Remote« of »Cleanup Work« that have the same reason,
+	/// e.g. »Delete `origin/a` and `origin/b`, because `origin/dev` has all its commits.« The merged task takes the place of
+	/// the first task with its reason. A task with sub-items stays as it is.
+	static func withRemoteTasksMerged(in overview: String) -> String {
+		var parts = overview.components(separatedBy: "\n## ")
+		guard let index = index(ofSection: cleanupSection, in: parts) else { return overview }
+		var lines = parts[index].components(separatedBy: "\n")
+		guard let heading = lines.firstIndex(where: { $0.hasPrefix("### ") && $0.dropFirst(4).lowercased() == "remote" }) else { return overview }
+		let end = lines[(heading + 1)...].firstIndex { $0.hasPrefix("### ") } ?? lines.count
+		// The branches of each reason, in the order of the tasks.
+		var branches: [String: [String]] = [:]
+		var first: [String: Int] = [:]
+		var merged = Set<Int>()
+		for line in heading..<end where lines[line].hasPrefix("- [ ] ") && !(lines.indices.contains(line + 1) && indent(of: lines[line + 1]) > 0) {
+			guard let key = taskKey(of: lines[line]), let names = deletedBranches(in: key),
+				let reason = firstGroup(of: #"^Delete `[^`]+`(?:(?:, | and )`[^`]+`)*, because (.+)$"#, in: key) else { continue }
+			branches[reason, default: []] += names
+			if first[reason] == nil { first[reason] = line } else { merged.insert(line) }
+		}
+		guard !merged.isEmpty else { return overview }
+		for (reason, line) in first {
+			let names = branches[reason]!.map { "`\($0)`" }
+			let list = names.count == 1 ? names[0] : names.dropLast().joined(separator: ", ") + " and " + names.last!
+			lines[line] = "- [ ] Delete \(list), because \(reason)"
+		}
+		parts[index] = lines.enumerated().filter { !merged.contains($0.offset) }.map(\.element).joined(separator: "\n")
+		return parts.joined(separator: "\n## ")
+	}
+
+	/// The branches that the task text deletes, e.g. `["origin/a", "origin/b"]` for »Delete `origin/a` and `origin/b`,
+	/// because …«, or `nil` for another text.
+	static func deletedBranches(in task: String) -> [String]? {
+		guard let list = firstGroup(of: #"^Delete (`[^`]+`(?:(?:, | and )`[^`]+`)*), because "#, in: task) else { return nil }
+		return matches(of: "`[^`]+`", in: list).map { String($0.dropFirst().dropLast()) }
+	}
+
 	/// The shell command that deletes the branches of `tasks`, the task texts of the branch subsection `subsection` of
 	/// »Cleanup Work«, or `nil` for another subsection or without a branch. `-D` also deletes a branch that git does not
 	/// see as merged, e.g. after a squash merge.
@@ -1703,7 +1740,7 @@ enum MorningOverview {
 				local.append(first)
 				if let upstream = firstGroup(of: "^Delete `[^`]+` and `([^`]+)`", in: task) { addUpstream(upstream) }
 			case "local": local.append(first)
-			case "remote": addUpstream(first)
+			case "remote": (deletedBranches(in: task) ?? [first]).forEach(addUpstream)
 			default: return nil
 			}
 		}

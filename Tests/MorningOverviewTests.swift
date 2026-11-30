@@ -1037,6 +1037,20 @@ extension ReportFixture {
 		#expect(MorningOverview.withoutDeleteCommands(in: result) == overview)
 	}
 
+	@Test func remoteTasksWithTheSameReasonGetMerged() {
+		let overview = "# Morning overview\n\n## Cleanup Work\n\n### Local\n\n- [ ] Delete `a`, because it is empty.\n- [ ] Delete `b`, because it is empty.\n\n"
+			+ "### Remote\n\n- [ ] Delete `origin/c`, because `origin/dev` has all its commits.\n- [ ] Delete `origin/d`, because it is empty.\n"
+			+ "- [x] Delete `origin/e`, because it is empty.\n- [ ] Delete `origin/f` and `origin/g`, because `origin/dev` has all its commits.\n"
+			+ "- [ ] Delete `origin/h`, because it is empty.\n\n## Optional Work\n"
+		let result = "# Morning overview\n\n## Cleanup Work\n\n### Local\n\n- [ ] Delete `a`, because it is empty.\n- [ ] Delete `b`, because it is empty.\n\n"
+			+ "### Remote\n\n- [ ] Delete `origin/c`, `origin/f` and `origin/g`, because `origin/dev` has all its commits.\n"
+			+ "- [ ] Delete `origin/d` and `origin/h`, because it is empty.\n- [x] Delete `origin/e`, because it is empty.\n\n## Optional Work\n"
+		#expect(MorningOverview.withRemoteTasksMerged(in: overview) == result)
+		#expect(MorningOverview.withRemoteTasksMerged(in: result) == result)
+		#expect(MorningOverview.deleteCommand(subsection: "remote", tasks: ["Delete `origin/c`, `origin/f` and `origin/g`, because it is empty."])
+			== "git push origin --delete c f g")
+	}
+
 	@Test func deleteCommandAtTheEndOfTheOverviewAndWithoutAnEnd() {
 		let overview = "# Morning overview\n\n## Cleanup Work\n\n### Remote\n\n- [ ] Delete `origin/a`, because it is empty.\n"
 		let result = "# Morning overview\n\n## Cleanup Work\n\n### Remote\n\n- [ ] Delete `origin/a`, because it is empty.\n\n"

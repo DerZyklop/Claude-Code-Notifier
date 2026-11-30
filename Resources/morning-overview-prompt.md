@@ -57,7 +57,7 @@ Bash runs only the commands that Claude Code knows as read-only. If one part of 
    - Branches to delete: put each task that deletes a branch into one of these subsections. Put the subsections at the end of »Cleanup Work«, below all other tasks, in this order. Leave out a subsection with no task. Also put each kept old task into its subsection.
      - `### Local & remote`: each branch from section 4 with an `upstream`, and `track` is not `[gone]`. Write »Delete `<branch>` and `<upstream>`, because <reason>.«
      - `### Local`: each other branch from section 4. Write »Delete `<branch>`, because <reason>.«
-     - `### Remote`: the `remoteBranches` in the JSON. These are branches of the user on `origin` with no local branch. A base branch in `mergedInto` has all their commits. Leave out the source branch of an open PR. Use the rule of section 4 for `empty: true`. Write »Delete `<name>`, because `<base>` has all its commits.«, or »…, because it is empty.«
+     - `### Remote`: the `remoteBranches` in the JSON. These are branches of the user on `origin` with no local branch. A base branch in `mergedInto` has all their commits. Leave out the source branch of an open PR. Use the rule of section 4 for `empty: true`. Write »Delete `<name>`, because `<base>` has all its commits.«, or »…, because it is empty.« The app merges the tasks with the same reason into one task.
    - Forgotten tickets: the IDs in `jira.forgotten`. These are the tickets of the user that are »In Progress« or »Untested« and in no sprint.
    - If `jira.error` exists, skip the forgotten tickets.
    - Write one task for each forgotten ticket, also for an »Untested« ticket. Example: »Put [PROJ-123] Short title into a sprint, or close it. It is »In Progress« and in no sprint.«
