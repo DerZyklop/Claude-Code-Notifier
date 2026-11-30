@@ -21,7 +21,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		running: { Report.all.filter(\.isRunning).map { ($0.kind.title, $0.runStarted) } },
 		open: { [weak self] session in
 			self?.menu.cancelTracking()
-			if session.isImportant { SessionStore.shared.silence(session.id) }
+			if session.isImportant || session.state == .asksYou { SessionStore.shared.silence(session.id) }
 			VSCodeWindows.shared.open(session)
 		})
 	private lazy var spinner = Spinner(button: statusItem.button!)
@@ -113,8 +113,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		let bubbleFrame = imageFrame.flatMap { frame in
 			layout.bubbleX.map { NSRect(x: frame.minX + $0, y: frame.midY - bubbleSize.height / 2, width: bubbleSize.width, height: bubbleSize.height) }
 		}
+		// A session that the user silenced on the card does not ring the bubble.
 		attention.show(count: layout.waiting, tint: isSilent ? Self.silentBubbleColor(isDark: isDark) : nil,
-			image: { Self.bubble(count: layout.waiting, color: $0) }, in: bubbleFrame)
+			rings: store.ringsBubble || simulation.waiting, image: { Self.bubble(count: layout.waiting, color: $0) }, in: bubbleFrame)
 		spinner.glow(with: attention)
 	}
 

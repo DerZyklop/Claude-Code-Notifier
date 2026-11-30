@@ -16,8 +16,11 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
 
 - **Menu bar icon:** always 70 pt wide. With two or more sessions, the icon shows their number, for example »×2«.
 - **Card:** one row for each session, with its state, title and running time. Sessions that ask you come first.
-  Archived sessions are not in the card. A click on a row opens the chat of the session in VS Code. The arrow keys
-  move through the rows, and Return opens the chat of the highlighted row.
+  Archived sessions are not in the card. A click on a row opens the chat of the session in VS Code. If the session
+  asks you or is important, the click also silences it for 3 minutes, or until its state changes. A right-click or a
+  ⌃-click on a row shows a second line below it, and the menu stays open. Its buttons silence only this session:
+  for 3, 15 or 30 minutes, for 1 hour, or until its state changes. While the session is silent, the line shows the
+  end, and »End« ends the silence. A second right-click hides the line. The arrow keys move through the rows, and Return opens the chat of the highlighted row.
   Between the texts, each row has a wave like the menu bar: green while the session works, purple for a running
   report, and still in a muted menu bar color for the other sessions.
 - **Keys:** the arrow keys also stop at the buttons of each report. There, the focus ring is on »Open«, ← and →

@@ -4,7 +4,7 @@ import QuartzCore
 
 /// The orange bubble of the waiting sessions, as a layer above the image of the button, so that it can move. It has the
 /// highest priority in the icon: it pops in when it appears, and then it rings once every ``ringInterval`` seconds
-/// until no session asks you anymore. With each ring, it glows from orange to dark red and back, and a halo grows out
+/// until no session asks you anymore, or until the user silenced each of them, see ``SessionStore/ringsBubble``. With each ring, it glows from orange to dark red and back, and a halo grows out
 /// from behind it and fades. The wave glows with it, see ``glow(_:normal:peak:)``. A calm sound plays with each round. Core Animation runs it in the window server, so the app does no work per frame.
 /// In silent mode, the bubble is gray and does not ring, see ``SilentMode``.
 @MainActor
@@ -48,8 +48,10 @@ final class AttentionBubble {
 	/// - Parameters:
 	///   - tint: The color of the bubble in silent mode, see ``SilentMode``. The bubble then only pops in. It does not
 	///     ring, and the chime and the light ring stop.
+	///   - rings: Without it, the bubble also only pops in, in its normal color, e.g. while the user silenced each
+	///     session that asks, see ``SessionStore/ringsBubble``.
 	///   - image: The bubble in the given color.
-	func show(count: Int, tint: NSColor? = nil, image: (NSColor) -> NSImage, in frame: NSRect?) {
+	func show(count: Int, tint: NSColor? = nil, rings: Bool = true, image: (NSColor) -> NSImage, in frame: NSRect?) {
 		guard count > 0, let frame else {
 			for sublayer in [halo, layer] {
 				sublayer.isHidden = true
@@ -80,7 +82,8 @@ final class AttentionBubble {
 		CATransaction.commit()
 
 		// A new count or color needs new pictures in the color animation, so the animations start again.
-		if isNewLook { attract(isNew: shownCount == 0, rings: tint == nil) }
+		let isRinging = tint == nil && rings
+		if isNewLook || isRinging != (ringStart != nil) { attract(isNew: shownCount == 0, rings: isRinging) }
 		shownCount = count
 		shownTint = tint
 	}

@@ -11,7 +11,7 @@ final class MenuClock: ObservableObject {
 }
 
 /// The sessions in the menu: a bordered card with a header and one row per session. The header names the status of
-/// the app on the right. With sessions of more than one project, a subheadline names the project above its sessions. On hover, a button in place of the state icon removes the session from the card, see ``SessionStore/hide(_:)``, and a check box at the end of the row marks the session as important, see ``Session/holdsRing``. The check box of an important session always shows. A click on a row opens the chat of the session in VS Code, and silences an important session for a time, see ``SessionStore/silence(_:for:)``. Each row has a wave between its texts, see ``RowWave``: green while the session works, purple for a report, else still.
+/// the app on the right. With sessions of more than one project, a subheadline names the project above its sessions. On hover, a button in place of the state icon removes the session from the card, see ``SessionStore/hide(_:)``, and a check box at the end of the row marks the session as important, see ``Session/holdsRing``. The check box of an important session always shows. A click on a row opens the chat of the session in VS Code, and silences an important session or a session that asks you for a time, see ``SessionStore/silence(_:for:)``. A right-click on a row shows the silence choices of the session below it, see ``silenceChoices``. Each row has a wave between its texts, see ``RowWave``: green while the session works, purple for a report, else still.
 /// The card is a stack of menu items, one for each ``Part``, so that the arrow keys reach each session, see
 /// ``SessionCardItems``. This view shows the part at one place of the stack.
 struct SessionCard: View {
@@ -26,6 +26,8 @@ struct SessionCard: View {
 	var hide: (Session) -> Void = { _ in }
 	/// Marks the session as important or removes the mark, see ``SessionStore/toggleImportant(_:)``.
 	var toggleImportant: (Session) -> Void = { _ in }
+	/// Silences the session for a time in seconds, or ends its silence for `nil`, see ``SessionStore/silence(_:for:)``.
+	var silence: (Session, TimeInterval?) -> Void = { _, _ in }
 	/// Whether the pointer is on the menu item.
 	@State private var isHovered = false
 
@@ -39,6 +41,8 @@ struct SessionCard: View {
 			case empty(hasHidden: Bool)
 			case headline(project: String, isFirst: Bool)
 			case session(Session)
+			/// The silence choices below the row of a session, with the end of its silence.
+			case silence(Session, end: Date?)
 		}
 
 		var content: Content
@@ -55,7 +59,7 @@ struct SessionCard: View {
 		func hasHeight(of other: Part) -> Bool {
 			guard hasDivider == other.hasDivider, isLast == other.isLast else { return false }
 			switch (content, other.content) {
-			case (.header, .header), (.report, .report), (.empty, .empty), (.session, .session): return true
+			case (.header, .header), (.report, .report), (.empty, .empty), (.session, .session), (.silence, .silence): return true
 			case (.headline(_, let isFirst), .headline(_, let otherIsFirst)): return isFirst == otherIsFirst
 			default: return false
 			}
@@ -63,9 +67,10 @@ struct SessionCard: View {
 	}
 
 	/// The parts of the card from the top: the header, the running reports, then the sessions by ``groups(_:order:)``.
-	/// `running` has the title and the start of each running report.
+	/// `running` has the title and the start of each running report. `silenceRow` names the session whose row has the
+	/// silence choices below it, with the end of its silence.
 	static func parts(sessions: [Session], order: [String] = [], running: [(title: String, started: Date?)] = [],
-		hasHidden: Bool = false) -> [Part] {
+		hasHidden: Bool = false, silenceRow: (id: String, end: Date?)? = nil) -> [Part] {
 		var parts = [Part(content: .header)]
 		for (index, report) in running.enumerated() {
 			parts.append(Part(content: .report(title: report.title, started: report.started), hasDivider: index > 0))
@@ -82,6 +87,7 @@ struct SessionCard: View {
 			}
 			for (index, session) in group.sessions.enumerated() {
 				parts.append(Part(content: .session(session), hasDivider: index > 0 || needsDivider))
+				if let silenceRow, silenceRow.id == session.id { parts.append(Part(content: .silence(session, end: silenceRow.end))) }
 				needsDivider = false
 			}
 		}
@@ -122,6 +128,8 @@ struct SessionCard: View {
 			projectHeadline(project, isFirst: isFirst)
 		case .session(let session):
 			row(session)
+		case .silence(let session, let end):
+			silenceRow(session, end: end)
 		}
 	}
 
@@ -221,12 +229,47 @@ struct SessionCard: View {
 		)
 	}
 
-	/// A running report, with a purple hourglass and a purple wave like the menu bar during a report.
+	/// The times of the silence choices, in seconds, with their titles. An infinite time lasts until the state changes.
+	static let silenceChoices: [(title: String, seconds: TimeInterval)] = [("3m", SessionStore.silenceDuration),
+		("15m", 900), ("30m", 1800), ("1h", 3600), ("Until change", .infinity)]
+
+	/// The text in front of the silence choices: the end of the silence, or what the choices do.
+	static func silenceText(end: Date?) -> String {
+		guard let end else { return "Silent for" }
+		return end == .distantFuture ? "Silent until it changes" : "Silent until \(end.formatted(date: .omitted, time: .shortened))"
+	}
+
+	/// The silence choices of a session: no red lights, no sound and no ring of the bubble for this session. A session
+	/// that is silent gets a button that ends the silence.
+	private func silenceRow(_ session: Session, end: Date?) -> some View {
+		VStack(alignment: .leading, spacing: 4) {
+			HStack(spacing: 8) {
+				Image(systemName: "bell.slash")
+					.frame(width: 22)
+				Text(Self.silenceText(end: end))
+				Spacer(minLength: 4)
+				if end != nil { Button("End") { silence(session, nil) } }
+			}
+			.foregroundStyle(.secondary)
+			HStack(spacing: 4) {
+				ForEach(Self.silenceChoices, id: \.title) { choice in
+					Button(choice.title) { silence(session, choice.seconds) }
+				}
+			}
+		}
+		.controlSize(.small)
+		.font(.system(size: NSFont.smallSystemFontSize))
+		.padding(.horizontal, 6)
+		.padding(.bottom, 5)
+	}
+
+	/// A running report, with a purple wave like the menu bar during a report. The hourglass keeps the text color, like
+	/// the one of a working session.
 	private func reportRow(title: String, started: Date?) -> some View {
 		HStack(alignment: .center, spacing: 8) {
 			Image(systemName: SessionState.working.symbol)
 				.rowIcon()
-				.foregroundStyle(Color(nsColor: Spinner.reportColor))
+				.foregroundStyle(SessionState.working.color)
 				.help("updating the report")
 			Text(title)
 				.lineLimit(1)

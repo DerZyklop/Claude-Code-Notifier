@@ -10,6 +10,8 @@ final class MenuItemKeyView: NSView {
 
 	/// Handles a key while the view takes the keys, and tells whether it did. The menu gets the other keys.
 	var handle: (NSEvent) -> Bool = { _ in false }
+	/// Handles a ⌃-click on the view. `nil` gives the click to the content. An open menu gives no right-click to the view.
+	var rightClick: ((NSEvent) -> Void)?
 	/// Whether the item is highlighted. Only then, the view takes the keys: a menu that opens highlights the item of
 	/// the first view that takes them.
 	var takesKeys = false {
@@ -45,6 +47,21 @@ final class MenuItemKeyView: NSView {
 
 	override func keyDown(with event: NSEvent) {
 		if !handleKey(event) { super.keyDown(with: event) }
+	}
+
+	/// Else the content takes the ⌃-click.
+	override func hitTest(_ point: NSPoint) -> NSView? {
+		if rightClick != nil, NSApp.currentEvent.map(Self.isControlClick) == true, frame.contains(point) { return self }
+		return super.hitTest(point)
+	}
+
+	override func mouseDown(with event: NSEvent) {
+		if let rightClick, Self.isControlClick(event) { rightClick(event) } else { super.mouseDown(with: event) }
+	}
+
+	/// A left click with ⌃ and no other modifier key, which macOS treats as a right-click.
+	static func isControlClick(_ event: NSEvent) -> Bool {
+		event.type == .leftMouseDown && event.modifierFlags.intersection([.command, .option, .control, .shift]) == .control
 	}
 }
 

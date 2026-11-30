@@ -132,6 +132,49 @@ private struct ItemsFixture {
 		#expect(fixture.heights.allSatisfy { $0 > 0 && $0 == $0.rounded() })
 	}
 
+	@Test func aRightClickShowsTheSilenceChoicesBelowTheRowAndTheMenuStaysOpen() throws {
+		let fixture = try ItemsFixture(states: [.yourTurn, .yourTurn], cwds: ["/tmp/one", "/tmp/one"])
+		let session = try #require(fixture.items.model.parts[1].session)
+		fixture.items.toggleSilenceRow(for: session)
+		#expect(fixture.items.model.parts[2].content == .silence(session, end: nil))
+		#expect(fixture.menu.items.count == 6)
+		// The arrow keys skip the choices.
+		#expect(fixture.items.items.map(\.isEnabled) == [false, true, false, true])
+		fixture.items.toggleSilenceRow(for: session)
+		#expect(fixture.menu.items.count == 5)
+	}
+
+	@Test func aSilenceChoiceSilencesOnlyItsSessionAndHidesTheChoices() throws {
+		let fixture = try ItemsFixture(states: [.yourTurn, .yourTurn], cwds: ["/tmp/one", "/tmp/one"])
+		let session = try #require(fixture.items.model.parts[1].session)
+		fixture.items.toggleSilenceRow(for: session)
+		fixture.items.silence(session, for: 1800)
+		let end = try #require(fixture.sessions.store.silences[session.id]?.end)
+		#expect(abs(end.timeIntervalSinceNow - 1800) < 5)
+		#expect(fixture.sessions.store.silences.count == 1)
+		#expect(fixture.items.silenceRowID == nil)
+		#expect(fixture.menu.items.count == 5)
+		// The choices of a silent session name the end of the silence.
+		fixture.items.toggleSilenceRow(for: session)
+		#expect(fixture.items.model.parts[2].content == .silence(session, end: end))
+		fixture.items.silence(session, for: nil)
+		#expect(fixture.sessions.store.silences.isEmpty)
+	}
+
+	@Test func onlyOneRowShowsTheSilenceChoices() throws {
+		let fixture = try ItemsFixture(states: [.yourTurn, .yourTurn], cwds: ["/tmp/one", "/tmp/one"])
+		let (first, second) = (try #require(fixture.items.model.parts[1].session), try #require(fixture.items.model.parts[2].session))
+		fixture.items.toggleSilenceRow(for: first)
+		fixture.items.toggleSilenceRow(for: second)
+		#expect(fixture.items.model.parts.map(\.content).filter { if case .silence = $0 { true } else { false } } == [.silence(second, end: nil)])
+	}
+
+	@Test func theSilenceTextNamesTheEnd() {
+		#expect(SessionCard.silenceText(end: nil) == "Silent for")
+		#expect(SessionCard.silenceText(end: .distantFuture) == "Silent until it changes")
+		#expect(SessionCard.silenceText(end: Date()).hasPrefix("Silent until "))
+	}
+
 	@Test func theArrowKeysStopOnlyAtTheSessions() throws {
 		let fixture = try ItemsFixture(states: [.working, .yourTurn], cwds: ["/tmp/one", "/tmp/two"])
 		// The header and the two headlines are not enabled.

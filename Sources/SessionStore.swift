@@ -413,7 +413,7 @@ final class SessionStore: ObservableObject {
 	/// A silenced session does not hold the ring for this many seconds, see ``silence(_:for:)``.
 	nonisolated static let silenceDuration = 180.0
 
-	/// The silence of an important session: until `end`, or until the shown state of the session is not `state`.
+	/// The silence of a session: until `end`, or until the shown state of the session is not `state`.
 	struct Silence: Equatable {
 		let end: Date
 		let state: SessionState
@@ -423,10 +423,15 @@ final class SessionStore: ObservableObject {
 	@Published private(set) var silences: [String: Silence] = [:]
 
 	/// Silences the session for `duration` seconds, e.g. when the user opens it on the card: it does not hold the ring,
-	/// see ``holdsRing``. The silence ends early when the session gets another shown state, e.g. when the user continues
-	/// it. A new silence replaces the old one.
+	/// see ``holdsRing``, and it does not ring the bubble, see ``ringsBubble``. The silence ends early when the session
+	/// gets another shown state, e.g. when the user continues it or answers its question. A new silence replaces the old one.
+	/// With an infinite `duration`, only the change of the shown state ends the silence.
 	func silence(_ id: String, for duration: TimeInterval = SessionStore.silenceDuration) {
 		guard let state = sessions[id]?.shownState else { return }
+		guard duration.isFinite else {
+			silences[id] = Silence(end: .distantFuture, state: state)
+			return
+		}
 		let end = Date().addingTimeInterval(duration)
 		silences[id] = Silence(end: end, state: state)
 		let timer = Timer(timeInterval: duration, repeats: false) { [weak self] _ in
@@ -439,10 +444,21 @@ final class SessionStore: ObservableObject {
 		RunLoop.main.add(timer, forMode: .common)
 	}
 
-	/// Whether an important session on the card is idle and not silenced: the red ring, the red wave and the sound
+	/// Ends the silence of the session, see ``silence(_:for:)``.
+	func unsilence(_ id: String) {
+		silences[id] = nil
+	}
+
+	/// Whether an important session on the card waits for you and is not silenced: the red ring, the red wave and the sound
 	/// then stay on, see ``Session/holdsRing``.
 	var holdsRing: Bool {
 		sortedSessions.contains { $0.holdsRing && silences[$0.id] == nil }
+	}
+
+	/// Whether a session asks you and is not silenced: the bubble then rings, with its sound and the ring of the lights,
+	/// see ``AttentionBubble``.
+	var ringsBubble: Bool {
+		sessions.values.contains { $0.state == .asksYou && silences[$0.id] == nil }
 	}
 
 	/// Sends a notification of the given kind, also while the notifications are muted.

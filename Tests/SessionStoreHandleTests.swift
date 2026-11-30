@@ -823,6 +823,28 @@ private struct Fixture {
 		#expect(!fixture.store.holdsRing)
 	}
 
+	@Test func endlessSilenceLastsUntilTheStateChanges() throws {
+		let fixture = try Fixture()
+		defer { fixture.cleanUp() }
+		try fixture.add(.yourTurn, id: "s1")
+		fixture.store.toggleImportant("s1")
+		fixture.store.silence("s1", for: .infinity)
+		#expect(fixture.store.silences["s1"]?.end == .distantFuture)
+		#expect(!fixture.store.holdsRing)
+		fixture.store.handle(hookJSON("UserPromptSubmit"))
+		#expect(fixture.store.silences.isEmpty)
+	}
+
+	@Test func unsilenceEndsTheSilenceAtOnce() throws {
+		let fixture = try Fixture()
+		defer { fixture.cleanUp() }
+		try fixture.add(.yourTurn, id: "s1")
+		fixture.store.toggleImportant("s1")
+		fixture.store.silence("s1", for: 60)
+		fixture.store.unsilence("s1")
+		#expect(fixture.store.holdsRing)
+	}
+
 	@Test func silenceEndsWhenTheUserContinuesTheSession() throws {
 		let fixture = try Fixture()
 		defer { fixture.cleanUp() }
@@ -855,6 +877,36 @@ private struct Fixture {
 		fixture.store.toggleImportant("s1")
 		fixture.store.toggleImportant("s1")
 		#expect(fixture.store.holdsRing)
+	}
+
+	@Test func silenceStopsTheBubbleOfASessionThatAsksForATime() async throws {
+		let fixture = try Fixture()
+		defer { fixture.cleanUp() }
+		try fixture.add(.asksYou, id: "s1")
+		#expect(fixture.store.ringsBubble)
+		fixture.store.silence("s1", for: 0.1)
+		#expect(!fixture.store.ringsBubble)
+		#expect(try await waitUntil { fixture.store.ringsBubble })
+	}
+
+	@Test func silenceOfOneAskingSessionKeepsTheBubbleOfAnother() throws {
+		let fixture = try Fixture()
+		defer { fixture.cleanUp() }
+		try fixture.add(.asksYou, id: "s1")
+		try fixture.add(.asksYou, id: "s2")
+		fixture.store.silence("s1")
+		#expect(fixture.store.ringsBubble)
+	}
+
+	@Test func silenceEndsWhenTheUserAnswersTheQuestion() throws {
+		let fixture = try Fixture()
+		defer { fixture.cleanUp() }
+		try fixture.add(.asksYou, id: "s1")
+		fixture.store.silence("s1")
+		fixture.store.handle(hookJSON("PostToolUse"))
+		#expect(fixture.store.silences.isEmpty)
+		fixture.store.handle(hookJSON("PreToolUse", ["tool_name": "AskUserQuestion"]))
+		#expect(fixture.store.ringsBubble)
 	}
 
 	@Test func importantSessionComesFirstInTheList() throws {
