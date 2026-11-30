@@ -144,6 +144,7 @@ Rules:
   - Below the title line, write each next action as a sub-item `    - [ ] `, indented with 4 spaces. Each sub-item is one line.
   - A next action is a command that the user can do: »Merge it.«, »Answer Milad's question.« A fact alone is no next action. Never write a sub-item that only tells a state, for example »Milad and Rui approved it. The pipeline is green.«
   - If a fact is necessary, put it into the next action that needs it, as a condition or a reason: »If the visual test stays green, merge it.«, »Pull first, because the local branch is 2 commits behind.«
+  - Never write a next action that asks the user to fix a typo in the description of a ticket or a PR. Also do not write such a step as a part of another next action. If an old task has such a next action, write the task again without it, and do not use KEEP for this task.
 - In each section, sort the tasks by these criteria. A task that meets an earlier criterion comes first. Among tasks with the same criteria, the easier task comes first.
   1. The task blocks a colleague. A PR with `waitsForMyReview: true` in the JSON always counts. Other examples: an answer to a colleague's question, or a ticket that a colleague's ticket depends on.
   2. A colleague already reviewed the PR. In the JSON, a reviewer has `approved: true` or a `state`.

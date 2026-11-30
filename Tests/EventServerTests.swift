@@ -225,9 +225,7 @@ private final class RunningServer: @unchecked Sendable {
 
 @Suite struct EventServerStartTests {
 	@Test func reportsReadyOnce() async throws {
-		let server = RunningServer(port: try freePort())
-		try await waitFor { !server.states.isEmpty }
-		#expect(server.states == [nil])
+		let server = try await RunningServer.ready()
 		#expect(try await server.eventsAfterOneMore() == [])
 		#expect(server.states == [nil])
 	}
