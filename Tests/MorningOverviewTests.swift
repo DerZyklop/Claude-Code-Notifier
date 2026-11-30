@@ -39,12 +39,26 @@ extension ReportFixture {
 		try "# Morning overview\n\nUpdated: \(time)\n".write(to: fileURL, atomically: true, encoding: .utf8)
 	}
 
-	/// - Parameter frontendMerge: The merged pull request 20 changes a frontend file.
-	nonisolated static func morningBody(of request: URLRequest, frontendMerge: Bool = false) -> Data {
+	/// The account ID of the user on the fake Bitbucket.
+	nonisolated static let accountID = "557058:me"
+
+	/// - Parameters:
+	///   - frontendMerge: The merged pull request 20 changes a frontend file.
+	///   - mention: The pull request 30 got comments on the Tuesday of the tests, and Rui mentions the user in one of them.
+	nonisolated static func morningBody(of request: URLRequest, frontendMerge: Bool = false, mention: Bool = false) -> Data {
 		if request.url!.host != Bitbucket.host { return jiraBody(of: request) }
 		let path = request.url!.path
+		if path == "/2.0/user" { return try! JSONSerialization.data(withJSONObject: ["account_id": accountID]) }
 		let isMerged = request.url!.query?.contains("MERGED") == true
-		let values: [[String: Any]] = if isMerged {
+		// The pull requests that changed in the time of the mentions.
+		let isForMentions = request.url!.query?.contains("q=updated_on") == true
+		let values: [[String: Any]] = if isForMentions {
+			mention ? [["id": 30, "comment_count": 3], ["id": 31, "comment_count": 0]] : []
+		} else if path.hasSuffix("/30/comments") {
+			[mentionComment(1, by: "Pipeline", type: "app_user", at: "06:40"), mentionComment(2, by: "Rui", at: "06:30"),
+				["content": ["raw": "No mention", "html": "<p>No mention</p>"], "user": ["display_name": "Rui", "type": "user"],
+					"created_on": "2026-10-27T06:20:00.000000+00:00", "links": ["html": ["href": "https://bb/30#comment-3"]]]]
+		} else if isMerged {
 			[
 				["id": 20, "title": "Frontend fix", "author": ["display_name": "Rui"], "links": ["html": ["href": "https://bb/20"]],
 					"participants": [["user": ["display_name": "Nils"], "approved": false, "state": NSNull()]]],
@@ -77,6 +91,15 @@ extension ReportFixture {
 			]
 		}
 		return bitbucketPage(values)
+	}
+
+	/// A comment on the fake Bitbucket that mentions the user, at `time` of the Tuesday of the tests.
+	nonisolated static func mentionComment(_ id: Int, by author: String, type: String = "user", account: String = "557058:other", at time: String,
+		text: String = "Can you check &lt;app-list&gt; here?") -> [String: Any] {
+		["content": ["raw": "@{\(accountID)} raw text",
+			"html": "<p><span class=\"ap-mention ap-mention-me\" data-atlassian-id=\"\(accountID)\">@Nils</span> \(text)</p>"],
+			"user": ["display_name": author, "type": type, "account_id": account], "created_on": "2026-10-27T\(time):00.123456+00:00",
+			"links": ["html": ["href": "https://bb/30#comment-\(id)"]]]
 	}
 }
 
@@ -185,7 +208,8 @@ extension ReportFixture {
 		#expect(stats.contains("Started: 2026-10-27 07:00\nResult: Ready\nTotal: "))
 		// »Plans« depends on the plans folder of this machine.
 		#expect(fixture.report.steps.map(\.name).filter { $0 != "Plans" } == ["Git user name", "Local branches", "Git workspaces", "Remote branches",
-			"Bitbucket login", "Open pull requests", "Merges of other devs", "Sessions", "Jira", "Collect", "Claude run", "Render", "Write file"])
+			"Bitbucket login", "Open pull requests", "Merges of other devs", "Sessions", "Jira", "Mentions", "Collect", "Claude run", "Render",
+			"Write file"])
 		for name in fixture.report.steps.map(\.name) { #expect(stats.contains("| \(name) | ")) }
 	}
 
@@ -276,7 +300,7 @@ extension ReportFixture {
 		await fixture.report.update()
 		let text = try String(contentsOf: fixture.fileURL, encoding: .utf8)
 		#expect(text.contains("Updated: 2026-10-27 07:00\n\(fixture.vsCodeLink)\n\n\(notes)\n## Daily\n\n- [ ] Mail\n    - [ ] Inbox\n- [ ] Slack\n\n## 0 × Their"))
-		#expect(try #require(fixture.claudeRun?.arguments[4]).contains("»My Notes«, »Daily«, »Other Devs' Merges« and »Notifier App«"))
+		#expect(try #require(fixture.claudeRun?.arguments[4]).contains("»My Notes«, »Daily«, »Mentions«, »Other Devs' Merges« and »Notifier App«"))
 	}
 
 	@Test func secondUpdateKeepsTheTaskThatTheUserAdded() async throws {
@@ -305,7 +329,7 @@ extension ReportFixture {
 		#expect(text.contains("Nothing open.\n\n## Other Devs' Merges\n\n- [ ] [`#20`](https://bb/20) Frontend fix, by Rui\n"
 			+ "- [ ] [`#6`](https://bb/6) Open, by Rui\n"))
 		#expect(try fixture.input["Other Devs' Merges"] == nil)
-		let query = try #require(fixture.log.requests.first { $0.url!.query?.contains("MERGED") == true }?.url?.query)
+		let query = try #require(fixture.log.requests.first { $0.url!.query?.contains("q=state%3D%22MERGED") == true }?.url?.query)
 		#expect(query.range(of: #"q=state%3D%22MERGED%22%20AND%20updated_on%20%3E%202026-10-2\dT\d\d:00:00%2B00:00"#, options: .regularExpression) != nil)
 	}
 
@@ -365,7 +389,7 @@ extension ReportFixture {
 		})
 		defer { fixture.cleanUp() }
 		await fixture.report.update()
-		#expect(fixture.log.requests.count == 16)
+		#expect(fixture.log.requests.count == 20)
 		#expect(fixture.report.failure == nil)
 		#expect(fixture.claudeRun != nil)
 	}
@@ -409,7 +433,10 @@ extension ReportFixture {
 		defer { fixture.cleanUp() }
 		await fixture.report.update()
 		let requests = fixture.log.requests
-		let paths = requests.map { $0.url!.path.replacingOccurrences(of: "/2.0/repositories/ws/repo", with: "") }
+		// The requests of the mentions run at the same time as the others.
+		let forMentions = requests.filter { $0.url!.path == "/2.0/user" || $0.url!.query?.contains("q=updated_on") == true }
+		#expect(Set(forMentions.map { $0.url!.path }) == ["/2.0/user", "/2.0/repositories/ws/repo/pullrequests"])
+		let paths = requests.filter { !forMentions.contains($0) }.map { $0.url!.path.replacingOccurrences(of: "/2.0/repositories/ws/repo", with: "") }
 		// The details of a pull request come at the same time, in any order.
 		#expect(paths.first == "/pullrequests")
 		#expect(Set(paths[1...4]) == ["/pullrequests/12/tasks", "/pullrequests/12/comments", "/pullrequests/12/statuses",

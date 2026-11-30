@@ -99,6 +99,16 @@ each next action is a sub-item with a checkbox. A sub-item without a checkbox is
   - The PRs of other devs that were merged since the last overview, that change `scheduler.frontend.ng2/`, and that
     I did not approve or send back. The app writes them into »Other Devs' Merges« near the end, without Claude. An
     open task stays in the next overview. A ticked task leaves it.
+  - The PR comments on Bitbucket that mention you, from 0:00 of yesterday on. If yesterday is no day of the schedule,
+    the time starts at 0:00 of the last day of the schedule, for example of Friday on a Monday. If the newest
+    overview of an earlier day is older than that, for example after a holiday, the time starts at 0:00 of the day of
+    that overview. The app writes the mentions into »Mentions« right below »My Notes«, without Claude. Each task
+    links to the comment and shows its author, its time and the start of its text. A mention of an earlier day also
+    shows its weekday, or its date after 7 days. A comment of an app, for example of the pipeline, does not count.
+    For this, the app reads the new comments of each PR that changed in that time, also of a merged or declined PR,
+    of at most 200 PRs. A ticked task keeps its tick in each later overview. An open task of an
+    older mention stays in the next overviews until you tick it. If the time has no mention, the overview
+    has no »Mentions«. A mention in a PR description or in a commit comment is not in it.
   - The Jira tickets of the open sprint, with their states and »blocks« links. »Cleanup Work« also lists your tickets
     that are »In Progress« or »Untested« and in no sprint.
   - The plans and the review reports of the two folders, uncommitted and unpushed work in every worktree, the plans in `~/.claude/plans`, the Claude
@@ -107,7 +117,8 @@ each next action is a sub-item with a checkbox. A sub-item without a checkbox is
 The prompt is `Resources/morning-overview-prompt.md`. The app fetches the PRs and the Jira tickets itself. For this,
 the login shell must set these variables:
 
-- `BITBUCKET_API_EMAIL` and `BITBUCKET_API_TOKEN`. The app sends only GET requests to Bitbucket.
+- `BITBUCKET_API_EMAIL` and `BITBUCKET_API_TOKEN`. The app sends only GET requests to Bitbucket. For »Mentions«, the
+  app reads your account ID, so the token also needs the scope `read:user:bitbucket`.
 - `JIRA_API_TOKEN`: an Atlassian API token with scopes for the app Jira. Create it on
   id.atlassian.com/manage-profile/security/api-tokens with »Create API token with scopes«, and give it only the scope
   `read:jira-work`. The token expires after at most 365 days. Before that date, make a new one. The app uses the email

@@ -224,7 +224,7 @@ private func checked(_ files: [[String: Any]]) -> [String] {
 @MainActor @Suite struct MorningOverviewOutdatedRunTests {
 	/// The fake Bitbucket answers, with the pull request 14 declined.
 	nonisolated static func bodyWithDeclined(of request: URLRequest) -> Data {
-		guard request.url!.query?.contains("DECLINED") == true else { return ReportFixture.morningBody(of: request) }
+		guard request.asksForClosedStates else { return ReportFixture.morningBody(of: request) }
 		return bitbucketPage([["id": 14, "state": "DECLINED"]])
 	}
 
@@ -239,7 +239,7 @@ private func checked(_ files: [[String: Any]]) -> [String] {
 		let declinedURL = reviews.appendingPathComponent("14-declined.md").absoluteString
 		await fixture.report.update()
 		// Only the closed PR gets a state request. The open PR 13 does not.
-		let query = try #require(fixture.log.requests.compactMap { $0.url?.query }.first { $0.contains("DECLINED") })
+		let query = try #require(fixture.log.requests.first(where: \.asksForClosedStates)?.url?.query)
 		#expect(query.contains("id%3D14") || query.contains("id=14"))
 		#expect(!query.contains("13"))
 		let files = try #require(try fixture.input["projectFiles"] as? [[String: Any]])
@@ -266,7 +266,7 @@ private func checked(_ files: [[String: Any]]) -> [String] {
 	@Test func aFailedStateRequestKeepsTheSavedFiles() async throws {
 		// Jira works, so only the failed state request keeps the saved files.
 		let fixture = try ReportFixture(kind: .morningOverview, claudeOutput: overviewText, environment: ReportFixture.jiraCredentials.merging([Jira.siteVariable: "x.atlassian.net"]) { $1 },
-			body: { ReportFixture.morningBody(of: $0) }, failure: { $0.url?.query?.contains("DECLINED") == true ? URLError(.timedOut) as Error : nil })
+			body: { ReportFixture.morningBody(of: $0) }, failure: { $0.asksForClosedStates ? URLError(.timedOut) as Error : nil })
 		defer { fixture.cleanUp() }
 		let reviews = fixture.folder.appendingPathComponent("reviews")
 		try FileManager.default.createDirectory(at: reviews, withIntermediateDirectories: true)
@@ -277,7 +277,7 @@ private func checked(_ files: [[String: Any]]) -> [String] {
 		#expect(fixture.report.failure == nil)
 		let jira = try #require(try fixture.input["jira"] as? [String: Any])
 		#expect(jira["error"] == nil)
-		#expect(fixture.log.requests.contains { $0.url?.query?.contains("DECLINED") == true })
+		#expect(fixture.log.requests.contains { $0.asksForClosedStates })
 		let files = try #require(try fixture.input["projectFiles"] as? [[String: Any]])
 		#expect(files.first { $0["name"] as? String == "14-declined.md" }?["appTask"] == nil)
 		// Without the states, the file keeps its state of the last run. A file that is gone leaves the list. The saved files
@@ -339,5 +339,13 @@ private func checked(_ files: [[String: Any]]) -> [String] {
 		#expect(result.contains("`C2`") && result.contains("`C3`"))
 		// Only »Cleanup Work« counts.
 		#expect(result.contains("- [ ] Delete [gone.md](file:///p/gone.md) later."))
+	}
+}
+
+extension URLRequest {
+	/// The request for the states of the closed pull requests of the review reports. The request for the pull requests
+	/// of the mentions names the same states.
+	var asksForClosedStates: Bool {
+		url?.query.map { $0.contains("DECLINED") && !$0.contains("q=updated_on") } ?? false
 	}
 }

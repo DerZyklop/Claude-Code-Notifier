@@ -66,6 +66,14 @@ enum MorningOverview {
 		do {
 			bitbucket = try await report.bitbucket()
 			report.step("Bitbucket login")
+		} catch {
+			throw bitbucketFailure(error)
+		}
+		// The mentions come while the other steps run.
+		let mentionsStart = mentionsStart(now: system.now(), calendar: system.calendar, weekdays: report.schedule.weekdays,
+			lastOverview: lastOverviewBeforeToday(report))
+		async let mentions = mentions(bitbucket, since: mentionsStart)
+		do {
 			pullRequests = try await Self.pullRequests(bitbucket, me: me)
 			report.step("Open pull requests")
 			let now = system.now()
@@ -74,11 +82,8 @@ enum MorningOverview {
 			let since = old.flatMap { Report.updated(in: $0, calendar: system.calendar) } ?? days(mergeDays, before: system.now())
 			appData[otherMergesSection] = try await otherMerges(bitbucket, me: me, since: since)
 			report.step("Merges of other devs")
-		} catch let error as URLError {
-			// Without a network, the run of the day waits for the next try.
-			throw Report.Failure("No connection to Bitbucket: \(error.localizedDescription)")
 		} catch {
-			throw Report.Failure("Bitbucket: \(error)")
+			throw bitbucketFailure(error)
 		}
 		let heads = heads(of: pullRequests)
 		let lastHeads = lastHeads(report)
@@ -151,6 +156,12 @@ enum MorningOverview {
 		let jira = await jiraData(search, texts: texts, projectKeys: projectKeys(branches: branches, pullRequests: pullRequests))
 		data["jira"] = jira
 		report.step("Jira")
+		do {
+			appData[mentionsSection] = try await mentions
+		} catch {
+			throw bitbucketFailure(error)
+		}
+		report.step("Mentions")
 		let lastOutdated = lastOutdated(report)
 		let jiraTickets = jira["tickets"] as? [String: [String: Any]] ?? [:]
 		let states = await closedStates
@@ -198,6 +209,13 @@ enum MorningOverview {
 		if FileManager.default.fileExists(atPath: plansFolder.path) { data["plans"] = Array(files.prefix(plans.count)) }
 		data["projectFiles"] = Array(files.dropFirst(plans.count))
 		return Report.Input(data: data, facts: facts(report), appData: appData)
+	}
+
+	/// The failure of a Bitbucket request, with a reason for the user.
+	private static func bitbucketFailure(_ error: Error) -> Report.Failure {
+		// Without a network, the run of the day waits for the next try.
+		if let error = error as? URLError { return Report.Failure("No connection to Bitbucket: \(error.localizedDescription)") }
+		return Report.Failure("Bitbucket: \(error)")
 	}
 
 	/// The IDs of `pullRequests`.
@@ -463,7 +481,9 @@ enum MorningOverview {
 		text = withDeleteCommands(in: numbered(withTasksSorted(in: text)))
 		if let file = report.newFileURL { text = withVSCodeLink(to: file, in: text) }
 		let merges = input.appData[otherMergesSection] as? [Merge] ?? []
-		return withKeptSections(from: old, keepingTicks: isSameDay, in: text)
+		let mentions = mentionsSection(input.appData[mentionsSection] as? [Mention] ?? [], old: old, now: system.now(),
+			calendar: system.calendar)
+		return withKeptSections(from: old, keepingTicks: isSameDay, belowNotes: mentions ?? "", in: text)
 			+ (otherMergesSection(merges, old: old) ?? "")
 			+ (system.notifierPlansFolder.flatMap(notifierSection) ?? "")
 	}
@@ -490,7 +510,7 @@ enum MorningOverview {
 	/// and their headings no count.
 	static let keptSections = ["My Notes", "Daily"]
 	/// The sections that the app writes, not Claude. Their tasks get no ID and their headings get no count.
-	static let appSections = keptSections + [otherMergesSection, "Notifier App"]
+	static let appSections = keptSections + [mentionsSection, otherMergesSection, "Notifier App"]
 
 	/// The text of each section in `overview`, by its title without a count, from its heading to the next heading.
 	static func sections(in overview: String) -> [String: String] {
@@ -546,7 +566,8 @@ enum MorningOverview {
 
 	/// The overview with the kept sections of `old` above its first section, and »Cleanup Work« below »My Notes«. »My Notes«
 	/// loses only its ticked tasks without an open sub-item. The tasks in »Daily« lose their tick on a new day. A section that `old` does not have starts empty.
-	static func withKeptSections(from old: String, keepingTicks: Bool, in overview: String) -> String {
+	/// - Parameter belowNotes: A section of the app that comes right below »My Notes«, with an empty line at its end.
+	static func withKeptSections(from old: String, keepingTicks: Bool, belowNotes: String = "", in overview: String) -> String {
 		let oldSections = sections(in: old)
 		var parts = overview.components(separatedBy: "\n## ")
 		var cleanup = ""
@@ -562,7 +583,7 @@ enum MorningOverview {
 			if title == "Daily", !keepingTicks {
 				text = text.replacingOccurrences(of: #"(?m)^(\s*- )\[[xX]\] "#, with: "$1[ ] ", options: .regularExpression)
 			}
-			return text + "\n\n" + (title == "My Notes" ? cleanup : "")
+			return text + "\n\n" + (title == "My Notes" ? belowNotes + cleanup : "")
 		}.joined()
 		guard let section = overview.range(of: "\n## ") else { return overview + "\n" + kept }
 		return overview.replacingCharacters(in: section, with: "\n" + kept + "## ")
@@ -639,9 +660,7 @@ enum MorningOverview {
 	/// Nobody changed the pull request for ``staleTime``. Bitbucket changes `updated_on` on a push, a comment, a task and
 	/// a review.
 	static func isStale(_ pullRequest: [String: Any], now: Date) -> Bool {
-		// `ISO8601DateFormatter` cannot read the 6 digits of the fraction of a second.
-		guard let text = (pullRequest["updated_on"] as? String)?.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression),
-			let updated = ISO8601DateFormatter().date(from: text) else { return false }
+		guard let updated = Bitbucket.date(pullRequest["updated_on"] as? String) else { return false }
 		return now.timeIntervalSince(updated) > staleTime
 	}
 
@@ -2307,6 +2326,140 @@ enum MorningOverview {
 		}
 	}
 
+	// MARK: - Mentions
+
+	/// The section of the comments since ``mentionsStart(now:calendar:weekdays:)`` that mention the user. It comes right
+	/// below »My Notes«.
+	static let mentionsSection = "Mentions"
+	/// The most characters of the text of a mention.
+	static let mentionTextLimit = 150
+	/// The most pull requests that the app reads the comments of. 50 come on each page.
+	static let mentionPages = 4
+	/// The most pull requests that get their comments at the same time. Each one sends one request.
+	static let parallelMentions = 10
+
+	/// The start of the time of the mentions: 0:00 of the last day before today that is a day of the schedule. This is
+	/// yesterday, or Friday on a Monday, so that the mentions of a weekend do not get lost. Without a day in the
+	/// schedule, it is yesterday.
+	/// - Parameter lastOverview: The time of the newest overview of a day before today. If that day is earlier, e.g.
+	///   after a holiday, the time starts at 0:00 of that day, so that no mention since that overview gets lost.
+	static func mentionsStart(now: Date, calendar: Calendar, weekdays: Set<Int>, lastOverview: Date? = nil) -> Date {
+		let today = calendar.startOfDay(for: now)
+		let days = (1...7).compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
+		let start = days.first { weekdays.contains(calendar.component(.weekday, from: $0)) } ?? days.first ?? today
+		return min(start, lastOverview.map { calendar.startOfDay(for: $0) } ?? start)
+	}
+
+	/// The `Updated:` time of the newest overview of a day before today, or `nil` without one. The overview of today
+	/// does not count, so that each run of a day reads the same time.
+	@MainActor
+	static func lastOverviewBeforeToday(_ report: Report) -> Date? {
+		guard let folder = report.outputFolder, let today = report.newFileURL?.lastPathComponent else { return nil }
+		let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+		return names.filter { Report.isDatedName($0) && $0 < today }.sorted(by: >).lazy
+			.compactMap { try? String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) }
+			.compactMap { Report.updated(in: $0, calendar: report.system.calendar) }.first
+	}
+
+	/// A comment of a pull request that mentions the user, for ``mentionsSection(_:old:now:calendar:)``.
+	struct Mention: Equatable {
+		var pullRequest: Int
+		var author: String
+		var time: Date
+		var text: String
+		/// The link to the comment.
+		var url: String
+	}
+
+	/// The comments from `since` on that mention the user, in the pull requests of all states. The newest come first.
+	private static func mentions(_ bitbucket: Bitbucket, since: Date) async throws -> [Mention] {
+		async let account = bitbucket.accountID()
+		let time = Bitbucket.queryTime(since)
+		// Bitbucket changes `updated_on` on each comment. The states are in `q`, so that no default leaves out a closed pull request.
+		let states = ["OPEN", "MERGED", "DECLINED", "SUPERSEDED"].map { "state=\"\($0)\"" }.joined(separator: " OR ")
+		let pullRequests = try await bitbucket.values("/pullrequests", query: ["q": "updated_on > \(time) AND (\(states))",
+			"sort": "-updated_on", "pagelen": "50"], fields: ["id", "comment_count"], maxPages: mentionPages)
+		let ids = pullRequests.filter { $0["comment_count"] as? Int ?? 0 > 0 }.compactMap { $0["id"] as? Int }
+		let me = try await account
+		let found = try await inParallel(ids, limit: parallelMentions) { id in
+			try await bitbucket.values("/pullrequests/\(id)/comments", query: ["q": "created_on > \(time)", "sort": "-created_on",
+				"pagelen": "100"], fields: ["content.raw", "content.html", "user.display_name", "user.type", "user.account_id", "created_on",
+				"links.html.href", "deleted"], maxPages: commentPages).compactMap { mention(in: $0, pullRequest: id, me: me, since: since) }
+		}
+		return found.flatMap { $0 }.sorted { $0.time > $1.time }
+	}
+
+	/// The comment as a mention, if its text names the account `me`, and a colleague wrote it at or after `since`. Else
+	/// `nil`: for a comment of the user or of an app, e.g. of the pipeline, and for a deleted comment. The Markdown names
+	/// an account as `@{<account ID>}`, and the HTML in the attribute `data-atlassian-id`. One of them is sufficient.
+	static func mention(in comment: [String: Any], pullRequest: Int, me: String, since: Date) -> Mention? {
+		let content = comment["content"] as? [String: Any]
+		let user = comment["user"] as? [String: Any]
+		let html = content?["html"] as? String ?? ""
+		guard comment["deleted"] as? Bool != true,
+			(content?["raw"] as? String)?.contains("@{\(me)}") == true || html.contains("data-atlassian-id=\"\(me)\""),
+			user?["type"] as? String != "app_user", user?["account_id"] as? String != me,
+			let time = Bitbucket.date(comment["created_on"] as? String), time >= since,
+			let url = ((comment["links"] as? [String: Any])?["html"] as? [String: Any])?["href"] as? String else { return nil }
+		return Mention(pullRequest: pullRequest, author: user?["display_name"] as? String ?? "?", time: time,
+			text: mentionText(html: html, me: me), url: url)
+	}
+
+	/// The text of a comment for one line of the overview: the plain text of `html`, without the mention of the account
+	/// `me` at its start, cut to ``mentionTextLimit``. See ``withoutMarkup(_:)``.
+	static func mentionText(html: String, me: String) -> String {
+		var text = Bitbucket.plainText(html: html)
+		// The name of the user in the mention, e.g. `@Nils`.
+		let name = #"(?<=data-atlassian-id="\#(NSRegularExpression.escapedPattern(for: me))")[^>]*>[^<]*"#
+		if let label = matches(of: name, in: html).first.map({ Bitbucket.plainText(html: String($0.drop { $0 != ">" }.dropFirst())) }),
+			!label.isEmpty, text.hasPrefix(label) {
+			let rest = text.dropFirst(label.count).trimmingCharacters(in: CharacterSet(charactersIn: " ,:"))
+			if !rest.isEmpty { text = rest }
+		}
+		return withoutMarkup(text.cut(to: mentionTextLimit))
+	}
+
+	/// The text with a backslash before each character that Markdown or Obsidian reads as markup, e.g. `<`, `*` or `%`.
+	/// So a tag in the text cannot hide the lines after it. A URL stays as it is, so that it stays a link.
+	static func withoutMarkup(_ text: String) -> String {
+		let url = try! NSRegularExpression(pattern: #"https?://[A-Za-z0-9\-._~:/?#@!\$\&'()*+,;=%]+"#)
+		let escaped = { (part: Substring) in
+			part.replacingOccurrences(of: #"[\\`*_\[\]<#~\$%\&]"#, with: #"\\$0"#, options: .regularExpression)
+		}
+		var result = ""
+		var rest = text[...]
+		for match in url.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+			guard let range = Range(match.range, in: text) else { continue }
+			result += escaped(text[rest.startIndex..<range.lowerBound]) + text[range]
+			rest = text[range.upperBound...]
+		}
+		return result + escaped(rest)
+	}
+
+	/// The section with a task for each mention in `mentions`, in their order. A mention that is ticked in the section of
+	/// `old` keeps its tick, so that it stays done in each later overview. A mention of a day before `now` shows its
+	/// weekday, e.g. `Fri 16:24`, and one of 7 or more days before shows its date, e.g. `13 Nov 16:24`. `nil` without a
+	/// mention. The section ends with an empty line.
+	///
+	/// An open task of the section of `old` whose mention is not in `mentions`, e.g. an older one, stays as it is, below
+	/// the tasks of `mentions`. So a mention leaves the overviews only after its tick.
+	static func mentionsSection(_ mentions: [Mention], old: String, now: Date, calendar: Calendar) -> String? {
+		let link = { (line: String) in matches(of: #"(?<=\]\()[^)\s]+"#, in: line).first }
+		let oldLines = (sections(in: old)[mentionsSection] ?? "").components(separatedBy: "\n")
+		let done = Set(oldLines.filter(isTicked).compactMap(link))
+		let urls = Set(mentions.map(\.url))
+		let kept = oldLines.filter { line in line.hasPrefix("- [ ] ") && link(line).map { !urls.contains($0) } ?? true }.map { $0 + "\n" }
+		let time = Report.timestampFormatter(calendar)
+		let today = calendar.startOfDay(for: now)
+		let lines = mentions.map { mention in
+			let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: mention.time), to: today).day ?? 0
+			time.dateFormat = days <= 0 ? "HH:mm" : days < 7 ? "EEE HH:mm" : "d MMM HH:mm"
+			return "- [\(done.contains(mention.url) ? "x" : " ")] [`#\(mention.pullRequest)`](\(mention.url)) \(mention.author), "
+				+ time.string(from: mention.time) + (mention.text.isEmpty ? "" : ": " + mention.text) + "\n"
+		}
+		return lines.isEmpty && kept.isEmpty ? nil : "## \(mentionsSection)\n\n" + (lines + kept).joined() + "\n"
+	}
+
 	/// A merged pull request of another dev, for ``otherMergesSection(_:old:)``.
 	struct Merge {
 		var id: Int
@@ -2323,12 +2476,8 @@ enum MorningOverview {
 	/// The pull requests of other devs that changed after `since`, are merged, change the frontend, and that the user
 	/// did not review. The newest come first.
 	private static func otherMerges(_ bitbucket: Bitbucket, me: String, since: Date) async throws -> [Merge] {
-		let time = DateFormatter()
-		time.locale = Locale(identifier: "en_US_POSIX")
-		time.timeZone = TimeZone(identifier: "UTC")
-		time.dateFormat = "yyyy-MM-dd'T'HH:mm:ssxxx"
 		// With `q`, Bitbucket ignores a `state` parameter, so the state goes into `q`.
-		let pullRequests = try await bitbucket.values("/pullrequests", query: ["q": "state=\"MERGED\" AND updated_on > \(time.string(from: since))",
+		let pullRequests = try await bitbucket.values("/pullrequests", query: ["q": "state=\"MERGED\" AND updated_on > \(Bitbucket.queryTime(since))",
 			"sort": "-updated_on", "pagelen": "50"], fields: ["id", "title", "author.display_name", "participants.approved",
 			"participants.state", "participants.user.display_name", "links.html.href"], maxPages: 2)
 		var merges: [Merge] = []

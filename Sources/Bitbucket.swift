@@ -12,13 +12,14 @@ struct Bitbucket {
 	let get: (URLRequest) async throws -> (Data, Int)
 
 	enum Failure: Error, CustomStringConvertible {
-		case noBitbucketRemote, noCredentials, status(Int)
+		case noBitbucketRemote, noCredentials, status(Int), noAccountID
 
 		var description: String {
 			switch self {
 			case .noBitbucketRemote: "The remote »origin« is not on Bitbucket."
 			case .noCredentials: "\(Bitbucket.emailVariable) or \(Bitbucket.tokenVariable) is not set in the login shell."
 			case .status(let code): "Bitbucket answered with HTTP \(code)."
+			case .noAccountID: "Bitbucket gave no account ID for the user of the token."
 			}
 		}
 	}
@@ -61,6 +62,17 @@ struct Bitbucket {
 		return values
 	}
 
+	/// The Atlassian account ID of the user of the token. A mention in a comment names the user with it: `@{<account ID>}`.
+	func accountID() async throws -> String {
+		var request = URLRequest(url: URL(string: "https://\(Self.host)/2.0/user?fields=account_id")!)
+		request.setValue(authorization, forHTTPHeaderField: "Authorization")
+		let (data, status) = try await getWithRetry(request)
+		guard status == 200 else { throw Failure.status(status) }
+		guard let id = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["account_id"] as? String, !id.isEmpty
+		else { throw Failure.noAccountID }
+		return id
+	}
+
 	/// A second try covers a short network error, e.g. a stale connection after the Mac woke up.
 	private func getWithRetry(_ request: URLRequest) async throws -> (Data, Int) {
 		do {
@@ -78,6 +90,42 @@ struct Bitbucket {
 			item["content"] = content
 		}
 		return item
+	}
+
+	/// The time of a date of Bitbucket, e.g. `2026-11-23T14:47:07.044527+00:00`.
+	static func date(_ text: String?) -> Date? {
+		// `ISO8601DateFormatter` cannot read the 6 digits of the fraction of a second.
+		(text?.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)).flatMap { ISO8601DateFormatter().date(from: $0) }
+	}
+
+	/// `date` as a time in a `q` filter, e.g. `2026-11-23T00:00:00+00:00`.
+	static func queryTime(_ date: Date) -> String {
+		let time = DateFormatter()
+		time.locale = Locale(identifier: "en_US_POSIX")
+		time.timeZone = TimeZone(identifier: "UTC")
+		time.dateFormat = "yyyy-MM-dd'T'HH:mm:ssxxx"
+		return time.string(from: date)
+	}
+
+	/// The text of the HTML of a comment in one line: without the tags, and with the characters of the entities. The end
+	/// of a line or of a block is a space. A tag in a line leaves no space, e.g. the tag of a link before a comma.
+	static func plainText(html: String) -> String {
+		var text = html.replacingOccurrences(of: "<br[^>]*>|</(p|li|div|h[1-6]|pre|blockquote|tr|td|th)>", with: " ", options: .regularExpression)
+			.replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
+		let entity = try! NSRegularExpression(pattern: "&#(x[0-9a-fA-F]+|[0-9]+);")
+		for match in entity.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+			guard let range = Range(match.range, in: text), let number = Range(match.range(at: 1), in: text) else { continue }
+			let digits = text[number]
+			let code = digits.hasPrefix("x") ? UInt32(digits.dropFirst(), radix: 16) : UInt32(digits)
+			text.replaceSubrange(range, with: code.flatMap(UnicodeScalar.init).map { String(Character($0)) } ?? " ")
+		}
+		// `&amp;` comes last, so that `&amp;lt;` stays `&lt;`.
+		for (name, character) in [("lt", "<"), ("gt", ">"), ("quot", "\""), ("apos", "'"), ("nbsp", " "), ("amp", "&")] {
+			text = text.replacingOccurrences(of: "&\(name);", with: character)
+		}
+		// Bitbucket puts a character without a width next to an image.
+		return text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+			.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "\u{200B}\u{200C}\u{200D}\u{FEFF}")))
 	}
 
 	/// The user wrote the pull request. Bitbucket shows the git user name as the display name.

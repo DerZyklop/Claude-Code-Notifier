@@ -60,6 +60,48 @@ import Testing
 		await #expect(throws: Bitbucket.Failure.self) { try await bitbucket.values("/x", query: [:], fields: []) }
 	}
 
+	@Test func accountIDComesFromTheUserOfTheToken() async throws {
+		let requests = Locked<[URLRequest]>([])
+		let bitbucket = try Bitbucket(remote: "git@bitbucket.org:ws/repo.git", environment: Self.environment) { request in
+			requests.update { $0.append(request) }
+			return (Data(#"{"account_id": "557058:me"}"#.utf8), 200)
+		}
+		#expect(try await bitbucket.accountID() == "557058:me")
+		let request = try #require(requests.update { $0 }.first)
+		#expect(request.url?.absoluteString == "https://api.bitbucket.org/2.0/user?fields=account_id")
+		#expect(request.value(forHTTPHeaderField: "Authorization") == "Basic " + Data("me@example.com:token".utf8).base64EncodedString())
+	}
+
+	@Test(arguments: [(#"{"account_id": "557058:me"}"#, 403), ("{}", 200), (#"{"account_id": ""}"#, 200), ("no JSON", 200)])
+	func accountIDThrowsWithoutAnID(body: String, status: Int) async throws {
+		let bitbucket = try Bitbucket(remote: "git@bitbucket.org:ws/repo.git", environment: Self.environment) { _ in (Data(body.utf8), status) }
+		await #expect(throws: Bitbucket.Failure.self) { try await bitbucket.accountID() }
+	}
+
+	@Test func datesHaveAFractionOfASecondOrNone() {
+		let time = Date(timeIntervalSince1970: 1_793_084_400)
+		#expect(Bitbucket.date("2026-10-27T07:00:00.123456+00:00") == time)
+		#expect(Bitbucket.date("2026-10-27T08:00:00+01:00") == time)
+		#expect(Bitbucket.date("soon") == nil)
+		#expect(Bitbucket.date(nil) == nil)
+		#expect(Bitbucket.queryTime(time) == "2026-10-27T07:00:00+00:00")
+	}
+
+	@Test(arguments: [
+		("<p>One<br>two</p>\n<ul>\n<li>three</li>\n</ul>", "One two three"),
+		("<p>a &lt;b&gt; &amp; &quot;c&quot; &#39;d&#x27; e&nbsp;f</p>", "a <b> & \"c\" 'd' e f"),
+		// An entity of the author stays text.
+		("<code>&amp;lt;</code> &amp;#60;", "&lt; &#60;"),
+		("<p><img alt=\"\" src=\"https://x.io/a.png\"></p>", ""),
+		// A tag in a line leaves no space.
+		("<p>See <a href=\"https://x.io\">#12</a>: (<code>a.b</code>)</p>\n<p>End \u{200C}</p>", "See #12: (a.b) End"),
+		("<table><tr><td>a</td><td>b</td></tr></table><h2>c</h2>d", "a b c d"),
+		("", ""),
+	])
+	func plainTextHasNoTagsAndNoEntities(html: String, text: String) {
+		#expect(Bitbucket.plainText(html: html) == text)
+	}
+
 	@Test func cutAddsAnEllipsis() {
 		#expect("abcdef".cut(to: 3) == "abc…")
 		#expect("abc".cut(to: 3) == "abc")
