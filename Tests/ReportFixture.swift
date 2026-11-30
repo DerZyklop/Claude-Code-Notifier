@@ -56,7 +56,8 @@ struct ReportFixture {
 	///   - status: The HTTP status of each answer.
 	///   - failure: An error for a request, e.g. for a missing network.
 	///   - beforeAnswer: Runs while Claude runs, e.g. to change the file.
-	init(kind: Report.Kind, now: Date = tuesdayMorning, claudeOutput: String, environment: [String: String] = credentials,
+	init(kind: Report.Kind, now: Date = tuesdayMorning, calendar: Calendar = utcCalendar, claudeOutput: String,
+		environment: [String: String] = credentials,
 		body: @escaping @Sendable (URLRequest) -> Data, status: Int = 200,
 		failure: @escaping @Sendable (URLRequest) -> Error? = { _ in nil }, beforeAnswer: @escaping @Sendable () -> Void = {}) throws {
 		root = FileManager.default.temporaryDirectory.appendingPathComponent("ReportTests-\(UUID().uuidString)")
@@ -70,7 +71,7 @@ struct ReportFixture {
 		let log = log
 		report = Report(kind: kind, system: Report.System(
 			folder: folder, supportFolder: root.appendingPathComponent("support"), weekdayTasks: [2: ["Reflect"]], now: { now },
-			calendar: utcCalendar, defaults: defaults,
+			calendar: calendar, defaults: defaults,
 			prompt: { $0 == kind.promptResource ? "PROMPT" : nil },
 			run: { command in
 				await MainActor.run { log.commands.append(command) }

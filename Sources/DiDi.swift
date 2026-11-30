@@ -1,9 +1,9 @@
 import Foundation
 
 extension Report.Kind {
-	/// `didi.md`: the summary of the current sprint. The app fetches the merged pull requests of the user and the Slack
-	/// messages of the sprint. The run only picks the highlights, and the app writes the file. The user's own text under
-	/// »Notes« stays.
+	/// `didi-<year>-KW<week>.md`: the summary of the current sprint, one file for each week. The app fetches the merged pull
+	/// requests of the user and the Slack messages of the sprint. The run only picks the highlights, and the app writes the
+	/// file. The user's own text under »Notes« stays.
 	static let didi = Report.Kind(
 		title: "DiDi",
 		fileName: "didi.md",
@@ -16,7 +16,8 @@ extension Report.Kind {
 		collect: DiDi.collect,
 		render: DiDi.render,
 		readyBody: DiDi.readyBody,
-		backupName: DiDi.backupName
+		backupName: DiDi.backupName,
+		weeklyFiles: true
 	)
 }
 
@@ -49,8 +50,8 @@ enum DiDi {
 	/// The shape of the answer of the run.
 	static let schema = """
 		{"type":"object","additionalProperties":false,"required":["merges","slack"],"properties":{\
-		"merges":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","kind","highlights"],"properties":{\
-		"id":{"type":"integer"},"kind":{"type":"string","enum":[\(Kind.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ","))]},\
+		"merges":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","title","kind","highlights"],"properties":{\
+		"id":{"type":"integer"},"title":{"type":"string"},"kind":{"type":"string","enum":[\(Kind.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ","))]},\
 		"highlights":{"type":"array","maxItems":3,"items":{"type":"string"}}}}},\
 		"slack":{"type":"array","maxItems":10,"items":{"type":"object","additionalProperties":false,"required":["permalink","text"],\
 		"properties":{"permalink":{"type":"string"},"text":{"type":"string"}}}}}}
@@ -188,10 +189,12 @@ enum DiDi {
 		let messages = (data["slack"] as? [String: Any])?["messages"] as? [[String: Any]] ?? []
 
 		var highlights: [Int: [String]] = [:]
+		var titles: [Int: String] = [:]
 		var kinds: [Int: Kind] = [:]
 		for merge in answer["merges"] as? [[String: Any]] ?? [] {
 			guard let id = merge["id"] as? Int, highlights[id] == nil else { throw Report.Failure("Claude named a pull request twice.") }
 			highlights[id] = Array((merge["highlights"] as? [String] ?? []).map(markdownText).filter { !$0.isEmpty }.prefix(3))
+			titles[id] = merge["title"] as? String
 			kinds[id] = (merge["kind"] as? String).flatMap(Kind.init(rawValue:))
 		}
 		guard Set(highlights.keys) == Set(pullRequests.compactMap { $0["id"] as? Int }) else {
@@ -209,23 +212,29 @@ enum DiDi {
 		let notes = try notes(in: old)
 		let morningOverview = Report.fileURL(of: .morningOverview, system: report.system)
 			.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-		let jiraBrowseURL = morningOverview.flatMap(jiraBrowseURL(in:))
+		// A link in a section of the app does not count, e.g. a link in the text of a mention.
+		let jiraBrowseURL = morningOverview.map(MorningOverview.withoutAppSections).flatMap(jiraBrowseURL(in:))
 
 		let sprint = data["sprint"] as? [String: String] ?? [:]
 		let updated = Report.timestampFormatter(report.system.calendar).string(from: report.system.now())
-		var lines = ["# DiDi", "", "Sprint: \(sprint["start"] ?? "?") – \(sprint["end"] ?? "?")", "Updated: \(updated)", "", "## Merges", ""]
-		if let error = data["pullRequestError"] as? String {
-			lines.append("PR data not available: \(error)")
-		} else if pullRequests.isEmpty {
-			lines.append("No merges yet.")
-		}
+		var lines = ["# DiDi", "", "Sprint: \(sprint["start"] ?? "?") – \(sprint["end"] ?? "?")", "Updated: \(updated)", ""]
+		var merges: [String] = []
 		for pullRequest in pullRequests {
 			guard let id = pullRequest["id"] as? Int else { continue }
 			// A kind that is not in ``Kind`` gets no emoji.
-			lines.append("- " + (kinds[id].map { $0.emoji + " " } ?? "") + titleLine(id: id, url: pullRequest["url"] as? String ?? "",
-				title: pullRequest["title"] as? String ?? "", jiraBrowseURL: jiraBrowseURL))
-			lines += (highlights[id] ?? []).map { "    - " + $0 }
+			merges.append("- " + (kinds[id].map { $0.emoji + " " } ?? "") + titleLine(id: id, url: pullRequest["url"] as? String ?? "",
+				title: pullRequest["title"] as? String ?? "", plainTitle: titles[id], jiraBrowseURL: jiraBrowseURL))
+			merges += (highlights[id] ?? []).map { "    - " + $0 }
 		}
+		if let error = data["pullRequestError"] as? String {
+			// Without the data, the number of merges is not known.
+			lines += ["## Merges", "", "PR data not available: \(error)"]
+		} else {
+			// The heading has the number of merges, as the sections in the morning overview, e.g. `## 2 × Merges`.
+			lines += ["## \(merges.count(where: { $0.hasPrefix("- ") })) × Merges", ""]
+			if merges.isEmpty { lines.append("No merges yet.") }
+		}
+		lines += merges
 		lines += ["", "## Slack", ""]
 		if let error = data["slackError"] as? String {
 			lines.append("Slack not available: \(error)")
@@ -258,13 +267,18 @@ enum DiDi {
 	}
 
 	/// The title line of a merge, as in the morning overview: the PR link, the ticket link, and the title without the
-	/// ticket ID. Without the Jira site, the ticket ID stays in the title.
-	static func titleLine(id: Int, url: String, title: String, jiraBrowseURL: String?) -> String {
+	/// ticket ID. Without the Jira site, the ticket ID stays in the title. A `plainTitle` that is not empty, e.g. the
+	/// title of the run for colleagues who are not developers, replaces the title of the pull request.
+	static func titleLine(id: Int, url: String, title: String, plainTitle: String? = nil, jiraBrowseURL: String?) -> String {
 		var links = Report.hashLinksAsCode(in: "[#\(id)](\(url))")
 		var title = title
-		if let jiraBrowseURL, let ticket = ticket(in: title) {
+		let ticket = ticket(in: title)
+		if let jiraBrowseURL, let ticket {
 			links += " [\(ticket.id)](\(jiraBrowseURL)\(ticket.id))"
 			title = ticket.title
+		}
+		if let plainTitle, !markdownText(plainTitle).isEmpty {
+			title = (jiraBrowseURL == nil ? ticket.map { $0.id + " " } ?? "" : "") + plainTitle
 		}
 		return links + " " + markdownText(title)
 	}
@@ -292,7 +306,7 @@ enum DiDi {
 		var text = old[...]
 		if Report.updated(in: old, calendar: .current) != nil {
 			guard let heading = old.range(of: "(?m)^## Notes[ \\t]*$", options: .regularExpression) else {
-				throw Report.Failure("didi.md has no »## Notes« heading. Add it again, so that the app keeps your notes.")
+				throw Report.Failure("The DiDi file has no »## Notes« heading. Add it again, so that the app keeps your notes.")
 			}
 			text = old[heading.upperBound...]
 		} else if let title = old.range(of: "(?m)^# DiDi[ \\t]*$", options: .regularExpression),
@@ -302,7 +316,7 @@ enum DiDi {
 		return text.trimmingCharacters(in: .newlines)
 	}
 
-	/// One backup for each sprint, so that a new sprint keeps the summary of the last one.
+	/// One backup for each sprint, so that a failed run of the same week keeps the summary of the file.
 	static func backupName(_ old: String) -> String {
 		guard let line = old.split(separator: "\n").prefix(10).first(where: { $0.hasPrefix("Sprint: ") }) else { return "hand-written.md" }
 		return "sprint-\(line.dropFirst("Sprint: ".count).prefix(10)).md"

@@ -54,6 +54,17 @@ final class Report: ObservableObject {
 				let moment = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: now), moment <= now else { return nil }
 			return moment
 		}
+
+		/// The newest moment of the schedule at or before `now`, or `nil` for a schedule without a weekday.
+		func lastDueMoment(atOrBefore now: Date, calendar: Calendar) -> Date? {
+			for daysBack in 0...7 {
+				guard let day = calendar.date(byAdding: .day, value: -daysBack, to: now),
+					weekdays.contains(calendar.component(.weekday, from: day)),
+					let moment = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day), moment <= now else { continue }
+				return moment
+			}
+			return nil
+		}
 	}
 
 	/// What the run of Claude can do.
@@ -103,6 +114,10 @@ final class Report: ObservableObject {
 		/// The setting with the folder of the files, or `nil` for the project folder. With a folder, each run writes a file
 		/// with the date as its name, e.g. `2026-11-05.md`, and ``fileName`` names only the support folder.
 		var folderKey: String? = nil
+		/// Each due moment of the schedule starts a new file in the project folder, with the ISO calendar week of that
+		/// moment in its name, e.g. `didi-2026-KW48.md` for ``fileName`` `didi.md`. A run before the next due moment
+		/// writes the file of the last one again.
+		var weeklyFiles = false
 		/// The settings with more folders that Claude can read, e.g. the plans of the project. An empty setting adds no folder.
 		var readFolderKeys: [String] = []
 		/// The first line of each file that a run writes, e.g. `# Morning overview`. With ``folderKey``, a dated file
@@ -233,6 +248,11 @@ final class Report: ObservableObject {
 	/// The file that a run writes now, or `nil` without a folder.
 	var newFileURL: URL? {
 		guard let folder = outputFolder else { return nil }
+		if kind.weeklyFiles {
+			let now = system.now()
+			let moment = schedule.lastDueMoment(atOrBefore: now, calendar: system.calendar) ?? now
+			return folder.appendingPathComponent(Self.weekFileName(of: kind, at: moment, calendar: system.calendar))
+		}
 		guard kind.folderKey != nil else { return folder.appendingPathComponent(kind.fileName) }
 		let formatter = Self.timestampFormatter(system.calendar)
 		formatter.dateFormat = "yyyy-MM-dd"
@@ -258,8 +278,11 @@ final class Report: ObservableObject {
 	/// See ``fileURL``. Of the dated files with ``Kind/heading``, the one with the newest date.
 	static func fileURL(of kind: Kind, system: System) -> URL? {
 		guard let folder = outputFolder(of: kind, system: system) else { return nil }
-		guard kind.folderKey != nil else { return folder.appendingPathComponent(kind.fileName) }
 		let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+		if kind.weeklyFiles {
+			return names.filter { isWeekName($0, of: kind) }.max().map { folder.appendingPathComponent($0) }
+		}
+		guard kind.folderKey != nil else { return folder.appendingPathComponent(kind.fileName) }
 		return names.filter(isDatedName).sorted(by: >).lazy.map { folder.appendingPathComponent($0) }
 			.first { hasHeading(of: kind, in: $0) }
 	}
@@ -270,6 +293,20 @@ final class Report: ObservableObject {
 		guard let heading = kind.heading else { return true }
 		guard let text = try? String(contentsOf: file, encoding: .utf8) else { return true }
 		return text.split(separator: "\n", omittingEmptySubsequences: false).contains { $0.trimmingCharacters(in: .whitespaces) == heading }
+	}
+
+	/// The name of the file of the week of `date`, see ``Kind/weeklyFiles``.
+	nonisolated static func weekFileName(of kind: Kind, at date: Date, calendar: Calendar) -> String {
+		var iso = Calendar(identifier: .iso8601)
+		iso.timeZone = calendar.timeZone
+		let week = iso.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)
+		return String(format: "%@-%04d-KW%02d.md", (kind.fileName as NSString).deletingPathExtension, week.yearForWeekOfYear!, week.weekOfYear!)
+	}
+
+	/// A name such as `didi-2026-KW48.md`.
+	nonisolated static func isWeekName(_ name: String, of kind: Kind) -> Bool {
+		let base = (kind.fileName as NSString).deletingPathExtension
+		return name.hasPrefix(base + "-") && name.dropFirst(base.count + 1).wholeMatch(of: #/[0-9]{4}-KW[0-9]{2}\.md/#) != nil
 	}
 
 	/// A name such as `2026-11-05.md`.
@@ -396,7 +433,8 @@ final class Report: ObservableObject {
 		// the write, so that its text is not lost.
 		let old: String?
 		do {
-			old = try fileURL.map { try String(contentsOf: $0, encoding: .utf8) }
+			// The file of a new week starts without the text of the last one.
+			old = try (kind.weeklyFiles ? newFileURL : fileURL).map { try String(contentsOf: $0, encoding: .utf8) }
 		} catch CocoaError.fileReadNoSuchFile {
 			old = nil
 		} catch {
@@ -533,7 +571,8 @@ final class Report: ObservableObject {
 		guard FileManager.default.fileExists(atPath: info.deletingLastPathComponent().appendingPathComponent("HEAD").path) else { return }
 		let exclude = info.appendingPathComponent("exclude")
 		let text = (try? String(contentsOf: exclude, encoding: .utf8)) ?? ""
-		let pattern = "/" + (kind.folderKey == nil ? kind.fileName : "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md")
+		let pattern = "/" + (kind.weeklyFiles ? (kind.fileName as NSString).deletingPathExtension + "-[0-9][0-9][0-9][0-9]-KW[0-9][0-9].md"
+			: kind.folderKey == nil ? kind.fileName : "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md")
 		guard !text.split(separator: "\n").contains(where: { $0 == pattern }) else { return }
 		try? FileManager.default.createDirectory(at: info, withIntermediateDirectories: true)
 		try? (text + (text.isEmpty || text.hasSuffix("\n") ? "" : "\n") + pattern + "\n").write(to: exclude, atomically: true, encoding: .utf8)

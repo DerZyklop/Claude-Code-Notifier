@@ -3,7 +3,8 @@ import Testing
 @testable import ClaudeCodeNotifier
 
 /// The answer of a run with `--output-format json`.
-private func claudeAnswer(merges: [[String: Any]] = [["id": 7, "kind": "feature", "highlights": ["Needs a new token", "  "]],
+private func claudeAnswer(merges: [[String: Any]] = [["id": 7, "title": "Users see the first step", "kind": "feature",
+	"highlights": ["Needs a new token", "  "]],
 	["id": 9, "kind": "bugfix", "highlights": []]],
 	slack: [[String: Any]] = [["permalink": "https://x.slack.com/archives/C1/p1", "text": "Release 11.1 goes live on Thursday.\nBe ready."]]) -> String {
 	let json: [String: Any] = ["type": "result", "is_error": false, "result": "{}", "structured_output": ["merges": merges, "slack": slack]]
@@ -46,9 +47,9 @@ private let expectedFile = """
 	Sprint: 2026-10-20 11:00 – 2026-10-27 07:00
 	Updated: 2026-10-27 07:00
 
-	## Merges
+	## 2 × Merges
 
-	- ✨ [`#7`](https://bb/7) First line
+	- ✨ [`#7`](https://bb/7) Users see the first step
 	    - Needs a new token
 	- 🐛 [`#9`](https://bb/9) PLANO-9 Second
 
@@ -145,6 +146,31 @@ extension ReportFixture {
 			== ["/2.0/repositories/ws/repo/pullrequests/7/comments"])
 	}
 
+	@Test(arguments: [
+		(-3_601, "didi-2026-KW43.md"), // Tuesday, 5:59:59: the file of the last due moment
+		(-3_600, "didi-2026-KW44.md"), // Tuesday, 6:00
+		(6 * 86_400, "didi-2026-KW44.md"), // Monday
+	] as [(TimeInterval, String)])
+	func eachDueMomentStartsANewFile(offset: TimeInterval, name: String) throws {
+		let fixture = try ReportFixture(didi: "", now: tuesdayMorning.addingTimeInterval(offset))
+		defer { fixture.cleanUp() }
+		#expect(fixture.fileURL.lastPathComponent == name)
+	}
+
+	@Test func aNewWeekKeepsTheFileOfTheLastWeek() async throws {
+		let fixture = try ReportFixture(didi: claudeAnswer())
+		defer { fixture.cleanUp() }
+		let lastWeek = fixture.folder.appendingPathComponent("didi-2026-KW43.md")
+		let old = "# DiDi\n\nSprint: 2026-10-13 11:00 – x\nUpdated: 2026-10-20 07:00\n\n## Notes\n\nold note\n"
+		try old.write(to: lastWeek, atomically: true, encoding: .utf8)
+		#expect(fixture.report.fileURL == lastWeek)
+		#expect(fixture.report.isDue(at: tuesdayMorning))
+		await fixture.report.update()
+		#expect(try String(contentsOf: lastWeek, encoding: .utf8) == old)
+		#expect(try fixture.text == expectedFile)
+		#expect(fixture.report.fileURL?.lastPathComponent == "didi-2026-KW44.md")
+	}
+
 	@Test func notesOfAHandWrittenFileStay() async throws {
 		let fixture = try ReportFixture(didi: claudeAnswer())
 		defer { fixture.cleanUp() }
@@ -186,7 +212,7 @@ extension ReportFixture {
 		let old = "# DiDi\n\nUpdated: 2026-10-27 06:30\n\n## Notizen\n\nmine\n"
 		try fixture.writeFile(old)
 		await fixture.report.update()
-		#expect(fixture.report.failure == "didi.md has no »## Notes« heading. Add it again, so that the app keeps your notes.")
+		#expect(fixture.report.failure == "The DiDi file has no »## Notes« heading. Add it again, so that the app keeps your notes.")
 		#expect(try fixture.text == old)
 	}
 
@@ -202,12 +228,13 @@ extension ReportFixture {
 
 	@Test func textOfClaudeCannotAddLinks() async throws {
 		let fixture = try ReportFixture(didi: claudeAnswer(
-			merges: [["id": 7, "highlights": ["-40% bundle size", "# Heading", "see [this](https://evil) ![x](https://evil/i.png)"]],
+			merges: [["id": 7, "title": "see [this](https://evil)", "highlights": ["-40% bundle size", "# Heading", "see [this](https://evil) ![x](https://evil/i.png)"]],
 				["id": 9, "highlights": ["<img src=https://evil> **Risk:** slow"]]],
 			slack: [["permalink": "https://x.slack.com/archives/C1/p1", "text": "#release is frozen"]]))
 		defer { fixture.cleanUp() }
 		await fixture.report.update()
 		let text = try fixture.text
+		#expect(text.contains("- [`#7`](https://bb/7) see \\[this\\](https://evil)\n"))
 		#expect(text.contains("    - -40% bundle size\n    - Heading\n    - see \\[this\\](https://evil) !\\[x\\](https://evil/i.png)\n"))
 		#expect(text.contains("    - \\<img src=https://evil\\> **Risk:** slow\n"))
 		#expect(text.contains("- [`#dev`](https://x.slack.com/archives/C1/p1) #release is frozen\n"))
@@ -227,6 +254,15 @@ extension ReportFixture {
 		#expect(fixture.claudeRun == nil)
 		#expect(fixture.report.failure == "SLACK_USER_TOKEN is not set in the login shell.")
 		#expect(fixture.log.posts.map(\.identifier) == ["didi-failed"])
+	}
+
+	@Test func mergesHeadingWithoutPRDataHasNoCount() async throws {
+		let fixture = try ReportFixture(kind: .didi, claudeOutput: claudeAnswer(merges: []), body: { didiBody(of: $0) }, failure: { request in
+			request.url!.host == "slack.com" ? nil : Report.Failure("down")
+		})
+		defer { fixture.cleanUp() }
+		await fixture.report.update()
+		#expect(try fixture.text.contains("\n## Merges\n\nPR data not available: "))
 	}
 
 	@Test func bothSourcesFailingStopsTheRun() async throws {
@@ -262,7 +298,7 @@ extension ReportFixture {
 		})
 		defer { fixture.cleanUp() }
 		await fixture.report.update()
-		#expect(try fixture.text.contains("## Merges\n\nNo merges yet.\n\n## Slack\n\nNothing special.\n\n## Notes\n"))
+		#expect(try fixture.text.contains("## 0 × Merges\n\nNo merges yet.\n\n## Slack\n\nNothing special.\n\n## Notes\n"))
 		#expect(fixture.log.posts.first?.body == "0 merges, 0 Slack points. Click to open the file.")
 	}
 
@@ -307,6 +343,17 @@ extension ReportFixture {
 			== "[`#4265`](https://bb/4265) PLANO-197675 Start a run")
 	}
 
+	@Test func plainTitleReplacesTheTitleOfThePullRequest() {
+		let title = "[🔥release relevant] PLANO-197675 Start a run"
+		#expect(DiDi.titleLine(id: 1, url: "https://bb/1", title: title, plainTitle: "Plans open faster", jiraBrowseURL: "https://x/browse/")
+			== "[`#1`](https://bb/1) [PLANO-197675](https://x/browse/PLANO-197675) Plans open faster")
+		#expect(DiDi.titleLine(id: 1, url: "https://bb/1", title: title, plainTitle: "Plans open faster", jiraBrowseURL: nil)
+			== "[`#1`](https://bb/1) PLANO-197675 Plans open faster")
+		#expect(DiDi.titleLine(id: 1, url: "https://bb/1", title: "Fix it", plainTitle: "Plans open faster", jiraBrowseURL: nil)
+			== "[`#1`](https://bb/1) Plans open faster")
+		#expect(DiDi.titleLine(id: 1, url: "https://bb/1", title: "Fix it", plainTitle: " \n ", jiraBrowseURL: nil) == "[`#1`](https://bb/1) Fix it")
+	}
+
 	@Test func jiraSiteComesFromTheMorningOverview() {
 		#expect(DiDi.jiraBrowseURL(in: "- [ ] [PLANO-1](https://x.atlassian.net/browse/PLANO-1) Do it") == "https://x.atlassian.net/browse/")
 		#expect(DiDi.jiraBrowseURL(in: "- [ ] Nothing") == nil)
@@ -319,6 +366,16 @@ extension ReportFixture {
 			to: fixture.overviewFolder.appendingPathComponent("2026-10-26.md"), atomically: true, encoding: .utf8)
 		await fixture.report.update()
 		#expect(try fixture.text.contains("- 🐛 [`#9`](https://bb/9) [PLANO-9](https://x.atlassian.net/browse/PLANO-9) Second\n"))
+	}
+
+	@Test func aLinkInTheTextOfAMentionIsNotTheJiraSite() async throws {
+		let fixture = try ReportFixture(didi: claudeAnswer())
+		defer { fixture.cleanUp() }
+		try ("# Morning overview\n\n## My Notes\n\n## Mentions\n\n- [ ] [`#3`](https://bb/3#comment-1) Rui, 07:00: see https://other.example/browse/A-1\n\n"
+			+ "## Optional Work\n\n- [ ] [PLANO-1](https://x.atlassian.net/browse/PLANO-1) Do it\n").write(
+			to: fixture.overviewFolder.appendingPathComponent("2026-10-26.md"), atomically: true, encoding: .utf8)
+		await fixture.report.update()
+		#expect(try fixture.text.contains("[PLANO-9](https://x.atlassian.net/browse/PLANO-9) Second\n"))
 	}
 
 	@Test func mergeWithAnUnknownKindGetsNoEmoji() async throws {
