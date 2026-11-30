@@ -6,7 +6,7 @@ import AppKit
 /// - The first two key rows show the wave of the menu bar: a dim green while sessions work, or purple while a report
 ///   runs, and a brighter segment of 4 keys that runs from left to right.
 /// - The right end of the first two rows shows orange while the bubble shows.
-/// - Both side bars show the red ring of the bubble in each round. They stay red while an important session is idle,
+/// - Both side bars show the red ring of the bubble in each round. They stay red while an important session waits for you,
 ///   see ``Session/holdsRing``.
 /// - The first 2 keys of the first two rows and the left bar show a steady purple while a report is unread.
 /// - The letter keys show the sessions of the card, each on its own letter, see ``SessionStore/letters``. The colors are

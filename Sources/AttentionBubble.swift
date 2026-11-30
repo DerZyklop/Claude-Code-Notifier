@@ -158,12 +158,12 @@ final class AttentionBubble {
 		chime = timer
 	}
 
-	/// Plays the ``holdSound`` every ``holdInterval`` seconds while an important session is idle, see ``SessionStore/holdsRing``.
+	/// Plays the ``holdSound`` every ``holdInterval`` seconds while an important session waits for you, see ``SessionStore/holdsRing``.
 	private var holdChime: Timer?
-	static let holdInterval = 5.0
+	static let holdInterval = 15.0
 	static let holdSound = "Sosumi"
 
-	/// Starts or stops the sound of an idle important session. It follows the sound setting, without a time limit.
+	/// Starts or stops the sound of an important session that waits for you. It follows the sound setting, without a time limit.
 	func hold(_ isOn: Bool) {
 		guard isOn != (holdChime != nil) else { return }
 		holdChime?.invalidate()

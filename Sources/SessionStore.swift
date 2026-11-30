@@ -137,8 +137,9 @@ struct Session: Identifiable, Equatable {
 	/// restarts an idle session when you open its tab.
 	var isBusy: Bool { shownState == .working || shownState == .asksYou }
 
-	/// True while an important session is idle: the LEDs of the red ring then stay red, see ``LightScene/holdsRing``.
-	var holdsRing: Bool { isImportant && shownState == .yourTurn }
+	/// True while an important session waits for you: it is idle or asks you. The LEDs of the red ring then stay red, see
+	/// ``LightScene/holdsRing``.
+	var holdsRing: Bool { isImportant && [.yourTurn, .asksYou].contains(shownState) }
 
 	/// The title of ``shownState``, for the tooltip of its icon. A background task names what runs, e.g. »working in
 	/// the background: 2 agents, 1 shell command«.
@@ -280,11 +281,19 @@ final class SessionStore: ObservableObject {
 		projectOrder = Self.projectOrder(keeping: [], for: sessions.values)
 	}
 
-	/// The sessions of the card, without the hidden ones. The important sessions come first.
+	/// The sessions of the card, without the hidden ones. The important sessions come first, the one with the oldest
+	/// change on top. The other sessions follow ``SessionState/listOrder``, the newest first.
 	var sortedSessions: [Session] {
-		let pin = { (session: Session) in session.isImportant ? 0 : 1 }
-		return sessions.values.filter { hiddenStates[$0.id] == nil }.sorted {
-			(pin($0), $0.shownState.listOrder, $1.updated) < (pin($1), $1.shownState.listOrder, $0.updated)
+		sessions.values.filter { hiddenStates[$0.id] == nil }.sorted(by: Self.comesFirst)
+	}
+
+	/// The order of ``sortedSessions``.
+	static func comesFirst(_ first: Session, _ second: Session) -> Bool {
+		switch (first.isImportant, second.isImportant) {
+		case (true, false): true
+		case (false, true): false
+		case (true, true): first.updated < second.updated
+		case (false, false): (first.shownState.listOrder, second.updated) < (second.shownState.listOrder, first.updated)
 		}
 	}
 

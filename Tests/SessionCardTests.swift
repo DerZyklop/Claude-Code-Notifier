@@ -142,6 +142,16 @@ private func cardSize(states: [SessionState], cwds: [String]? = nil) throws -> N
 		#expect(SessionCard.groups(sessions, order: ["one", "two"]).map(\.project) == ["two", "one"])
 	}
 
+	@Test func groupWithTheOldestImportantSessionComesFirst() {
+		let date = Date(timeIntervalSince1970: 1_000_000)
+		var sessions = [("a", "/x/one", 0.0), ("b", "/x/two", 60.0), ("c", "/x/two", -60.0)].map { id, cwd, age in
+			Session(id: id, cwd: cwd, started: date, state: .yourTurn, updated: date.addingTimeInterval(-age))
+		}
+		sessions[0].isImportant = true
+		sessions[1].isImportant = true
+		#expect(SessionCard.groups(sessions, order: ["one", "two"]).map(\.project) == ["two", "one"])
+	}
+
 	@Test func projectOrderKeepsOldProjectsAndAddsNewOnesLast() {
 		let date = Date(timeIntervalSince1970: 1_000_000)
 		let sessions = [("a", "/x/one", 1.0), ("b", "/x/two", 3.0), ("c", "/x/three", 2.0)].map { id, cwd, time in

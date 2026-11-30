@@ -772,7 +772,7 @@ private struct Fixture {
 		#expect(fixture.store.sortedSessions.map(\.id) == ["s1"])
 	}
 
-	@Test func importantSessionHoldsTheRingOnlyOnItsTurn() throws {
+	@Test func importantSessionHoldsTheRingOnlyWhileItWaitsForYou() throws {
 		let fixture = try Fixture()
 		defer { fixture.cleanUp() }
 		try fixture.add(.working, id: "s1")
@@ -780,6 +780,10 @@ private struct Fixture {
 		#expect(fixture.store.sessions["s1"]?.isImportant == true)
 		#expect(fixture.store.sessions["s1"]?.holdsRing == false)
 		// The mark stays with the next state.
+		fixture.store.handle(hookJSON("PreToolUse", ["tool_name": "AskUserQuestion"]))
+		#expect(fixture.store.sessions["s1"]?.holdsRing == true)
+		fixture.store.handle(hookJSON("PostToolUse"))
+		#expect(fixture.store.sessions["s1"]?.holdsRing == false)
 		fixture.store.handle(hookJSON("Stop"))
 		#expect(fixture.store.sessions["s1"]?.holdsRing == true)
 		fixture.store.toggleImportant("s1")
@@ -860,6 +864,18 @@ private struct Fixture {
 		try fixture.add(.asksYou, id: "asks")
 		fixture.store.toggleImportant("turn")
 		#expect(fixture.store.sortedSessions.map(\.id) == ["turn", "asks"])
+	}
+
+	@Test func oldestImportantSessionComesFirst() throws {
+		let fixture = try Fixture()
+		defer { fixture.cleanUp() }
+		// Each session is newer than the one before.
+		for (id, state) in [("old turn", SessionState.yourTurn), ("working", .working), ("asks", .asksYou), ("other", .asksYou)] {
+			try fixture.add(state, id: id)
+			waitForClock(after: try #require(fixture.store.sessions[id]).updated)
+		}
+		for id in ["old turn", "working", "asks"] { fixture.store.toggleImportant(id) }
+		#expect(fixture.store.sortedSessions.map(\.id) == ["old turn", "working", "asks", "other"])
 	}
 
 	@Test func importantMarkStaysWhenVSCodeRestartsTheSession() throws {

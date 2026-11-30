@@ -7,7 +7,7 @@ import QuartzCore
 /// - A pale green wave, while sessions work. It is purple instead while a report runs, also when sessions work too.
 /// - A dark green segment that runs along the pale green wave from left to right, without a jump between rounds.
 ///
-/// While an important session is idle, all three layers are in ``heldColor``, see ``Session/holdsRing``. In silent mode,
+/// While an important session waits for you, all three layers are in ``heldColor``, see ``Session/holdsRing``. In silent mode,
 /// the moving wave is in the gray of ``SilentMode`` instead.
 ///
 /// When work starts, the green wave grows in from the left and the still wave shrinks back at the same point. When
@@ -32,7 +32,7 @@ final class Spinner {
 	nonisolated static let color = NSColor.systemGreen
 	/// The color of the wave while a report runs.
 	nonisolated static let reportColor = NSColor.systemPurple
-	/// The color of the still and the moving wave while an important session is idle.
+	/// The color of the still and the moving wave while an important session waits for you.
 	nonisolated static let heldColor = NSColor.systemRed
 
 	/// The darker color of the segment on a wave in `color`.

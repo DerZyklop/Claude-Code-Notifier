@@ -148,8 +148,9 @@ struct SessionCard: View {
 		.padding(.bottom, 5)
 	}
 
-	/// The sessions by ``Session/project``. The groups with an important session come first. Then the groups have the
-	/// order of `order`, then the order of their first session. Each group keeps the order of `sessions`.
+	/// The sessions by ``Session/project``. The groups with an important session come first, the one with the oldest
+	/// change of an important session on top. Then the groups have the order of `order`, then the order of their first
+	/// session. Each group keeps the order of `sessions`.
 	static func groups(_ sessions: [Session], order: [String] = []) -> [(project: String, sessions: [Session])] {
 		var groups: [(project: String, sessions: [Session])] = []
 		for session in sessions {
@@ -159,7 +160,10 @@ struct SessionCard: View {
 				groups.append((session.project, [session]))
 			}
 		}
-		let pin = { (group: (project: String, sessions: [Session])) in group.sessions.contains(where: \.isImportant) ? 0 : 1 }
+		// The oldest change of an important session, or `distantFuture` for a group without one.
+		let pin = { (group: (project: String, sessions: [Session])) in
+			group.sessions.filter(\.isImportant).map(\.updated).min() ?? .distantFuture
+		}
 		let rank = { (project: String) in order.firstIndex(of: project) ?? order.count }
 		return groups.enumerated().sorted {
 			(pin($0.element), rank($0.element.project), $0.offset) < (pin($1.element), rank($1.element.project), $1.offset)
@@ -277,8 +281,8 @@ struct SessionCard: View {
 			.toggleStyle(RedCheckbox())
 			.labelsHidden()
 			.fixedSize()
-			.help(session.isImportant ? "Important: the red lights stay on and a sound plays every 5 s while it waits for you. A click on the row turns them off for 3 minutes, or until its state changes. Click to remove the mark."
-			: "Mark as important: the red lights stay on and a sound plays every 5 s while it waits for you")
+			.help(session.isImportant ? "Important: the red lights stay on and a sound plays every 15 s while it waits for you. A click on the row turns them off for 3 minutes, or until its state changes. Click to remove the mark."
+			: "Mark as important: the red lights stay on and a sound plays every 15 s while it waits for you")
 	}
 
 	/// The icon shows the state, its name is in the tooltip. A background task shows a gray hourglass with a badge

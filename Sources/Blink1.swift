@@ -4,7 +4,7 @@ import IOKit.hid
 /// A blink(1) USB light with two LEDs. It shows the signals of ``LightScene`` in the areas of the setup window, see
 /// ``LightArea/blink1LEDs``. Today's look is the default: both LEDs breathe in green while sessions work, and in purple
 /// while a report runs. LED 1 shows steady orange while the bubble shows, steady purple while a report is unread, and
-/// rings once in bright red with each round of the bubble. It stays bright red while an important session is idle, see
+/// rings once in bright red with each round of the bubble. It stays bright red while an important session waits for you, see
 /// ``Session/holdsRing``. An LED without a signal shows the color of the other LED, so
 /// that a signal uses both LEDs while nothing else shows.
 ///
