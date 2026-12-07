@@ -115,6 +115,7 @@ struct Session: Identifiable, Equatable {
 	/// The title that the Claude Code extension shows, see ``SessionTitle``.
 	var title: String?
 	/// The Claude Code process, once the app found the session file, see ``ClaudeSessionFiles``.
+	/// When the last hook event or the last status of the session file came.
 	var pid: Int32?
 	/// The shell commands of the session that run now. After the turn, these are commands in the background.
 	var shellCommands = 0
@@ -132,6 +133,12 @@ struct Session: Identifiable, Equatable {
 
 	/// The state to show. A session with a background task is working.
 	var shownState: SessionState { hasBackgroundTask ? .working : state }
+	/// When ``state`` got its value, if that is not ``updated``. A tool call of a working session changes only
+	/// ``updated``.
+	var stateChanged: Date?
+
+	/// The time for the order on the card. It stays while the state stays, so that a tool call moves no row.
+	var sortDate: Date { stateChanged ?? updated }
 
 	/// True while the session works or asks you. Only the end of a busy session pulses the light: VS Code ends and
 	/// restarts an idle session when you open its tab.
@@ -292,8 +299,8 @@ final class SessionStore: ObservableObject {
 		switch (first.isImportant, second.isImportant) {
 		case (true, false): true
 		case (false, true): false
-		case (true, true): first.updated < second.updated
-		case (false, false): (first.shownState.listOrder, second.updated) < (second.shownState.listOrder, first.updated)
+		case (true, true): first.sortDate < second.sortDate
+		case (false, false): (first.shownState.listOrder, second.sortDate) < (second.shownState.listOrder, first.sortDate)
 		}
 	}
 
@@ -469,6 +476,8 @@ final class SessionStore: ObservableObject {
 	@discardableResult
 	func set(_ state: SessionState, for event: HookEvent, previous: Session?) -> Session {
 		let transcriptPath = event.transcript_path ?? previous?.transcriptPath
+		// A start reads its time from the transcript, so it sets the time of the state again.
+		let stateChanged = previous?.state == state && event.hook_event_name != "SessionStart" ? previous?.sortDate : nil
 		// The title changes with a new prompt or turn at most, so a tool call does not read the transcript again.
 		var title = previous?.title
 		if title == nil || event.hook_event_name != "PostToolUse", let transcriptPath {
@@ -479,7 +488,7 @@ final class SessionStore: ObservableObject {
 		// A prompt is an interaction, and so is a tool call that continues after Claude asked you.
 		let interacted = event.hook_event_name == "UserPromptSubmit" || (previous?.state == .asksYou && state == .working)
 			? Date() : previous?.interacted ?? transcriptPath.flatMap(SessionTitle.lastPrompt)
-		let session = Session(id: event.session_id, cwd: previous?.cwd ?? event.cwd, started: previous?.started ?? transcriptPath.flatMap(SessionTitle.start) ?? Date(), state: state, updated: updated, transcriptPath: transcriptPath, title: title, pid: previous?.pid, agents: previous?.agents ?? [], interacted: interacted, isImportant: importantIDs.contains(event.session_id))
+		let session = Session(id: event.session_id, cwd: previous?.cwd ?? event.cwd, started: previous?.started ?? transcriptPath.flatMap(SessionTitle.start) ?? Date(), state: state, updated: updated, transcriptPath: transcriptPath, title: title, pid: previous?.pid, agents: previous?.agents ?? [], interacted: interacted, isImportant: importantIDs.contains(event.session_id), stateChanged: stateChanged)
 		sessions[session.id] = session
 		return session
 	}
@@ -493,6 +502,7 @@ final class SessionStore: ObservableObject {
 	/// - Archive: the user can archive a session in VS Code while it runs or after it ended, see ``VSCodeArchive``.
 	///   It leaves the menu.
 	func checkSessions() {
+			sessions[session.id]?.stateChanged = nil
 		let archived = system.archivedSessionIDs()
 		syncWithSessionFiles(archived: archived ?? [])
 
@@ -524,6 +534,7 @@ final class SessionStore: ObservableObject {
 				state: process.state ?? .yourTurn, updated: SessionTitle.lastActivity(transcript: process.transcriptPath) ?? process.stateChanged, transcriptPath: process.transcriptPath,
 				title: SessionTitle.read(transcript: process.transcriptPath), interacted: SessionTitle.lastPrompt(transcript: process.transcriptPath))
 			// VS Code restarts the process of a session now and then, so the process can start later than the session.
+				session.stateChanged = nil
 			session.started = min(session.started, process.started)
 			session.isImportant = importantIDs.contains(session.id)
 			session.pid = process.pid

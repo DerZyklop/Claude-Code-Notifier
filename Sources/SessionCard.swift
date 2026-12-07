@@ -170,7 +170,7 @@ struct SessionCard: View {
 		}
 		// The oldest change of an important session, or `distantFuture` for a group without one.
 		let pin = { (group: (project: String, sessions: [Session])) in
-			group.sessions.filter(\.isImportant).map(\.updated).min() ?? .distantFuture
+			group.sessions.filter(\.isImportant).map(\.sortDate).min() ?? .distantFuture
 		}
 		let rank = { (project: String) in order.firstIndex(of: project) ?? order.count }
 		return groups.enumerated().sorted {

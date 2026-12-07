@@ -528,6 +528,17 @@ private struct Fixture {
 		#expect(session.updated > started)
 	}
 
+	@Test func toolCallOfAWorkingSessionKeepsItsPlace() throws {
+		let fixture = try Fixture()
+		defer { fixture.cleanUp() }
+		let old = Date(timeIntervalSince1970: 1_000_000)
+		let previous = Session(id: "s1", cwd: nil, started: old, state: .working, updated: old)
+		let session = fixture.store.set(.working, for: try hookEvent("PostToolUse"), previous: previous)
+		#expect(session.updated > old)
+		#expect(session.sortDate == old)
+		#expect(fixture.store.set(.yourTurn, for: try hookEvent("Stop"), previous: session).sortDate > old)
+	}
+
 	@Test func promptIsAnInteraction() throws {
 		let fixture = try Fixture()
 		defer { fixture.cleanUp() }
