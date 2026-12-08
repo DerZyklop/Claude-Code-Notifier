@@ -56,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 		Task { @MainActor in await Report.runAllIfDue() }
 		// The first update runs at the start, so the menu has data when it opens.
 		AccountUsageStore.shared.refreshIfStale()
+		SlackReplies.shared.start()
 	}
 
 	func applicationWillTerminate(_ notification: Notification) {

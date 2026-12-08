@@ -49,6 +49,12 @@ struct Blink1StateTests {
 		#expect(frames == [orange, orange])
 	}
 
+	@Test func slackTakesLEDOneInOrange() {
+		let frames = Blink1.frames(of: Scene(device: .blink1, waveStarts: [.work: 0], hasSlack: true), pulse: nil, at: 0)
+		#expect(frames[0] == Scene.Frame(color: LightSignal.orange, brightness: Blink1.badgeBrightness))
+		#expect(frames[1]?.color == Spinner.color)
+	}
+
 	@Test func bubbleTakesLEDOneAndTheWaveBreathesOnLEDTwo() {
 		let frames = Blink1.frames(of: Scene(device: .blink1, waveStarts: [.work: 0], isWaiting: true), pulse: nil, at: 0)
 		#expect(frames[0]?.color == LightSignal.orange)

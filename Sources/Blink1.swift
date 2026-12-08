@@ -77,9 +77,9 @@ final class Blink1 {
 		}
 	}
 
-	/// Lets the LEDs show `waves`, the bubble while `isWaiting`, the mark of an unread report, and with `holdsRing` a
-	/// steady red ring.
-	func show(waves: Set<LightWave>, isWaiting: Bool, hasUnread: Bool, holdsRing: Bool = false) {
+	/// Lets the LEDs show `waves`, the bubble while `isWaiting`, the mark of an unread report, the mark of a waiting
+	/// Slack message, and with `holdsRing` a steady red ring.
+	func show(waves: Set<LightWave>, isWaiting: Bool, hasUnread: Bool, hasSlack: Bool = false, holdsRing: Bool = false) {
 		scene.holdsRing = holdsRing
 		scene.waveStarts = scene.waveStarts.filter { waves.contains($0.key) }
 		for wave in waves where scene.waveStarts[wave] == nil { scene.waveStarts[wave] = CACurrentMediaTime() }
@@ -88,6 +88,7 @@ final class Blink1 {
 			scene.ringStart = nil
 		}
 		scene.hasUnread = hasUnread
+		scene.hasSlack = hasSlack
 		render()
 	}
 

@@ -50,6 +50,18 @@ private final class ButtonsFixture {
 		#expect(fixture.focus.buttonID == nil)
 	}
 
+	@Test func theMenuGetsTheArrowKeysOfAnItemWithASubmenu() throws {
+		let fixture = ButtonsFixture()
+		fixture.buttons.highlight(fixture.item, byKey: true)
+		fixture.item.submenu = NSMenu()
+		// The → key opens the submenu, so the ring stays.
+		#expect(try !fixture.press(MenuButtonsItem.rightKey))
+		#expect(fixture.focus.buttonID == "b")
+		fixture.item.submenu = nil
+		#expect(try fixture.press(MenuButtonsItem.rightKey))
+		#expect(fixture.focus.buttonID == "c")
+	}
+
 	@Test func thePointerPutsNoRingOnAButton() throws {
 		let fixture = ButtonsFixture()
 		fixture.buttons.highlight(fixture.item, byKey: false)

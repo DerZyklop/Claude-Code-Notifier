@@ -1,0 +1,346 @@
+import AppKit
+import Foundation
+import Testing
+@testable import ClaudeCodeNotifier
+
+private let me = "U1"
+private let base = Date(timeIntervalSince1970: 1_800_000_000)
+
+/// The `ts` of a message `minute` minutes after ``base``.
+private func ts(_ minute: Double) -> String {
+	String(format: "%.6f", base.timeIntervalSince1970 + minute * 60)
+}
+
+/// A message in the DM `D1`, from Mui, that asks for a reply.
+private func message(_ minute: Double, user: String = "U2", channel: String = "D1", thread: String? = nil,
+	text: String = "Can you look at my PR, please?", mentionsYou: Bool = false, isInYourThread: Bool = false) -> SlackSearchMessage {
+	let isDM = channel.hasPrefix("D")
+	return SlackSearchMessage(channelID: channel, channel: isDM ? "DM" : "#dev", isDM: isDM, userID: user, user: user == me ? "Nils" : "Mui",
+		isBot: user.hasPrefix("B"), ts: ts(minute), time: base.addingTimeInterval(minute * 60), threadTS: thread, text: text,
+		mentionsYou: mentionsYou, permalink: "https://x.slack.com/archives/\(channel)/p\(minute)", isInYourThread: isInYourThread)
+}
+
+/// A message of the user.
+private func mine(_ minute: Double, channel: String = "D1", thread: String? = nil) -> SlackSearchMessage {
+	message(minute, user: me, channel: channel, thread: thread, text: "Yes, I look at it now.")
+}
+
+private func waiting(_ messages: [SlackSearchMessage]) -> [SlackWaiting] {
+	SlackReplies.waiting(messages, me: me)
+}
+
+@Suite struct SlackRepliesTests {
+	@Test func dmWaitsUntilYouAnswer() {
+		#expect(waiting([message(0)]).map(\.user) == ["Mui"])
+		#expect(waiting([message(0), mine(1)]).isEmpty)
+		#expect(waiting([mine(0), message(1)]).count == 1)
+	}
+
+	@Test func answerInAThreadOfTheDMAnswersTheDM() {
+		#expect(waiting([message(0), mine(1, thread: ts(0))]).isEmpty)
+	}
+
+	@Test func answerInTheDMAnswersNoThreadOfIt() {
+		let reply = message(1, thread: ts(0))
+		#expect(waiting([mine(0), reply, mine(2)]).map(\.channel) == ["Thread in DM"])
+	}
+
+	@Test(arguments: [("merged", false), ("ok?", true), ("Please look at it.", true)])
+	func shortMessageWithoutQuestionNeedsNoReply(text: String, waits: Bool) {
+		#expect(waiting([message(0, text: text)]).isEmpty == !waits)
+	}
+
+	@Test func botsNeverWait() {
+		#expect(waiting([message(0, user: "B1")]).isEmpty)
+	}
+
+	@Test func channelMessageWaitsOnlyWhenItMentionsYou() {
+		#expect(waiting([message(0, channel: "C1")]).isEmpty)
+		#expect(waiting([message(0, channel: "C1", mentionsYou: true)]).map(\.channel) == ["#dev"])
+	}
+
+	@Test func unreadMessageWaitsAlsoWhenItIsShortOrOfABot() {
+		var short = message(0, channel: "C1", text: "ok")
+		var bot = message(1, user: "B1", channel: "C1")
+		#expect(waiting([short, bot]).isEmpty)
+		short.isUnread = true
+		bot.isUnread = true
+		#expect(waiting([short, bot]).map(\.ts) == [ts(1), ts(0)])
+		// A later message of yours in the channel does not answer it.
+		#expect(waiting([short, mine(2, channel: "C1")]).count == 1)
+	}
+
+	@Test func unreadMarkStaysForADuplicate() {
+		var unread = message(0, channel: "C1", text: "ok")
+		unread.isUnread = true
+		#expect(waiting([message(0, channel: "C1", text: "ok"), unread]).count == 1)
+		#expect(waiting([unread, message(0, channel: "C1", text: "ok")]).count == 1)
+	}
+
+	@Test func threadOfYourMessageWaitsForYou() {
+		let reply = message(1, channel: "C1", thread: ts(0))
+		#expect(waiting([mine(0, channel: "C1"), reply]).map(\.channel) == ["Thread in #dev"])
+		#expect(waiting([mine(0, channel: "C1"), reply, mine(2, channel: "C1", thread: ts(0))]).isEmpty)
+	}
+
+	@Test func threadOfOthersWaitsNot() {
+		#expect(waiting([message(0, channel: "C1"), message(1, channel: "C1", thread: ts(0))]).isEmpty)
+	}
+
+	@Test func mentionInAChannelIsAnsweredOutsideThreadsButNotInAnotherThread() {
+		let mention = message(0, channel: "C1", mentionsYou: true)
+		#expect(waiting([mention, mine(1, channel: "C1")]).isEmpty)
+		#expect(waiting([mention, mine(1, channel: "C1", thread: ts(-5))]).count == 1)
+		#expect(waiting([mention, mine(-1, channel: "C1")]).count == 1)
+	}
+
+	@Test func searchForYourThreadsMarksTheThreadAlsoForADuplicate() {
+		let reply = message(1, channel: "C1", thread: ts(0), isInYourThread: true)
+		var duplicate = reply
+		duplicate.isInYourThread = false
+		#expect(waiting([duplicate, reply]).count == 1)
+		#expect(waiting([reply, duplicate]).count == 1)
+	}
+
+	@Test func waitingHasTheOpenTextsAndTheNewestMessage() {
+		let result = waiting([message(-2, text: "An old question?"), mine(-1), message(0, text: "First new question?"),
+			message(1, text: "Second new question?")])
+		#expect(result.map(\.texts) == [["First new question?", "Second new question?"]])
+		#expect(result.first?.ts == ts(1))
+	}
+
+	@Test func newestConversationComesFirst() {
+		let result = waiting([message(0, channel: "D1"), message(5, channel: "D2"), message(3, channel: "D3")])
+		#expect(result.map(\.conversation) == ["D2", "D3", "D1"])
+	}
+
+	@Test func matchBecomesAMessage() throws {
+		let users = ["U1": Slack.User(name: "Nils", isBot: false), "U2": Slack.User(name: "Mui", isBot: false)]
+		let match: [String: Any] = ["ts": "1.000002", "user": "U2", "channel": ["id": "C1", "name": "dev"], "text": "<@U1|Nils> look?",
+			"permalink": "https://x.slack.com/archives/C1/p1000002?thread_ts=1.000001&cid=C1"]
+		let parsed = try #require(SlackReplies.message(match, time: base, me: me, users: users))
+		#expect(parsed.threadTS == "1.000001")
+		#expect(parsed.mentionsYou)
+		#expect(parsed.text == "@Nils look?")
+		#expect(parsed.user == "Mui")
+		#expect(parsed.channel == "#dev")
+		#expect(!parsed.isDM)
+		#expect(!parsed.isBot)
+	}
+
+	@Test func matchKnowsDMsBotsAndTheFirstMessageOfAThread() throws {
+		let dm: [String: Any] = ["ts": "1.0", "user": "U2", "bot_id": "B1", "channel": ["id": "D1", "name": "U2"], "text": "x",
+			"permalink": "https://x.slack.com/archives/D1/p1?thread_ts=1.0"]
+		let parsed = try #require(SlackReplies.message(dm, time: base, me: me, users: [:]))
+		#expect(parsed.isDM && parsed.channel == "DM")
+		#expect(parsed.isBot)
+		#expect(parsed.threadTS == nil)
+		#expect(!parsed.mentionsYou)
+		let group: [String: Any] = ["ts": "1.0", "user": "U2", "channel": ["id": "G1", "name": "mpdm-a--b-1"], "permalink": "p"]
+		#expect(SlackReplies.message(group, time: base, me: me, users: [:])?.channel == "Group DM")
+		#expect(SlackReplies.message(["ts": "1.0", "channel": ["id": "C1"], "permalink": "p"], time: base, me: me, users: [:]) == nil)
+	}
+}
+
+/// A Slack workspace for ``SlackReplies``: the user U1, Mui as U2, the DM matches of `to:me`, and the matches of
+/// `in:#general` with the read mark of the channel.
+private func slackAnswer(to request: URLRequest, toMe: [[String: Any]], general: [[String: Any]] = [], alarm: [[String: Any]] = [],
+	lastRead: String? = nil,
+	queries: Locked<[String]>) -> (Data, Int) {
+	let components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
+	let query = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+	let json: [String: Any] = switch components.path {
+	case "/api/auth.test":
+		["ok": true, "user_id": me, "team_id": "T1"]
+	case "/api/users.list":
+		["ok": true, "members": [["id": "U1", "name": "nils"], ["id": "U2", "name": "mui", "profile": ["display_name": "Mui"]]]]
+	case "/api/search.messages":
+		["ok": true, "messages": ["matches": (query["query"] ?? "").hasPrefix("to:me") ? toMe
+			: (query["query"] ?? "").hasPrefix("in:#general") ? general
+			: (query["query"] ?? "").hasPrefix("in:#feueralarm") ? alarm : [], "paging": ["pages": 1]]]
+	case "/api/conversations.info":
+		["ok": true, "channel": ["id": query["channel"] ?? ""].merging(lastRead.map { ["last_read": $0] } ?? [:]) { first, _ in first }]
+	default:
+		["ok": false, "error": "unknown_method"]
+	}
+	if components.path == "/api/search.messages" { queries.update { $0.append(query["query"] ?? "") } }
+	return (try! JSONSerialization.data(withJSONObject: json), 200)
+}
+
+private func dmMatch(_ minute: Double) -> [String: Any] {
+	["ts": ts(minute), "user": "U2", "channel": ["id": "D1", "name": "U2", "is_im": true], "text": "Can you look at my PR, please?",
+		"permalink": "https://x.slack.com/archives/D1/p\(minute)"]
+}
+
+/// A message of Mui in #general, with its thread in the link for an answer.
+private func generalMatch(_ minute: Double, user: String = "U2", thread: Double? = nil, text: String = "ok") -> [String: Any] {
+	["ts": ts(minute), "user": user, "channel": ["id": "C9", "name": "general"], "text": text,
+		"permalink": "https://x.slack.com/archives/C9/p\(minute)" + (thread.map { "?thread_ts=\(ts($0))" } ?? "")]
+}
+
+/// A message of Mui in #feueralarm.
+private func alarmMatch(_ minute: Double) -> [String: Any] {
+	["ts": ts(minute), "user": "U2", "channel": ["id": "C8", "name": "feueralarm"], "text": "down",
+		"permalink": "https://x.slack.com/archives/C8/p\(minute)"]
+}
+
+@MainActor @Suite struct SlackRepliesStoreTests {
+	@Test func unreadAlarmComesFirstAndHoldsTheRingUntilSilencedOrHidden() async {
+		let lastRead = Locked<String?>(ts(0))
+		let slack = Slack(token: "t") {
+			slackAnswer(to: $0, toMe: [dmMatch(5)], alarm: [alarmMatch(1)], lastRead: lastRead.update { $0 }, queries: Locked([]))
+		}
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base.addingTimeInterval(3600) },
+			calendar: utcCalendar)
+		await replies.refresh()
+		// The alarm is older than the DM.
+		#expect(replies.shown.map(\.channel) == ["#feueralarm", "DM"])
+		#expect(replies.shown.map(\.isAlarm) == [true, false])
+		#expect(replies.holdsRing)
+
+		replies.silence(replies.shown[0])
+		#expect(!replies.holdsRing)
+		replies.unsilence(replies.shown[0])
+		#expect(replies.holdsRing)
+		replies.hide(replies.shown[0])
+		#expect(!replies.holdsRing)
+
+		// The user read the channel in Slack.
+		lastRead.update { $0 = ts(1) }
+		await replies.refresh()
+		#expect(replies.waiting.map(\.channel) == ["DM"])
+	}
+
+	@Test func unreadMessagesOfGeneralWaitUntilYouReadThem() async {
+		let lastRead = Locked<String?>(ts(1))
+		let general = [generalMatch(4, user: "U1"), generalMatch(3, thread: 2), generalMatch(2), generalMatch(1), generalMatch(0)]
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [], general: general, lastRead: lastRead.update { $0 }, queries: Locked([])) }
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base.addingTimeInterval(3600) },
+			calendar: utcCalendar)
+		await replies.refresh()
+		#expect(replies.failure == nil)
+		// Not the read messages, the answer in a thread, or your own message.
+		#expect(replies.shown.map(\.ts) == [ts(2)])
+		#expect(replies.shown.first?.channel == "#general")
+
+		lastRead.update { $0 = ts(2) }
+		await replies.refresh()
+		#expect(replies.shown.isEmpty)
+
+		// A channel without the user has no read mark.
+		lastRead.update { $0 = nil }
+		await replies.refresh()
+		#expect(replies.shown.isEmpty)
+	}
+
+	@Test func refreshSearchesAndHideLastsUntilANewMessage() async {
+		let toMe = Locked([dmMatch(0)])
+		let queries = Locked<[String]>([])
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: toMe.update { $0 }, queries: queries) }
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base.addingTimeInterval(3600) },
+			calendar: utcCalendar)
+		await replies.refresh()
+		#expect(replies.hasToken)
+		#expect(replies.failure == nil)
+		#expect(replies.shown.map(\.user) == ["Mui"])
+		#expect(queries.update { $0 } == ["with:<@U1> is:thread after:2027-01-07", "<@U1> after:2027-01-07", "to:me after:2027-01-07",
+			"from:<@U1> after:2027-01-07", "in:#feueralarm after:2027-01-07", "in:#general after:2027-01-07"])
+
+		replies.hide(replies.shown[0])
+		#expect(replies.shown.isEmpty)
+		await replies.refresh()
+		#expect(replies.shown.isEmpty)
+
+		toMe.update { $0.insert(dmMatch(10), at: 0) }
+		await replies.refresh()
+		#expect(replies.shown.first?.texts.count == 2)
+	}
+
+	@Test(arguments: [(true, "slack://channel?team=T1&id=D1&message=\(ts(0))"), (false, "https://x.slack.com/archives/D1/p0.0")])
+	func openShowsTheMessageInTheAppElseInTheBrowserAndKeepsTheItem(hasApp: Bool, url: String) async {
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [dmMatch(0)], queries: Locked([])) }
+		let opened = Locked<[URL]>([])
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base.addingTimeInterval(3600) },
+			calendar: utcCalendar, openURL: { url in opened.update { $0.append(url) } }, hasApp: { hasApp })
+		await replies.refresh()
+		replies.open(replies.shown[0])
+		#expect(opened.update { $0 } == [URL(string: url)!])
+		#expect(replies.shown.count == 1)
+	}
+
+	@Test func silenceStopsTheSoundUntilItsEndOrANewMessage() async {
+		let toMe = Locked([dmMatch(0)])
+		let time = Locked(base.addingTimeInterval(3600))
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: toMe.update { $0 }, queries: Locked([])) }
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { time.update { $0 } }, calendar: utcCalendar)
+		await replies.refresh()
+		#expect(replies.holdsSound)
+
+		// The conversation stays in the menu, without its sound.
+		replies.silence(replies.shown[0])
+		#expect(!replies.holdsSound)
+		#expect(replies.unsilenced.isEmpty)
+		#expect(replies.silenceEnd(of: replies.shown[0]) == base.addingTimeInterval(3600 + SessionStore.silenceDuration))
+		#expect(replies.shown.count == 1)
+		time.update { $0 += SessionStore.silenceDuration }
+		#expect(replies.holdsSound)
+		#expect(replies.unsilenced.count == 1)
+		#expect(replies.silenceEnd(of: replies.shown[0]) == nil)
+
+		replies.silence(replies.shown[0], for: .infinity)
+		await replies.refresh()
+		#expect(replies.silenceEnd(of: replies.shown[0]) == .distantFuture)
+		toMe.update { $0.insert(dmMatch(30), at: 0) }
+		await replies.refresh()
+		#expect(replies.holdsSound)
+		#expect(replies.silences.isEmpty)
+	}
+
+	@Test func theSilenceChoicesOfAConversationSilenceAndEndTheSilence() async throws {
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [dmMatch(0)], queries: Locked([])) }
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), calendar: utcCalendar)
+		await replies.refresh()
+		let waiting = try #require(replies.shown.first)
+		let (row, other) = (NSMenuItem(), NSMenuItem())
+		let silenceMenu = SilenceMenu()
+		silenceMenu.add(SilenceMenu.Rows(items: { [row] }, target: { _ in replies.silenceTarget(for: waiting) }))
+		// An item of another group gets no choices.
+		silenceMenu.toggle(on: other)
+		#expect(other.submenu == nil)
+		silenceMenu.toggle(on: row)
+		var submenu = try #require(row.submenu)
+		#expect(submenu.items.map(\.title) == ["Silence This Conversation", "For 3 Minutes", "For 15 Minutes", "For 30 Minutes", "For 1 Hour",
+			"Until a New Message Comes"])
+		silenceMenu.choose(try #require(submenu.items.first { $0.title == "For 15 Minutes" }))
+		let end = try #require(replies.silenceEnd(of: waiting))
+		#expect(abs(end.timeIntervalSinceNow - 900) < 5)
+		#expect(!replies.holdsSound)
+
+		silenceMenu.toggle(on: row)
+		silenceMenu.toggle(on: row)
+		submenu = try #require(row.submenu)
+		#expect(submenu.items.first?.title == SilenceKind.slack.text(end: end))
+		silenceMenu.choose(try #require(submenu.items.first { $0.title == "End Silence" }))
+		#expect(replies.silences.isEmpty)
+		#expect(replies.holdsSound)
+	}
+
+	@Test func appURLOpensTheThread() {
+		let item = SlackWaiting(conversation: "C1/1.0", user: "Mui", channel: "Thread in #dev", texts: [], time: base, ts: "2.0",
+			channelID: "C1", threadTS: "1.0", permalink: "p")
+		#expect(SlackReplies.appURL(of: item, team: "T1")?.absoluteString == "slack://channel?team=T1&id=C1&message=2.0&thread_ts=1.0")
+	}
+
+	@Test func withoutATokenTheMenuHasNoSlack() async {
+		let replies = SlackReplies(client: { throw Slack.Failure.noToken }, defaults: MemoryDefaults())
+		await replies.refresh()
+		#expect(!replies.hasToken)
+		#expect(replies.failure == nil)
+	}
+
+	@Test func failureNamesTheReason() async {
+		let replies = SlackReplies(client: { Slack(token: "t") { _ in (Data(), 500) } }, defaults: MemoryDefaults())
+		await replies.refresh()
+		#expect(replies.failure == "Slack answered with HTTP 500.")
+	}
+}

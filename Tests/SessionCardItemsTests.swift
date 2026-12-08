@@ -132,47 +132,64 @@ private struct ItemsFixture {
 		#expect(fixture.heights.allSatisfy { $0 > 0 && $0 == $0.rounded() })
 	}
 
-	@Test func aRightClickShowsTheSilenceChoicesBelowTheRowAndTheMenuStaysOpen() throws {
+	@Test func aRightClickGivesTheRowTheSilenceChoicesAsItsSubmenu() throws {
 		let fixture = try ItemsFixture(states: [.yourTurn, .yourTurn], cwds: ["/tmp/one", "/tmp/one"])
-		let session = try #require(fixture.items.model.parts[1].session)
-		fixture.items.toggleSilenceRow(for: session)
-		#expect(fixture.items.model.parts[2].content == .silence(session, end: nil))
-		#expect(fixture.menu.items.count == 6)
-		// The arrow keys skip the choices.
-		#expect(fixture.items.items.map(\.isEnabled) == [false, true, false, true])
-		fixture.items.toggleSilenceRow(for: session)
+		let item = fixture.items.items[1]
+		fixture.items.silenceMenu.toggle(on: item)
+		let submenu = try #require(item.submenu)
+		#expect(submenu.items.map(\.title) == ["Silence This Session", "For 3 Minutes", "For 15 Minutes", "For 30 Minutes", "For 1 Hour",
+			"Until Its State Changes"])
+		#expect(submenu.items.map(\.isEnabled) == [false, true, true, true, true, true])
+		// The card keeps its rows.
 		#expect(fixture.menu.items.count == 5)
+		fixture.items.silenceMenu.toggle(on: item)
+		#expect(item.submenu == nil)
+		// The header of the card is no row of a session.
+		fixture.items.silenceMenu.toggle(on: fixture.items.items[0])
+		#expect(fixture.items.items[0].submenu == nil)
 	}
 
-	@Test func aSilenceChoiceSilencesOnlyItsSessionAndHidesTheChoices() throws {
+	@Test func onlyOneRowHasTheSilenceChoices() throws {
+		let fixture = try ItemsFixture(states: [.yourTurn, .yourTurn], cwds: ["/tmp/one", "/tmp/one"])
+		fixture.items.silenceMenu.toggle(on: fixture.items.items[1])
+		fixture.items.silenceMenu.toggle(on: fixture.items.items[2])
+		#expect(fixture.items.items.map { $0.submenu != nil } == [false, false, true])
+		fixture.items.silenceMenu.close()
+		#expect(fixture.items.items.allSatisfy { $0.submenu == nil })
+	}
+
+	@Test func aSilenceChoiceSilencesOnlyItsSessionAndTheRowShowsTheEnd() throws {
 		let fixture = try ItemsFixture(states: [.yourTurn, .yourTurn], cwds: ["/tmp/one", "/tmp/one"])
 		let session = try #require(fixture.items.model.parts[1].session)
-		fixture.items.toggleSilenceRow(for: session)
-		fixture.items.silence(session, for: 1800)
+		let item = fixture.items.items[1]
+		fixture.items.silenceMenu.toggle(on: item)
+		fixture.items.silenceMenu.choose(try #require(item.submenu?.items.first { $0.title == "For 30 Minutes" }))
 		let end = try #require(fixture.sessions.store.silences[session.id]?.end)
 		#expect(abs(end.timeIntervalSinceNow - 1800) < 5)
 		#expect(fixture.sessions.store.silences.count == 1)
-		#expect(fixture.items.silenceRowID == nil)
-		#expect(fixture.menu.items.count == 5)
-		// The choices of a silent session name the end of the silence.
-		fixture.items.toggleSilenceRow(for: session)
-		#expect(fixture.items.model.parts[2].content == .silence(session, end: end))
-		fixture.items.silence(session, for: nil)
+		fixture.items.sync()
+		#expect(fixture.items.model.silenceEnds == [session.id: end])
+		// The choices of a silent session name the end of the silence and can end it.
+		fixture.items.silenceMenu.toggle(on: item)
+		fixture.items.silenceMenu.toggle(on: item)
+		let submenu = try #require(item.submenu)
+		#expect(submenu.items.first?.title == SilenceKind.session.text(end: end))
+		fixture.items.silenceMenu.choose(try #require(submenu.items.first { $0.title == "End Silence" }))
 		#expect(fixture.sessions.store.silences.isEmpty)
 	}
 
-	@Test func onlyOneRowShowsTheSilenceChoices() throws {
-		let fixture = try ItemsFixture(states: [.yourTurn, .yourTurn], cwds: ["/tmp/one", "/tmp/one"])
-		let (first, second) = (try #require(fixture.items.model.parts[1].session), try #require(fixture.items.model.parts[2].session))
-		fixture.items.toggleSilenceRow(for: first)
-		fixture.items.toggleSilenceRow(for: second)
-		#expect(fixture.items.model.parts.map(\.content).filter { if case .silence = $0 { true } else { false } } == [.silence(second, end: nil)])
+	@Test func theSilenceTextNamesTheEnd() {
+		#expect(SilenceKind.session.text(end: .distantFuture) == "Silent until its state changes")
+		#expect(SilenceKind.slack.text(end: .distantFuture) == "Silent until a new message comes")
+		#expect(SilenceKind.session.text(end: Date()).hasPrefix("Silent until "))
 	}
 
-	@Test func theSilenceTextNamesTheEnd() {
-		#expect(SessionCard.silenceText(end: nil) == "Silent for")
-		#expect(SessionCard.silenceText(end: .distantFuture) == "Silent until it changes")
-		#expect(SessionCard.silenceText(end: Date()).hasPrefix("Silent until "))
+	@Test func theCountdownShowsMinutesAndSeconds() {
+		let now = Date(timeIntervalSince1970: 1_000)
+		#expect(SessionCard.countdown(to: now.addingTimeInterval(1800), now: now) == "30:00")
+		#expect(SessionCard.countdown(to: now.addingTimeInterval(59.2), now: now) == "1:00")
+		#expect(SessionCard.countdown(to: now.addingTimeInterval(3900), now: now) == "1:05:00")
+		#expect(SessionCard.countdown(to: now.addingTimeInterval(-5), now: now) == "0:00")
 	}
 
 	@Test func theArrowKeysStopOnlyAtTheSessions() throws {

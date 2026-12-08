@@ -17,8 +17,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	/// The items with buttons of the open menu, for the keys.
 	private var buttonItems: [MenuButtonsItem] = []
 	private let clock = MenuClock()
+	/// The silence choices of the session rows and the Slack rows, for a right-click on a row.
+	private let silenceMenu = SilenceMenu()
 	private lazy var card = SessionCardItems(store: .shared, setup: .shared, clock: clock,
-		running: { Report.all.filter(\.isRunning).map { ($0.kind.title, $0.runStarted) } },
+		running: { Report.all.filter(\.isRunning).map { ($0.kind.title, $0.runStarted) } }, silenceMenu: silenceMenu,
 		open: { [weak self] session in
 			self?.menu.cancelTracking()
 			if session.isImportant || session.state == .asksYou { SessionStore.shared.silence(session.id) }
@@ -41,14 +43,19 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		statusItem.menu = menu
 		statusItem.button?.title = ""
 		statusItem.button?.imagePosition = .imageOnly
+		silenceMenu.add(SilenceMenu.Rows(items: { [weak self] in self?.slackRows.map(\.item) ?? [] }, target: { [weak self] item in
+			self?.slackRows.first { $0.item === item }.map { SlackReplies.shared.silenceTarget(for: $0.waiting) }
+		}))
 		clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
 			let isHandled = MainActor.assumeIsolated { self?.handleClick(event) ?? false }
 			return isHandled ? nil : event
 		}
 
 		// `objectWillChange` fires before the change, so the update waits for the next turn of the main queue.
+		// The settings hold the Slack switches of the setup window and the hidden Slack conversations.
 		Publishers.MergeMany([SessionStore.shared.objectWillChange.eraseToAnyPublisher(), HookSetup.shared.objectWillChange.eraseToAnyPublisher(),
-			LightSimulation.shared.objectWillChange.eraseToAnyPublisher()]
+			LightSimulation.shared.objectWillChange.eraseToAnyPublisher(), SlackReplies.shared.objectWillChange.eraseToAnyPublisher(),
+			SettingsStore.shared.objectWillChange.eraseToAnyPublisher()]
 			+ Report.all.map { $0.objectWillChange.eraseToAnyPublisher() })
 			.receive(on: DispatchQueue.main)
 			.sink { [weak self] _ in self?.updateIcon() }
@@ -70,6 +77,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	/// sessions, the number of working sessions, and the wave in the space that is left. A report file that you did not
 	/// open yet puts a purple dot left of the wave. Without work, the wave stands
 	/// still in a muted menu bar color, and a setup problem breaks it in the middle. A running report moves the wave in purple. Sessions that ask you get the bubble, so that a forgotten prompt does not hide the work in other sessions.
+	/// Slack messages that wait for your reply light the Slack signal, repeat their sound, and count in the bubble
+	/// without a ring, see ``SlackReplies``. An alarm of Slack holds the red ring like an important session, see
+	/// ``SlackReplies/holdsRing``. A silenced conversation does not repeat the sound and does not count in the bubble.
 	/// The simulation of the setup window adds its signals to the icon and the lights, see ``LightSimulation``. In silent
 	/// mode, all parts are gray and nothing rings, see ``SilentMode``.
 	private func updateIcon() {
@@ -77,8 +87,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		let sessions = SessionStore.shared.sessions.values
 		let hasProblem = HookSetup.shared.hasProblem
 		let simulation = LightSimulation.shared
-		var waiting = hasProblem ? 0 : sessions.filter { $0.state == .asksYou }.count
-		if simulation.waiting { waiting = max(waiting, 1) }
+		var asking = hasProblem ? 0 : sessions.filter { $0.state == .asksYou }.count
+		if simulation.waiting { asking = max(asking, 1) }
+		let slackWaiting = SlackReplies.shared.shown.count
+		let slackCount = max(slackWaiting, simulation.slack ? 1 : 0)
+		let slackInBubble = max(SlackReplies.shared.unsilenced.count, simulation.slack ? 1 : 0)
+		let waiting = asking + (SettingsKey.isOn(SettingsKey.slackInBubble) ? slackInBubble : 0)
 		let runningReports = Report.all.filter(\.isRunning).count
 		let workingSessions = hasProblem ? 0 : sessions.filter { $0.shownState == .working }.count
 		let isWorking = workingSessions > 0 || simulation.work
@@ -97,25 +111,27 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		button.layoutSubtreeIfNeeded()
 		let imageFrame = button.cell?.imageRect(forBounds: button.bounds)
 		let store = SessionStore.shared
-		// A session that the user removed from the card or silenced does not hold the ring. Silent mode has no red ring
-		// and no sound.
-		let holdsRing = !hasProblem && !isSilent && store.holdsRing
+		// A session that the user removed from the card or silenced does not hold the ring, and a silenced or hidden
+		// alarm of Slack does not hold it. Silent mode has no red ring and no sound.
+		let holdsRing = !isSilent && (!hasProblem && store.holdsRing || SlackReplies.shared.holdsRing)
 		spinner.show(waveStart: layout.waveStart, waveEnd: layout.waveEnd, over: imageFrame, isWorking: working > 0,
 			hasGap: hasProblem, stillColor: Self.stillWaveColor(isDark: isDark), isReport: isReporting, isHeld: holdsRing, tint: tint)
 		let waves = Set([isWorking ? LightWave.work : nil, isReporting ? LightWave.report : nil].compactMap { $0 })
 		let letters = hasProblem ? [:] : Dictionary(uniqueKeysWithValues: store.letters.compactMap { id, letter in
 			store.sessions[id].map { (letter, $0) }
 		})
-		Lights.show(waves: waves, isWaiting: layout.waiting > 0, hasUnread: hasUnread, sessions: letters, holdsRing: holdsRing)
-		attention.hold(holdsRing)
+		Lights.show(waves: waves, isWaiting: asking > 0, hasUnread: hasUnread, hasSlack: slackCount > 0, sessions: letters,
+			holdsRing: holdsRing)
+		// The simulation plays no sound.
+		attention.hold(holdsRing ? .important : !isSilent && SlackReplies.shared.holdsSound ? .slack : nil)
 		// The bubble is centered vertically, so its frame is the same with and without a flipped y axis.
 		let bubbleSize = Self.bubble(count: 1).size
 		let bubbleFrame = imageFrame.flatMap { frame in
 			layout.bubbleX.map { NSRect(x: frame.minX + $0, y: frame.midY - bubbleSize.height / 2, width: bubbleSize.width, height: bubbleSize.height) }
 		}
-		// A session that the user silenced on the card does not ring the bubble.
+		// A session that the user silenced on the card does not ring the bubble, and Slack does not ring it.
 		attention.show(count: layout.waiting, tint: isSilent ? Self.silentBubbleColor(isDark: isDark) : nil,
-			rings: store.ringsBubble || simulation.waiting, image: { Self.bubble(count: layout.waiting, color: $0) }, in: bubbleFrame)
+			rings: asking > 0 && (store.ringsBubble || simulation.waiting), image: { Self.bubble(count: layout.waiting, color: $0) }, in: bubbleFrame)
 		spinner.glow(with: attention)
 	}
 
@@ -137,8 +153,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		return true
 	}
 
-	/// The menu of a right-click on the icon: silent mode on and off, and silent mode for a time. While silent mode is
-	/// on for a time, the first item names its end.
+	/// The menu of a right-click on the icon: silent mode for ``SilentMode/menuDuration`` and off, and silent mode for
+	/// other times. While silent mode is on for a time, the first item names its end.
 	private func silentMenu() -> NSMenu {
 		let silentMenu = NSMenu()
 		let end = SilentMode.end()
@@ -155,7 +171,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	}
 
 	@objc private func toggleSilentMode() {
-		SilentMode.toggle()
+		SilentMode.toggle(for: SilentMode.menuDuration)
 		updateIcon()
 	}
 
@@ -305,6 +321,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		clock.tick()
 		card.add(to: menu)
 		addUsageCard(to: menu)
+		addSlackGroup(to: menu)
 
 		for report in Report.all { addGroup(for: report, to: menu) }
 
@@ -325,11 +342,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		// The `common` modes include the one the run loop uses while a menu is open.
 		RunLoop.main.add(timer, forMode: .common)
 		self.timer = timer
+		silenceMenu.watchRightButton()
 	}
 
 	func menuDidClose(_ menu: NSMenu) {
 		timer?.invalidate()
 		timer = nil
+		silenceMenu.close()
 		card.close()
 		for item in buttonItems { item.highlight(nil, byKey: false) }
 	}
@@ -355,6 +374,85 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		view.sizingOptions = []
 		view.autoresizingMask = [.width]
 		menu.addItem(viewItem(view))
+	}
+
+	/// The most Slack conversations in the menu.
+	static let maxSlackItems = 8
+
+	/// The items of the Slack group in the open menu, see ``slackGroup()``.
+	private var slackItems: [NSMenuItem] = []
+	/// The rows of the Slack group in the open menu, with their conversations.
+	private var slackRows: [(item: NSMenuItem, waiting: SlackWaiting)] = []
+
+	private func addSlackGroup(to menu: NSMenu) {
+		SlackReplies.shared.refreshIfStale()
+		slackItems = slackGroup()
+		for item in slackItems { menu.addItem(item) }
+	}
+
+	/// The Slack conversations that wait for your reply, see ``SlackReplies``: one ``SlackReplyRow`` for each. A click
+	/// on a row opens the newest message, silences the conversation for a time and closes the menu, like a click on the
+	/// row of a session. A right-click on a row opens its silence choices, see ``SilenceMenu``. »Done« hides the
+	/// conversation until a new message comes, and the menu stays open. Without a Slack token, the menu has no such group.
+	private func slackGroup() -> [NSMenuItem] {
+		let replies = SlackReplies.shared
+		guard replies.hasToken else { return [] }
+		let shown = replies.shown
+		slackRows = []
+		var items: [NSMenuItem] = [.separator(), sectionHeader(shown.isEmpty ? "Slack" : "Slack: Waiting for Your Reply")]
+		if shown.isEmpty && replies.failure == nil { items.append(disabled("Nobody waits for your reply")) }
+		for waiting in shown.prefix(Self.maxSlackItems) {
+			let focus = MenuButtonFocus()
+			let row = SlackReplyRow(item: waiting, title: SlackReplies.title(of: waiting, now: clock.now), focus: focus,
+				replies: replies, clock: clock,
+				open: { [weak self] in
+					self?.menu.cancelTracking()
+					SlackReplies.shared.silence(waiting)
+					SlackReplies.shared.open(waiting)
+				},
+				done: { [weak self] in self?.done(waiting) })
+			let view = NSHostingView(rootView: row)
+			// Measured before `sizingOptions` is empty: then the view leaves its size to the menu and measures 0.
+			view.frame.size = view.fittingSize
+			view.sizingOptions = []
+			let buttons = MenuButtonsItem(title: waiting.user, content: view, focus: focus, main: SlackReplyRow.openID) { row.keyButtons }
+			// A ⌃-click reaches the view. The menu keeps a right-click for itself, see ``SilenceMenu/watchRightButton()``.
+			buttons.rightClick = { [weak self, weak buttons] _ in
+				if let buttons { self?.silenceMenu.toggle(on: buttons.item) }
+			}
+			buttonItems.append(buttons)
+			slackRows.append((buttons.item, waiting))
+			items.append(buttons.item)
+		}
+		if shown.count > Self.maxSlackItems { items.append(disabled("\(shown.count - Self.maxSlackItems) more")) }
+		if let failure = replies.failure {
+			let reason = disabled(failure.cut(to: 80))
+			reason.toolTip = failure
+			items.append(reason)
+		}
+		return items
+	}
+
+	/// Hides the conversation and builds the Slack group again in its place, so that the next conversation moves up.
+	private func done(_ waiting: SlackWaiting) {
+		SlackReplies.shared.hide(waiting)
+		silenceMenu.remove()
+		guard let first = slackItems.first else { return }
+		let index = menu.index(of: first)
+		guard index >= 0 else { return }
+		let old = Set(slackItems.map(ObjectIdentifier.init))
+		for item in slackItems { menu.removeItem(item) }
+		buttonItems.removeAll { old.contains(ObjectIdentifier($0.item)) }
+		slackItems = slackGroup()
+		for (offset, item) in slackItems.enumerated() { menu.insertItem(item, at: index + offset) }
+	}
+
+	/// A gray item that does nothing on a click.
+	private func disabled(_ title: String) -> NSMenuItem {
+		let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+		item.isEnabled = false
+		item.indentationLevel = 1
+		return item
 	}
 
 	/// The group of a report: the buttons to update and to open, and the reason of a failure. The setup window holds the setting of the

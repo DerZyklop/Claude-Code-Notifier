@@ -4,12 +4,14 @@ import AppKit
 /// ``LightSignal`` and ``LightScene``. Each light only maps the areas to its LEDs and sends the colors.
 @MainActor
 enum Lights {
-	/// Lets the lights show `waves`, the bubble while `isWaiting`, and the mark of an unread report. The letter keys of
-	/// the keyboard show `sessions`: the session on each letter, see ``SessionStore/letters``. With `holdsRing`, the
-	/// LEDs of the red ring stay red, see ``Session/holdsRing``.
-	static func show(waves: Set<LightWave>, isWaiting: Bool, hasUnread: Bool, sessions: [Int: Session] = [:], holdsRing: Bool = false) {
-		Blink1.shared.show(waves: waves, isWaiting: isWaiting, hasUnread: hasUnread, holdsRing: holdsRing)
-		KeyboardLight.shared.show(waves: waves, isWaiting: isWaiting, hasUnread: hasUnread, sessions: sessions, holdsRing: holdsRing)
+	/// Lets the lights show `waves`, the bubble while `isWaiting`, the mark of an unread report, and the mark of a Slack
+	/// message that waits for your reply. The letter keys of the keyboard show `sessions`: the session on each letter,
+	/// see ``SessionStore/letters``. With `holdsRing`, the LEDs of the red ring stay red, see ``Session/holdsRing``.
+	static func show(waves: Set<LightWave>, isWaiting: Bool, hasUnread: Bool, hasSlack: Bool = false, sessions: [Int: Session] = [:],
+		holdsRing: Bool = false) {
+		Blink1.shared.show(waves: waves, isWaiting: isWaiting, hasUnread: hasUnread, hasSlack: hasSlack, holdsRing: holdsRing)
+		KeyboardLight.shared.show(waves: waves, isWaiting: isWaiting, hasUnread: hasUnread, hasSlack: hasSlack, sessions: sessions,
+			holdsRing: holdsRing)
 		MacBookBacklight.shared.show(waves: waves)
 	}
 
@@ -124,7 +126,7 @@ enum LightArea: String, CaseIterable {
 /// A state that the lights show. The cases are in the order of their priority: where the areas of two signals
 /// overlap, an LED shows the first signal that has a color at the moment.
 enum LightSignal: String, CaseIterable {
-	case ring, waiting, unread, report, work
+	case ring, waiting, slack, unread, report, work
 
 	/// The red of the ring: only the red LEDs. The red of the screen has green and blue, so it looks pink on the LEDs.
 	static let ringColor = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
@@ -135,6 +137,7 @@ enum LightSignal: String, CaseIterable {
 		switch self {
 		case .ring: "Red Ring"
 		case .waiting: "Waiting"
+		case .slack: "Slack Message Waits"
 		case .unread: "Summary Not Opened"
 		case .work: "AI in Progress"
 		case .report: "Overview in Progress"
@@ -145,7 +148,7 @@ enum LightSignal: String, CaseIterable {
 	var defaultAreas: [LightArea] {
 		switch self {
 		case .ring: [.leftSide, .rightSide]
-		case .waiting: [.topRightCorner]
+		case .waiting, .slack: [.topRightCorner]
 		case .unread: [.topLeftFour, .leftSide]
 		case .work, .report: [.firstRow, .secondRow]
 		}
@@ -159,7 +162,7 @@ enum LightSignal: String, CaseIterable {
 		switch self {
 		case .work: .work
 		case .report: .report
-		case .ring, .waiting, .unread: nil
+		case .ring, .waiting, .slack, .unread: nil
 		}
 	}
 
@@ -269,6 +272,8 @@ struct LightScene {
 	var waveStarts: [LightWave: Double]
 	var isWaiting: Bool
 	var hasUnread: Bool
+	/// A Slack message waits for your reply, see ``SlackReplies``.
+	var hasSlack: Bool
 	var ringStart: Double?
 	/// Keeps the LEDs of the ring at the red peak of the ring, see ``Session/holdsRing``.
 	var holdsRing: Bool
@@ -276,12 +281,13 @@ struct LightScene {
 	var sessionLights: [Int: SessionLight] = [:]
 
 	init(device: LightDevice, lights: [LightSignal: Light]? = nil, waveStarts: [LightWave: Double] = [:],
-		isWaiting: Bool = false, hasUnread: Bool = false, ringStart: Double? = nil, holdsRing: Bool = false) {
+		isWaiting: Bool = false, hasUnread: Bool = false, hasSlack: Bool = false, ringStart: Double? = nil, holdsRing: Bool = false) {
 		self.device = device
 		self.lights = lights ?? LightMapping.defaultLights(on: device)
 		self.waveStarts = waveStarts
 		self.isWaiting = isWaiting
 		self.hasUnread = hasUnread
+		self.hasSlack = hasSlack
 		self.ringStart = ringStart
 		self.holdsRing = holdsRing
 	}
@@ -318,17 +324,22 @@ struct LightScene {
 		switch signal {
 		case .ring:
 			let peak = device == .blink1 ? Blink1.ringBrightness * level : level
-			// The orange of the bubble and the mark of an unread report stay visible under a held ring.
-			let marks = [(LightSignal.waiting, isWaiting), (.unread, hasUnread)]
+			// The orange of the bubble and of Slack, and the mark of an unread report stay visible under a held ring.
+			let marks = [(LightSignal.waiting, isWaiting), (.slack, hasSlack), (.unread, hasUnread)]
 			let hasMark = marks.contains { $0.1 && lights[$0.0]?.points.contains(point) == true }
 			if holdsRing && !hasMark { return Frame(color: LightSignal.ringColor, brightness: peak) }
 			guard let ringStart, isRinging(at: now) else { return nil }
 			// The ring rises from the color below it.
 			let rest = frame(point: point, at: now, after: .ring) ?? Frame(color: LightSignal.ringColor, brightness: 0)
 			return Self.ring(from: rest, to: peak, at: (now - ringStart) / AttentionBubble.ringLength)
-		case .waiting, .unread:
-			guard signal == .waiting ? isWaiting : hasUnread else { return nil }
-			let color = signal == .waiting ? LightSignal.orange : Spinner.reportColor
+		case .waiting, .slack, .unread:
+			let isOn = switch signal {
+			case .waiting: isWaiting
+			case .slack: hasSlack
+			default: hasUnread
+			}
+			guard isOn else { return nil }
+			let color = signal == .unread ? Spinner.reportColor : LightSignal.orange
 			return Frame(color: color, brightness: device == .blink1 ? Blink1.badgeBrightness * level : level)
 		case .work, .report:
 			guard let wave = signal.wave, let waveStart = waveStarts[wave] else { return nil }

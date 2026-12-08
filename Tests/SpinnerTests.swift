@@ -789,6 +789,16 @@ private let stillColor = NSColor(srgbRed: 0.2, green: 0.4, blue: 0.6, alpha: 1)
 		#expect(defaults.object(forKey: SettingsKey.silent) == nil)
 	}
 
+	@Test func theFirstItemOfTheMenuTurnsItOnFor30MinutesAndOff() {
+		let defaults = MemoryDefaults()
+		let now = Date(timeIntervalSince1970: 1_000)
+		SilentMode.toggle(for: SilentMode.menuDuration, in: defaults, at: now)
+		#expect(SilentMode.end(in: defaults, at: now) == now.addingTimeInterval(1800))
+		#expect(defaults.object(forKey: SettingsKey.silent) == nil)
+		SilentMode.toggle(for: SilentMode.menuDuration, in: defaults, at: now)
+		#expect(!SilentMode.isOn(in: defaults, at: now))
+	}
+
 	@Test func silentModeForATimeEndsAtItsEnd() {
 		let defaults = MemoryDefaults()
 		let now = Date(timeIntervalSince1970: 1_000)

@@ -161,23 +161,33 @@ final class AttentionBubble {
 		chime = timer
 	}
 
-	/// Plays the ``holdSound`` every ``holdInterval`` seconds while an important session waits for you, see ``SessionStore/holdsRing``.
+	/// Plays the chosen ``HoldSound`` every ``holdInterval`` seconds while an important session or a Slack message waits
+	/// for you, see ``SessionStore/holdsRing`` and ``SlackReplies``.
 	private var holdChime: Timer?
+	/// What waits for you, `nil` while nothing waits.
+	private var holdKind: HoldSound.Kind?
 	static let holdInterval = 15.0
-	static let holdSound = "Sosumi"
 
-	/// Starts or stops the sound of an important session that waits for you. It follows the sound setting, without a time limit.
-	func hold(_ isOn: Bool) {
-		guard isOn != (holdChime != nil) else { return }
+	/// Starts, changes or stops the sound of what waits for you. It follows the sound setting, without a time limit. The
+	/// first sound plays at once. A change of the kind keeps the rhythm, and the next sound is the one of the new kind.
+	func hold(_ kind: HoldSound.Kind?) {
+		holdKind = kind
+		guard (kind != nil) != (holdChime != nil) else { return }
 		holdChime?.invalidate()
 		holdChime = nil
-		guard isOn else { return }
-		let timer = Timer(timeInterval: Self.holdInterval, repeats: true) { _ in
-			Task { @MainActor in Self.playSound(Self.holdSound) }
+		guard kind != nil else { return }
+		let timer = Timer(timeInterval: Self.holdInterval, repeats: true) { [weak self] _ in
+			Task { @MainActor in self?.playHoldSound() }
 		}
 		RunLoop.main.add(timer, forMode: .common)
 		holdChime = timer
-		Self.playSound(Self.holdSound)
+		playHoldSound()
+	}
+
+	/// The sound of ``holdKind``, read at each play, so that a new choice in the setup window applies at once.
+	private func playHoldSound() {
+		guard Self.allowsSound, let kind = holdKind, let name = HoldSound.current(kind) else { return }
+		HoldSound.play(name)
 	}
 
 	/// A session gets the chime for this many seconds after it starts to ask, see ``allowsChime(at:)``.
@@ -260,8 +270,8 @@ final class AttentionBubble {
 }
 
 /// Silent mode: no sound, no red ring, and the icon in gray, see ``StatusMenu/tint(isDark:)``. The waves keep their
-/// movement. ⌥-click on the icon turns it on and off. The right-click menu of the icon turns it on, also for a time,
-/// see ``durations``. It stays on after a restart of the app.
+/// movement. ⌥-click on the icon turns it on and off. The right-click menu of the icon turns it on for a time, see
+/// ``menuDuration`` and ``durations``. It stays on after a restart of the app.
 enum SilentMode {
 	/// The times of the right-click menu, in seconds, with their titles.
 	static let durations: [(title: String, seconds: TimeInterval)] = [("15 Minutes", 900), ("30 Minutes", 1800), ("1 Hour", 3600)]
@@ -275,11 +285,16 @@ enum SilentMode {
 		(defaults.object(forKey: SettingsKey.silentUntil) as? Date).flatMap { $0 > now ? $0 : nil }
 	}
 
-	/// Turns silent mode off while it is on, also for a time. Else it turns it on without a time.
-	static func toggle(in defaults: UserDefaults = .standard) {
-		let isOn = isOn(in: defaults)
+	/// The time of the first item of the right-click menu, in seconds.
+	static let menuDuration: TimeInterval = 1800
+
+	/// Turns silent mode off while it is on, also for a time. Else it turns it on for `duration` seconds, or without a
+	/// time for `nil`.
+	static func toggle(for duration: TimeInterval? = nil, in defaults: UserDefaults = .standard, at now: Date = Date()) {
+		let isOn = isOn(in: defaults, at: now)
 		defaults.removeObject(forKey: SettingsKey.silentUntil)
-		SettingsKey.set(SettingsKey.silent, to: !isOn, in: defaults)
+		SettingsKey.set(SettingsKey.silent, to: !isOn && duration == nil, in: defaults)
+		if !isOn, let duration { turnOn(for: duration, in: defaults, at: now) }
 	}
 
 	/// Turns silent mode on for `duration` seconds from `now`. It replaces silent mode without a time.

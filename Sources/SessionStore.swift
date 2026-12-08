@@ -17,6 +17,12 @@ enum SettingsKey {
 	static let morningOverviewPlansFolder = "morningOverviewPlansFolder"
 	/// The folder path of the review reports for the morning overview. Empty while the user has not set it.
 	static let morningOverviewReviewsFolder = "morningOverviewReviewsFolder"
+	/// The name of the sound of an important session that waits for you, see ``HoldSound``.
+	static let holdSound = "holdSound"
+	/// The name of the sound while a Slack message waits for your reply, see ``HoldSound/Kind/slack``. Off while it is not set.
+	static let slackSound = "slackSound"
+	/// Adds the Slack messages that wait for your reply to the bubble of the menu bar, see ``SlackReplies``.
+	static let slackInBubble = "slackInBubble"
 	/// Keeps the sound off while a light shows the state, see ``SoundMode``.
 	static let mutesSoundWithLights = "mutesSoundWithLights"
 	/// Lets the blink(1) show the state, see ``Blink1``.
@@ -38,7 +44,7 @@ enum SettingsKey {
 	/// The value of each setting while the user has not changed it. Only other values are stored.
 	static let defaultValues = [muted: false, playsSound: true, updatesMorningOverview: true, updatesDiDi: true,
 		mutesSoundWithLights: false, usesBlink1: true, blinksAtEnd: true, usesKeyboard: true, showsSessionsOnKeyboard: true,
-		usesMacBookBacklight: true]
+		usesMacBookBacklight: true, slackInBubble: true]
 
 	static func isOn(_ key: String, in defaults: UserDefaults = .standard) -> Bool {
 		defaults.object(forKey: key) as? Bool ?? defaultValues[key] ?? false
@@ -109,13 +115,13 @@ struct Session: Identifiable, Equatable {
 	/// a transcript, the start of its Claude Code process, or when the app saw it first.
 	var started: Date
 	var state: SessionState
+	/// When the last hook event or the last status of the session file came.
 	var updated: Date
 	/// The transcript of the session, see ``SessionStore/checkSessions()``.
 	var transcriptPath: String?
 	/// The title that the Claude Code extension shows, see ``SessionTitle``.
 	var title: String?
 	/// The Claude Code process, once the app found the session file, see ``ClaudeSessionFiles``.
-	/// When the last hook event or the last status of the session file came.
 	var pid: Int32?
 	/// The shell commands of the session that run now. After the turn, these are commands in the background.
 	var shellCommands = 0
@@ -127,18 +133,18 @@ struct Session: Identifiable, Equatable {
 	var interacted: Date?
 	/// The user marked the session as important on the card, see ``SessionStore/toggleImportant(_:)``.
 	var isImportant = false
-
-	/// Whether the turn is over, but a shell command or a subagent still runs in the background.
-	var hasBackgroundTask: Bool { state == .yourTurn && (shellCommands > 0 || !agents.isEmpty) }
-
-	/// The state to show. A session with a background task is working.
-	var shownState: SessionState { hasBackgroundTask ? .working : state }
 	/// When ``state`` got its value, if that is not ``updated``. A tool call of a working session changes only
 	/// ``updated``.
 	var stateChanged: Date?
 
 	/// The time for the order on the card. It stays while the state stays, so that a tool call moves no row.
 	var sortDate: Date { stateChanged ?? updated }
+
+	/// Whether the turn is over, but a shell command or a subagent still runs in the background.
+	var hasBackgroundTask: Bool { state == .yourTurn && (shellCommands > 0 || !agents.isEmpty) }
+
+	/// The state to show. A session with a background task is working.
+	var shownState: SessionState { hasBackgroundTask ? .working : state }
 
 	/// True while the session works or asks you. Only the end of a busy session pulses the light: VS Code ends and
 	/// restarts an idle session when you open its tab.
@@ -245,7 +251,7 @@ final class SessionStore: ObservableObject {
 			let kept = hiddenStates.filter { sessions[$0.key]?.shownState == $0.value }
 			if kept.count != hiddenStates.count { hiddenStates = kept }
 			// A silence stays while VS Code ends and restarts the session.
-			let ongoing = silences.filter { id, silence in sessions[id].map { $0.shownState == silence.state } ?? true }
+			let ongoing = silences.filter { id, silence in sessions[id].map { $0.shownState == silence.mark } ?? true }
 			if ongoing.count != silences.count { silences = ongoing }
 			updateLetters()
 			projectOrder = Self.projectOrder(keeping: projectOrder, for: sessions.values)
@@ -420,14 +426,8 @@ final class SessionStore: ObservableObject {
 	/// A silenced session does not hold the ring for this many seconds, see ``silence(_:for:)``.
 	nonisolated static let silenceDuration = 180.0
 
-	/// The silence of a session: until `end`, or until the shown state of the session is not `state`.
-	struct Silence: Equatable {
-		let end: Date
-		let state: SessionState
-	}
-
-	/// The silenced sessions, by their ID, see ``silence(_:for:)``.
-	@Published private(set) var silences: [String: Silence] = [:]
+	/// The silenced sessions, by their ID, see ``silence(_:for:)``. The mark of a silence is the shown state of its session.
+	@Published private(set) var silences: [String: Silence<SessionState>] = [:]
 
 	/// Silences the session for `duration` seconds, e.g. when the user opens it on the card: it does not hold the ring,
 	/// see ``holdsRing``, and it does not ring the bubble, see ``ringsBubble``. The silence ends early when the session
@@ -435,20 +435,13 @@ final class SessionStore: ObservableObject {
 	/// With an infinite `duration`, only the change of the shown state ends the silence.
 	func silence(_ id: String, for duration: TimeInterval = SessionStore.silenceDuration) {
 		guard let state = sessions[id]?.shownState else { return }
-		guard duration.isFinite else {
-			silences[id] = Silence(end: .distantFuture, state: state)
-			return
+		let silence = Silence(mark: state, for: duration)
+		let end = silence.end
+		silences[id] = silence
+		silence.atEnd { [weak self] in
+			guard let self, self.silences[id]?.end == end else { return }
+			self.silences[id] = nil
 		}
-		let end = Date().addingTimeInterval(duration)
-		silences[id] = Silence(end: end, state: state)
-		let timer = Timer(timeInterval: duration, repeats: false) { [weak self] _ in
-			Task { @MainActor in
-				guard let self, self.silences[id]?.end == end else { return }
-				self.silences[id] = nil
-			}
-		}
-		// The `common` modes include the one the run loop uses while a menu is open.
-		RunLoop.main.add(timer, forMode: .common)
 	}
 
 	/// Ends the silence of the session, see ``silence(_:for:)``.
@@ -476,8 +469,6 @@ final class SessionStore: ObservableObject {
 	@discardableResult
 	func set(_ state: SessionState, for event: HookEvent, previous: Session?) -> Session {
 		let transcriptPath = event.transcript_path ?? previous?.transcriptPath
-		// A start reads its time from the transcript, so it sets the time of the state again.
-		let stateChanged = previous?.state == state && event.hook_event_name != "SessionStart" ? previous?.sortDate : nil
 		// The title changes with a new prompt or turn at most, so a tool call does not read the transcript again.
 		var title = previous?.title
 		if title == nil || event.hook_event_name != "PostToolUse", let transcriptPath {
@@ -485,6 +476,8 @@ final class SessionStore: ObservableObject {
 		}
 		// A start is no activity of the user: VS Code starts a new process when you open the tab of an old session.
 		let updated = event.hook_event_name == "SessionStart" ? transcriptPath.flatMap(SessionTitle.lastActivity) ?? Date() : Date()
+		// A start reads its time from the transcript, so it sets the time of the state again.
+		let stateChanged = previous?.state == state && event.hook_event_name != "SessionStart" ? previous?.sortDate : nil
 		// A prompt is an interaction, and so is a tool call that continues after Claude asked you.
 		let interacted = event.hook_event_name == "UserPromptSubmit" || (previous?.state == .asksYou && state == .working)
 			? Date() : previous?.interacted ?? transcriptPath.flatMap(SessionTitle.lastPrompt)
@@ -502,7 +495,6 @@ final class SessionStore: ObservableObject {
 	/// - Archive: the user can archive a session in VS Code while it runs or after it ended, see ``VSCodeArchive``.
 	///   It leaves the menu.
 	func checkSessions() {
-			sessions[session.id]?.stateChanged = nil
 		let archived = system.archivedSessionIDs()
 		syncWithSessionFiles(archived: archived ?? [])
 
@@ -510,6 +502,7 @@ final class SessionStore: ObservableObject {
 			guard let path = session.transcriptPath, Self.endsWithInterrupt(transcript: path) else { continue }
 			sessions[session.id]?.state = .yourTurn
 			sessions[session.id]?.updated = Date()
+			sessions[session.id]?.stateChanged = nil
 			// The interrupt stops the subagents too, maybe with no `SubagentStop`.
 			sessions[session.id]?.agents = []
 			removeNotification(of: session.id)
@@ -534,7 +527,6 @@ final class SessionStore: ObservableObject {
 				state: process.state ?? .yourTurn, updated: SessionTitle.lastActivity(transcript: process.transcriptPath) ?? process.stateChanged, transcriptPath: process.transcriptPath,
 				title: SessionTitle.read(transcript: process.transcriptPath), interacted: SessionTitle.lastPrompt(transcript: process.transcriptPath))
 			// VS Code restarts the process of a session now and then, so the process can start later than the session.
-				session.stateChanged = nil
 			session.started = min(session.started, process.started)
 			session.isImportant = importantIDs.contains(session.id)
 			session.pid = process.pid
@@ -542,6 +534,7 @@ final class SessionStore: ObservableObject {
 			if let state = process.state, state != session.state, process.stateChanged > session.updated.addingTimeInterval(1) {
 				session.state = state
 				session.updated = process.stateChanged
+				session.stateChanged = nil
 				session.title = session.transcriptPath.flatMap(SessionTitle.read) ?? session.title
 				if state == .working { removeNotification(of: session.id) }
 			}

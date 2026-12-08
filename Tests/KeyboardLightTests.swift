@@ -268,6 +268,21 @@ struct KeyboardLightSceneTests {
 		#expect(scene.isMoving(at: 3))
 	}
 
+	@Test func slackShowsInOrangeOnTheThreeKeysLikeWaiting() {
+		let scene = Scene(device: .keyboard, waveStarts: [.work: 0], hasSlack: true)
+		#expect(scene.frame(point: topRight, at: 3) == Scene.Frame(color: LightSignal.orange, brightness: full))
+		#expect(scene.frame(point: wave, at: 3)?.color == Spinner.color)
+		#expect(Scene(device: .keyboard).frame(point: topRight, at: 3) == nil)
+	}
+
+	@Test func slackFollowsItsOwnAreas() {
+		let mapping = LightMapping(defaults: MemoryDefaults())
+		mapping.setAreas([.rightSide], of: .slack)
+		let scene = Scene(device: .keyboard, lights: mapping.lights(on: .keyboard), hasSlack: true)
+		#expect(scene.frame(point: 106, at: 3)?.color == LightSignal.orange)
+		#expect(scene.frame(point: topRight, at: 3) == nil)
+	}
+
 	@Test func waitingWithoutWaveLeavesTheRowsToTheNormalEffect() {
 		let scene = Scene(device: .keyboard, isWaiting: true)
 		#expect(scene.frame(point: wave, at: 3) == nil)

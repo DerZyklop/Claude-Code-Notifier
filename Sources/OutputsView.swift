@@ -34,6 +34,15 @@ final class SettingsStore: ObservableObject {
 		})
 	}
 
+	/// The sound of `kind`, an empty name for no sound. A new choice plays once, so that the user hears it.
+	func holdSound(_ kind: HoldSound.Kind) -> Binding<String> {
+		Binding(get: { HoldSound.current(kind, in: self.defaults) ?? "" }, set: { name in
+			self.objectWillChange.send()
+			HoldSound.store(name.isEmpty ? nil : name, for: kind, in: self.defaults)
+			if !name.isEmpty { HoldSound.play(name) }
+		})
+	}
+
 	func area(_ area: LightArea, of signal: LightSignal) -> Binding<Bool> {
 		Binding(get: { self.mapping.areas(of: signal).contains(area) }, set: { isOn in
 			self.objectWillChange.send()
@@ -83,7 +92,8 @@ final class SettingsStore: ObservableObject {
 
 /// The tab »Outputs« of the setup window: which outputs show the state, and how the lights show it. The areas and the
 /// brightness of each signal apply to both lights. Each signal has a switch that simulates it in the menu bar, on the
-/// blink(1) and on the keyboard.
+/// blink(1) and on the keyboard. The section »Slack« has the light, the sound and the bubble of the Slack messages that
+/// wait for your reply, see ``SlackReplies``.
 struct OutputsView: View {
 	@EnvironmentObject private var settings: SettingsStore
 	@EnvironmentObject private var simulation: LightSimulation
@@ -135,9 +145,15 @@ struct OutputsView: View {
 						.fixedSize()
 					}
 				}
+				Picker(selection: settings.holdSound(.important)) {
+					soundNames
+				} label: {
+					Text("Important Sessions")
+					Text("Plays every \(Int(AttentionBubble.holdInterval)) s while an important session waits for you.")
+				}
 			}
 			Section {
-				ForEach(LightSignal.allCases, id: \.self) { signal in
+				ForEach(LightSignal.allCases.filter { $0 != .slack }, id: \.self) { signal in
 					signalRow(signal, isEnabled: usesLights)
 				}
 			} header: {
@@ -147,14 +163,52 @@ struct OutputsView: View {
 					.font(.caption).foregroundStyle(.secondary)
 					.fixedSize(horizontal: false, vertical: true)
 			}
+			slackSection(usesLights: usesLights)
 		}
 		.formStyle(.grouped)
 		.frame(width: 600, height: 640)
 	}
 
-	private func signalRow(_ signal: LightSignal, isEnabled: Bool) -> some View {
+	/// The knocks of the app, then the sounds of macOS.
+	@ViewBuilder private var soundNames: some View {
+		ForEach(HoldSound.knockNames, id: \.self) { Text($0).tag($0) }
+		Divider()
+		ForEach(HoldSound.systemNames, id: \.self) { Text($0).tag($0) }
+	}
+
+	/// The light, the sound and the bubble of the Slack messages that wait for your reply.
+	private func slackSection(usesLights: Bool) -> some View {
+		Section {
+			signalRow(.slack, title: "Lights", isEnabled: usesLights)
+			Picker(selection: settings.holdSound(.slack)) {
+				Text("Off").tag("")
+				Divider()
+				soundNames
+			} label: {
+				Text("Sound")
+				Text("Plays every \(Int(AttentionBubble.holdInterval)) s while a Slack message waits for your reply. An important session plays its own sound instead.")
+			}
+			Toggle(isOn: settings.binding(SettingsKey.slackInBubble)) {
+				Text("Bubble in the Menu Bar")
+				Text("Counts the waiting Slack messages in the orange bubble, but not the silent ones. They do not let it ring.")
+			}
+		} header: {
+			Text("Slack")
+		} footer: {
+			Text(slackFooter)
+				.font(.caption).foregroundStyle(.secondary)
+				.fixedSize(horizontal: false, vertical: true)
+		}
+	}
+
+	private var slackFooter: String {
+		let text = "The app looks for new Slack messages every \(Int(SlackReplies.interval / 60)) minutes. The reminder of a conversation stays on until you reply or click »Done« in the menu. Where the areas overlap, Red Ring and Waiting win over Slack."
+		return SlackReplies.shared.hasToken ? text : "Needs SLACK_USER_TOKEN in the login shell, see the README. " + text
+	}
+
+	private func signalRow(_ signal: LightSignal, title: String? = nil, isEnabled: Bool) -> some View {
 		VStack(alignment: .leading, spacing: 6) {
-			LabeledContent(signal.title) { simulate(signal) }
+			LabeledContent(title ?? signal.title) { simulate(signal) }
 			HStack(spacing: 12) {
 				VStack(alignment: .leading, spacing: 2) {
 					Menu(areasTitle(of: signal)) {
@@ -185,6 +239,8 @@ struct OutputsView: View {
 			Text("Rings with Waiting").foregroundStyle(.secondary)
 		case .unread:
 			Toggle("Simulate", isOn: $simulation.unread)
+		case .slack:
+			Toggle("Simulate", isOn: $simulation.slack)
 		}
 	}
 

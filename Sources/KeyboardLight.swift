@@ -31,7 +31,7 @@ final class KeyboardLight {
 	private let mapping = LightMapping()
 	private var isEnabled = SettingsKey.isOn(SettingsKey.usesKeyboard)
 	private var showsSessions = SettingsKey.isOn(SettingsKey.showsSessionsOnKeyboard)
-	/// The session on each letter, from the last ``show(waves:isWaiting:hasUnread:sessions:)``.
+	/// The session on each letter, from the last ``show(waves:isWaiting:hasUnread:hasSlack:sessions:holdsRing:)``.
 	private var sessions: [Int: Session] = [:]
 	private var scene = LightScene(device: .keyboard)
 	/// Sends the frames while the light moves.
@@ -53,9 +53,10 @@ final class KeyboardLight {
 		RunLoop.main.add(idleTimer, forMode: .common)
 	}
 
-	/// Lets the keys show `waves`, the bubble while `isWaiting`, the mark of an unread report, `sessions` on the letter
-	/// keys, and with `holdsRing` a steady red ring.
-	func show(waves: Set<LightWave>, isWaiting: Bool, hasUnread: Bool, sessions: [Int: Session] = [:], holdsRing: Bool = false) {
+	/// Lets the keys show `waves`, the bubble while `isWaiting`, the mark of an unread report, the mark of a waiting Slack
+	/// message, `sessions` on the letter keys, and with `holdsRing` a steady red ring.
+	func show(waves: Set<LightWave>, isWaiting: Bool, hasUnread: Bool, hasSlack: Bool = false, sessions: [Int: Session] = [:],
+		holdsRing: Bool = false) {
 		scene.holdsRing = holdsRing
 		self.sessions = sessions
 		scene.sessionLights = Self.sessionLights(of: showsSessions ? Self.shownSessions(sessions, at: Date()) : [:])
@@ -66,6 +67,7 @@ final class KeyboardLight {
 			scene.ringStart = nil
 		}
 		scene.hasUnread = hasUnread
+		scene.hasSlack = hasSlack
 		render()
 	}
 

@@ -10,6 +10,8 @@ final class SessionCardModel: ObservableObject {
 	@Published var highlightedSlot: Int?
 	/// Whether the menu highlights an item at all, also one outside the card.
 	@Published var hasHighlight = false
+	/// The end of the silence of each silent session, by its ID, see ``SessionStore/silences``.
+	@Published var silenceEnds: [String: Date] = [:]
 }
 
 /// The menu items of ``SessionCard``: one item for each part, so that the arrow keys reach each session. Return opens
@@ -18,7 +20,7 @@ final class SessionCardModel: ObservableObject {
 /// An item shows the part at its place, not a fixed session. When the order of the sessions changes, the items stay
 /// and their views change. So the highlight of the menu keeps its place.
 @MainActor
-final class SessionCardItems: NSObject {
+final class SessionCardItems {
 	let model = SessionCardModel()
 	/// The items of the last ``add(to:)``, in the order of ``SessionCardModel/parts``.
 	private(set) var items: [NSMenuItem] = []
@@ -28,17 +30,25 @@ final class SessionCardItems: NSObject {
 	private let clock: MenuClock
 	private let running: () -> [(title: String, started: Date?)]
 	private let open: (Session) -> Void
+	/// The silence choices of the rows, see ``SilenceMenu``.
+	let silenceMenu: SilenceMenu
 
 	/// - Parameters:
 	///   - running: The title and the start of each running report. They get a row above the sessions.
+	///   - silenceMenu: Opens the silence choices of a session for a right-click on its row. The owner of the menu
+	///     starts and closes it. Without one, the card gets its own.
 	///   - open: Opens the chat of a session, for a click and for a key of ``MenuItemKeyView/chooseKeys``.
 	init(store: SessionStore, setup: HookSetup, clock: MenuClock, running: @escaping () -> [(title: String, started: Date?)] = { [] },
-		open: @escaping (Session) -> Void) {
+		silenceMenu: SilenceMenu? = nil, open: @escaping (Session) -> Void) {
 		self.store = store
 		self.setup = setup
 		self.clock = clock
 		self.running = running
+		let silenceMenu = silenceMenu ?? SilenceMenu()
+		self.silenceMenu = silenceMenu
 		self.open = open
+		silenceMenu.add(SilenceMenu.Rows(items: { [weak self] in self?.items ?? [] },
+			target: { [weak self] item in self.flatMap { card in card.session(of: item).map(card.silenceTarget(for:)) } }))
 	}
 
 	/// Adds the items of the card at the end of `menu`. The card enables only the items of the sessions, also while
@@ -50,63 +60,19 @@ final class SessionCardItems: NSObject {
 		model.parts = []
 		highlight(nil)
 		sync()
-		watchRightButton()
 	}
 
 	/// Forgets the menu. Only the items of an open menu need ``sync()``.
 	func close() {
 		menu = nil
-		silenceRowID = nil
 		highlight(nil)
-		rightButtonTimer?.invalidate()
-		rightButtonTimer = nil
 	}
 
-	/// Watches the right mouse button while the menu is open, see ``watchRightButton()``.
-	private var rightButtonTimer: Timer?
-	/// The session whose row shows the silence choices below it, see ``toggleSilenceRow(for:)``.
-	private(set) var silenceRowID: String?
-
-	/// An open menu gives no right-click to the views of its items or to an event monitor, and it cannot open a
-	/// second menu. So a timer reads the right mouse button, and a press on a row shows or hides its silence choices.
-	private func watchRightButton() {
-		rightButtonTimer?.invalidate()
-		var wasPressed = NSEvent.pressedMouseButtons & 2 != 0
-		let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
-			let isPressed = NSEvent.pressedMouseButtons & 2 != 0
-			defer { wasPressed = isPressed }
-			guard isPressed, !wasPressed else { return }
-			MainActor.assumeIsolated {
-				guard let self, let session = self.session(at: NSEvent.mouseLocation) else { return }
-				self.toggleSilenceRow(for: session)
-			}
-		}
-		// The `common` modes include the one the run loop uses while a menu is open.
-		RunLoop.main.add(timer, forMode: .common)
-		rightButtonTimer = timer
-	}
-
-	/// The session of the row at `point`, in screen coordinates.
-	private func session(at point: NSPoint) -> Session? {
-		items.first { item in
-			guard let view = item.view, let window = view.window, window.isVisible else { return false }
-			let local = view.convert(window.convertPoint(fromScreen: point), from: nil)
-			return view.bounds.contains(local)
-		}.flatMap(session(of:))
-	}
-
-	/// Shows the silence choices below the row of `session`, or hides them. The menu stays open. Only one row shows
-	/// them at a time.
-	func toggleSilenceRow(for session: Session) {
-		silenceRowID = silenceRowID == session.id ? nil : session.id
-		sync()
-	}
-
-	/// Silences the session for `seconds`, or ends its silence for `nil`, and hides the choices.
-	func silence(_ session: Session, for seconds: TimeInterval?) {
-		if let seconds { store.silence(session.id, for: seconds) } else { store.unsilence(session.id) }
-		silenceRowID = nil
-		sync()
+	/// What the row of `session` silences: this session only.
+	func silenceTarget(for session: Session) -> SilenceTarget {
+		let id = session.id
+		return SilenceTarget(kind: .session, end: store.silences[id]?.end, silence: { [store] in store.silence(id, for: $0) },
+			unsilence: { [store] in store.unsilence(id) })
 	}
 
 	/// Makes the items match the sessions and the running reports, e.g. when a session starts while the menu is open.
@@ -114,9 +80,12 @@ final class SessionCardItems: NSObject {
 		guard let menu else { return }
 		let old = model.parts
 		let parts = SessionCard.parts(sessions: store.sortedSessions, order: store.projectOrder, running: running(),
-			hasHidden: !store.hiddenStates.isEmpty, silenceRow: silenceRowID.map { ($0, store.silences[$0]?.end) })
+			hasHidden: !store.hiddenStates.isEmpty)
 		// A new item measures its part, so the parts come first.
 		if parts != old { model.parts = parts }
+		let silenceEnds = store.silences.mapValues(\.end)
+		if model.silenceEnds != silenceEnds { model.silenceEnds = silenceEnds }
+		if let item = silenceMenu.row, items.firstIndex(of: item).map({ $0 >= parts.count }) == true { silenceMenu.remove() }
 		while items.count > parts.count { menu.removeItem(items.removeLast()) }
 		// An item that comes later gets the width of the card, so that the open menu does not get wider.
 		let width = old.isEmpty ? nil : items.first?.view?.frame.width
@@ -130,7 +99,7 @@ final class SessionCardItems: NSObject {
 			// The view draws the item. The title is for the type-select of the menu.
 			let title = part.session?.name ?? ""
 			if item.title != title { item.title = title }
-			// The silence choices take clicks, but the arrow keys skip them.
+			// The arrow keys stop only at the sessions.
 			if item.isEnabled != (part.session != nil) { item.isEnabled = part.session != nil }
 			if slot < old.count, !part.hasHeight(of: old[slot]) { item.view?.frame.size.height = size(ofSlot: slot).height }
 		}
@@ -167,10 +136,9 @@ final class SessionCardItems: NSObject {
 		let item = NSMenuItem()
 		item.view = view
 		item.isEnabled = false
-		// A ⌃-click reaches the view. The menu keeps a right-click for itself, see ``watchRightButton()``.
+		// A ⌃-click reaches the view. The menu keeps a right-click for itself, see ``SilenceMenu/watchRightButton()``.
 		view.rightClick = { [weak self, weak item] _ in
-			guard let self, let item, let session = self.session(of: item) else { return }
-			self.toggleSilenceRow(for: session)
+			if let item { self?.silenceMenu.toggle(on: item) }
 		}
 		// Opens the session that the item shows at the time of the key, see ``sync()``.
 		view.handle = { [weak self, weak item] event in
@@ -191,7 +159,7 @@ final class SessionCardItems: NSObject {
 
 	private func card(slot: Int) -> SessionCard {
 		SessionCard(model: model, slot: slot, setup: setup, clock: clock, open: open, hide: { [store] in store.hide($0.id) },
-			toggleImportant: { [store] in store.toggleImportant($0.id) }, silence: { [weak self] in self?.silence($0, for: $1) })
+			toggleImportant: { [store] in store.toggleImportant($0.id) })
 	}
 }
 

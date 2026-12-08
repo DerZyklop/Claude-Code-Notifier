@@ -113,6 +113,12 @@ final class MenuButtonsItem {
 	/// Whether the view of the item takes the keys now.
 	var takesKeys: Bool { view.takesKeys }
 
+	/// Handles a ⌃-click on the item, see ``MenuItemKeyView/rightClick``.
+	var rightClick: ((NSEvent) -> Void)? {
+		get { view.rightClick }
+		set { view.rightClick = newValue }
+	}
+
 	/// Tells the item which item the menu highlights now, see `menu(_:willHighlight:)`.
 	/// - Parameter byKey: Whether a key moved the highlight. Only then, the main button gets the ring.
 	func highlight(_ highlighted: NSMenuItem?, byKey: Bool) {
@@ -127,6 +133,8 @@ final class MenuButtonsItem {
 	private func handle(_ event: NSEvent) -> Bool {
 		let isChoose = MenuItemKeyView.chooseKeys.contains(event.keyCode)
 		guard isChoose || [Self.leftKey, Self.rightKey].contains(event.keyCode) else { return false }
+		// The menu needs the → key to open the submenu of the item, see ``SilenceMenu/toggle(on:)``.
+		if !isChoose, item.submenu != nil { return false }
 		let enabled = buttons().filter(\.isEnabled)
 		guard let index = enabled.firstIndex(where: { $0.id == focus.buttonID }) else {
 			focus.buttonID = mainID(in: enabled)

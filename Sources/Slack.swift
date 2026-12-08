@@ -95,12 +95,35 @@ struct Slack {
 			uniquingKeysWith: { first, _ in first })
 	}
 
+	/// The IDs of the user of the token and of the workspace.
+	func identity() async throws -> (user: String, team: String) {
+		let json = try await call("auth.test", [:])
+		guard let user = json["user_id"] as? String, let team = json["team_id"] as? String else { throw Failure.api("no user_id") }
+		return (user, team)
+	}
+
+	/// The `ts` of the newest message that the user read in the channel, or `nil` when Slack names none, e.g. for a
+	/// channel without the user.
+	func lastRead(channel: String) async throws -> String? {
+		let json = try await call("conversations.info", ["channel": channel])
+		return (json["channel"] as? [String: Any])?["last_read"] as? String
+	}
+
 	/// The messages from `start` on, newest first, from people and in the conversations of the user.
 	/// - Parameter maxPages: Each page has 100 messages.
 	/// - Returns: The messages, and whether more pages were left.
 	func messages(since start: Date, calendar: Calendar, maxPages: Int = 10) async throws -> (messages: [Message], isCut: Bool) {
 		let users = try await users()
 		let channels = try await memberChannels()
+		let (matches, isCut) = try await search("", since: start, calendar: calendar, maxPages: maxPages)
+		return (matches.compactMap { Self.message($0.match, time: $0.time, users: users, channels: channels) }, isCut)
+	}
+
+	/// The matches of the search `query` from `start` on, newest first, each with its time.
+	/// - Parameter maxPages: Each page has 100 matches.
+	/// - Returns: The matches, and whether more pages were left.
+	func search(_ query: String, since start: Date, calendar: Calendar, maxPages: Int) async throws
+		-> (matches: [(match: [String: Any], time: Date)], isCut: Bool) {
 		// `after:` names a day and leaves that day out, so the search starts a day early and the time filter cuts.
 		let dayFormatter = DateFormatter()
 		dayFormatter.locale = Locale(identifier: "en_US_POSIX")
@@ -108,10 +131,11 @@ struct Slack {
 		dayFormatter.timeZone = calendar.timeZone
 		dayFormatter.dateFormat = "yyyy-MM-dd"
 		let dayBefore = calendar.date(byAdding: .day, value: -1, to: start)!
-		var messages: [Message] = []
+		let fullQuery = [query, "after:\(dayFormatter.string(from: dayBefore))"].filter { !$0.isEmpty }.joined(separator: " ")
+		var found: [(match: [String: Any], time: Date)] = []
 		for page in 1...maxPages {
-			let json = try await call("search.messages", ["query": "after:\(dayFormatter.string(from: dayBefore))", "sort": "timestamp",
-				"sort_dir": "desc", "count": "100", "page": "\(page)"])
+			let json = try await call("search.messages", ["query": fullQuery, "sort": "timestamp", "sort_dir": "desc", "count": "100",
+				"page": "\(page)"])
 			let result = json["messages"] as? [String: Any]
 			let matches = result?["matches"] as? [[String: Any]] ?? []
 			var reachedStart = false
@@ -121,12 +145,12 @@ struct Slack {
 					reachedStart = true
 					continue
 				}
-				if let message = Self.message(match, time: time, users: users, channels: channels) { messages.append(message) }
+				found.append((match, time))
 			}
 			let pages = (result?["paging"] as? [String: Any])?["pages"] as? Int ?? 1
-			if reachedStart || page >= pages { return (messages, false) }
+			if reachedStart || page >= pages { return (found, false) }
 		}
-		return (messages, true)
+		return (found, true)
 	}
 
 	/// A match of the search as a message, or `nil` for a bot, a conversation of others, or a short text.
