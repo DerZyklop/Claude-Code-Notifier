@@ -138,8 +138,8 @@ private struct ItemsFixture {
 		fixture.items.silenceMenu.toggle(on: item)
 		let submenu = try #require(item.submenu)
 		#expect(submenu.items.map(\.title) == ["Silence This Session", "For 3 Minutes", "For 15 Minutes", "For 30 Minutes", "For 1 Hour",
-			"Until Its State Changes"])
-		#expect(submenu.items.map(\.isEnabled) == [false, true, true, true, true, true])
+			"Tomorrow at 09:00", "Until Its State Changes"])
+		#expect(submenu.items.map(\.isEnabled) == [false, true, true, true, true, true, true])
 		// The card keeps its rows.
 		#expect(fixture.menu.items.count == 5)
 		fixture.items.silenceMenu.toggle(on: item)
@@ -182,6 +182,10 @@ private struct ItemsFixture {
 		#expect(SilenceKind.session.text(end: .distantFuture) == "Silent until its state changes")
 		#expect(SilenceKind.slack.text(end: .distantFuture) == "Silent until a new message comes")
 		#expect(SilenceKind.session.text(end: Date()).hasPrefix("Silent until "))
+		let now = Date(timeIntervalSince1970: 1_800_000_000)
+		let tomorrow = SilenceKind.tomorrowMorning(after: now, calendar: utcCalendar)
+		#expect(SilenceKind.session.text(end: tomorrow, calendar: utcCalendar).hasPrefix("Silent until "))
+		#expect(!SilenceKind.session.text(end: now, calendar: utcCalendar).contains("tomorrow"))
 	}
 
 	@Test func theCountdownShowsMinutesAndSeconds() {

@@ -42,12 +42,26 @@ struct SilenceKind: Equatable {
 	static let times: [(title: String, seconds: TimeInterval)] = [("For 3 Minutes", SessionStore.silenceDuration),
 		("For 15 Minutes", 900), ("For 30 Minutes", 1800), ("For 1 Hour", 3600)]
 
-	/// The silence choices, with their times in seconds. The last one has an infinite time.
-	var choices: [(title: String, seconds: TimeInterval)] { Self.times + [(endlessChoice, .infinity)] }
+	/// The title of the choice that lasts until ``tomorrowMorning(after:calendar:)``.
+	static let tomorrowChoice = "Tomorrow at 09:00"
 
-	/// The end of a silence.
-	func text(end: Date) -> String {
-		end == .distantFuture ? endlessText : "Silent until \(end.formatted(date: .omitted, time: .shortened))"
+	/// 09:00 on the day after `now`.
+	static func tomorrowMorning(after now: Date, calendar: Calendar = .current) -> Date {
+		let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(86400)
+		return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow.addingTimeInterval(9 * 3600)
+	}
+
+	/// The silence choices, with their times in seconds from `now`. The last one has an infinite time.
+	func choices(now: Date = Date(), calendar: Calendar = .current) -> [(title: String, seconds: TimeInterval)] {
+		let tomorrow = Self.tomorrowMorning(after: now, calendar: calendar).timeIntervalSince(now)
+		return Self.times + [(Self.tomorrowChoice, tomorrow), (endlessChoice, .infinity)]
+	}
+
+	/// The end of a silence. An end on the next day has »tomorrow at« before its time.
+	func text(end: Date, calendar: Calendar = .current) -> String {
+		guard end != .distantFuture else { return endlessText }
+		let time = end.formatted(date: .omitted, time: .shortened)
+		return calendar.isDateInTomorrow(end) ? "Silent until tomorrow at \(time)" : "Silent until \(time)"
 	}
 }
 
@@ -180,15 +194,15 @@ final class SilenceMenu: NSObject, NSMenuDelegate {
 			menu.addItem(.separator())
 		}
 		add(target.kind.headline, tag: nil)
-		for (index, choice) in target.kind.choices.enumerated() { add(choice.title, tag: index) }
+		for (index, choice) in target.kind.choices().enumerated() { add(choice.title, tag: index) }
 		return menu
 	}
 
-	/// The item has its ``SilenceTarget``. Its tag is the place of its choice in ``SilenceKind/choices``, or -1 for the
+	/// The item has its ``SilenceTarget``. Its tag is the place of its choice in ``SilenceKind/choices(now:calendar:)``, or -1 for the
 	/// end of the silence.
 	@objc func choose(_ sender: NSMenuItem) {
 		guard let target = sender.representedObject as? SilenceTarget else { return }
-		let choices = target.kind.choices
+		let choices = target.kind.choices()
 		if choices.indices.contains(sender.tag) {
 			target.silence(choices[sender.tag].seconds)
 		} else {

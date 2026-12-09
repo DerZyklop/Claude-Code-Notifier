@@ -296,6 +296,15 @@ private func alarmMatch(_ minute: Double) -> [String: Any] {
 		#expect(replies.silences.isEmpty)
 	}
 
+	@Test func theTomorrowChoiceLastsUntilNineOnTheNextDay() throws {
+		let time = Report.timestampFormatter(utcCalendar)
+		for (now, end) in [("2026-12-08 17:30", "2026-12-09 09:00"), ("2026-12-08 00:10", "2026-12-09 09:00")] {
+			let start = try #require(time.date(from: now))
+			let choice = try #require(SilenceKind.session.choices(now: start, calendar: utcCalendar).first { $0.title == "Tomorrow at 09:00" })
+			#expect(time.string(from: start.addingTimeInterval(choice.seconds)) == end)
+		}
+	}
+
 	@Test func theSilenceChoicesOfAConversationSilenceAndEndTheSilence() async throws {
 		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [dmMatch(0)], queries: Locked([])) }
 		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), calendar: utcCalendar)
@@ -310,7 +319,7 @@ private func alarmMatch(_ minute: Double) -> [String: Any] {
 		silenceMenu.toggle(on: row)
 		var submenu = try #require(row.submenu)
 		#expect(submenu.items.map(\.title) == ["Silence This Conversation", "For 3 Minutes", "For 15 Minutes", "For 30 Minutes", "For 1 Hour",
-			"Until a New Message Comes"])
+			"Tomorrow at 09:00", "Until a New Message Comes"])
 		silenceMenu.choose(try #require(submenu.items.first { $0.title == "For 15 Minutes" }))
 		let end = try #require(replies.silenceEnd(of: waiting))
 		#expect(abs(end.timeIntervalSinceNow - 900) < 5)
