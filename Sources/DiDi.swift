@@ -200,14 +200,21 @@ enum DiDi {
 		guard Set(highlights.keys) == Set(pullRequests.compactMap { $0["id"] as? Int }) else {
 			throw Report.Failure("Claude did not answer for exactly the merged pull requests.")
 		}
-		let channels = Dictionary(messages.compactMap { message in
-			(message["permalink"] as? String).map { ($0, message["channel"] as? String ?? "Slack") }
+		// The link and the channel come from the data, by the permalink without its query. A point with a permalink that is
+		// not in the data is left out, so that one wrong point does not cost the file. The file names their number.
+		let known = Dictionary(messages.compactMap { message in
+			(message["permalink"] as? String).map { (permalinkKey($0), (permalink: $0, channel: message["channel"] as? String ?? "Slack")) }
 		}, uniquingKeysWith: { first, _ in first })
-		let points = try (answer["slack"] as? [[String: Any]] ?? []).map { point in
-			guard let permalink = point["permalink"] as? String, let channel = channels[permalink] else {
-				throw Report.Failure("Claude named a Slack message that is not in the data.")
+		var named: Set<String> = []
+		var leftOut = 0
+		let points = (answer["slack"] as? [[String: Any]] ?? []).compactMap { point -> String? in
+			guard let message = (point["permalink"] as? String).flatMap({ known[permalinkKey($0)] }) else {
+				leftOut += 1
+				return nil
 			}
-			return "- " + Report.hashLinksAsCode(in: "[\(markdownText(channel))](\(permalink))") + " " + markdownText(point["text"] as? String ?? "")
+			guard named.insert(message.permalink).inserted else { return nil }
+			return "- " + Report.hashLinksAsCode(in: "[\(markdownText(message.channel))](\(message.permalink))") + " "
+				+ markdownText(point["text"] as? String ?? "")
 		}
 		let notes = try notes(in: old)
 		let morningOverview = Report.fileURL(of: .morningOverview, system: report.system)
@@ -239,12 +246,21 @@ enum DiDi {
 		if let error = data["slackError"] as? String {
 			lines.append("Slack not available: \(error)")
 		} else {
-			lines += points.isEmpty ? ["Nothing special."] : points
+			lines += points.isEmpty && leftOut == 0 ? ["Nothing special."] : points
+			if leftOut > 0 {
+				lines += (points.isEmpty ? [] : [""]) + [leftOut == 1 ? "1 point left out: its message is not in the data."
+					: "\(leftOut) points left out: their messages are not in the data."]
+			}
 		}
 		lines += ["", "## Notes", ""]
 		if !notes.isEmpty { lines += [notes, ""] }
 		// The last line is empty, so the file ends with a line break.
 		return lines.joined(separator: "\n")
+	}
+
+	/// The permalink without its query, e.g. without `?thread_ts=…`. The run can change or drop the query.
+	static func permalinkKey(_ permalink: String) -> String {
+		String(permalink.trimmingCharacters(in: .whitespaces).prefix { $0 != "?" })
 	}
 
 	/// The structured answer of a run with `--output-format json`.

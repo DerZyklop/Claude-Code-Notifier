@@ -279,7 +279,6 @@ extension ReportFixture {
 		(claudeAnswer(merges: [["id": 7, "highlights": []], ["id": 9, "highlights": []], ["id": 8, "highlights": []]]),
 			"Claude did not answer for exactly the merged pull requests."),
 		(claudeAnswer(merges: [["id": 7, "highlights": []], ["id": 7, "highlights": []]]), "Claude named a pull request twice."),
-		(claudeAnswer(slack: [["permalink": "https://evil.example.com", "text": "Click"]]), "Claude named a Slack message that is not in the data."),
 		(#"{"is_error": true, "result": "Prompt is too long"}"#, "Claude gave no summary: Prompt is too long"),
 		("not json", "Claude gave no summary: not json"),
 	])
@@ -290,6 +289,30 @@ extension ReportFixture {
 		await fixture.report.update()
 		#expect(fixture.report.failure == failure)
 		#expect(try fixture.text == "# DiDi\n\nold\n")
+	}
+
+	@Test func slackPointThatIsNotInTheDataIsLeftOut() async throws {
+		let fixture = try ReportFixture(didi: claudeAnswer(slack: [
+			["permalink": "https://evil.example.com", "text": "Click"],
+			["permalink": "https://x.slack.com/archives/C1/p1?thread_ts=1.2", "text": "Release on Thursday"],
+			["permalink": "https://x.slack.com/archives/C1/p1", "text": "The same message again"],
+		]))
+		defer { fixture.cleanUp() }
+		await fixture.report.update()
+		#expect(fixture.report.failure == nil)
+		let text = try fixture.text
+		#expect(text.contains("## Slack\n\n- [`#dev`](https://x.slack.com/archives/C1/p1) Release on Thursday\n\n"
+			+ "1 point left out: its message is not in the data.\n\n## Notes\n"))
+		#expect(fixture.log.posts.first?.body.contains("1 Slack points") == true)
+		#expect(!text.contains("evil"))
+	}
+
+	@Test func onlyWrongSlackPointsGiveTheNoteAlone() async throws {
+		let fixture = try ReportFixture(didi: claudeAnswer(slack: [["permalink": "https://evil.example.com", "text": "Click"],
+			["permalink": "https://x.slack.com/archives/C1/p404", "text": "Gone"]]))
+		defer { fixture.cleanUp() }
+		await fixture.report.update()
+		#expect(try fixture.text.contains("## Slack\n\n2 points left out: their messages are not in the data.\n\n## Notes\n"))
 	}
 
 	@Test func emptySprintGivesAValidFile() async throws {
