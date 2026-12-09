@@ -97,18 +97,10 @@ private func cardSize(states: [SessionState], cwds: [String]? = nil) throws -> N
 		#expect(SessionCard.elapsed(from: now.addingTimeInterval(5), to: now) == "00s")
 	}
 
-	@Test(arguments: [(0, false), (599, false), (600, false), (601, true), (7200, true)])
-	func showsTimeOnlyAbove10Minutes(seconds: Int, shows: Bool) {
-		let start = Date(timeIntervalSince1970: 1_000_000)
-		let session = Session(id: "s", cwd: "/tmp/p", started: start, state: .yourTurn, updated: start)
-		#expect(SessionCard.showsTime(session, now: start.addingTimeInterval(Double(seconds))) == shows)
-	}
-
-	@Test func showsTimeCountsFromTheLastInput() {
+	@Test func timeTooltipCountsFromTheLastInput() {
 		let start = Date(timeIntervalSince1970: 1_000_000)
 		var session = Session(id: "s", cwd: "/tmp/p", started: start, state: .yourTurn, updated: start)
 		session.interacted = start.addingTimeInterval(3000)
-		#expect(!SessionCard.showsTime(session, now: start.addingTimeInterval(3300)))
 		#expect(SessionCard.timeTooltip(session, now: start.addingTimeInterval(3300))
 			== "05m 00s since your last input. Started 55m 00s ago.")
 	}

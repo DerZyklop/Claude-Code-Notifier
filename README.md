@@ -16,7 +16,6 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
 
 - **Menu bar icon:** always 70 pt wide. With two or more sessions, the icon shows their number, for example »×2«.
 - **Card:** one row for each session, with its state, title and the time since your last input. Sessions that ask you come first.
-  The time shows only after 10 minutes. Before that, the tooltip of the wave in the row shows it.
   Archived sessions are not in the card. A click on a row opens the chat of the session in VS Code. If the session
   asks you or is important, the click also silences it for 3 minutes, or until its state changes. A right-click or a
   ⌃-click on a row opens a submenu next to the card. Its items silence only this session: for 3, 15 or 30 minutes,

@@ -205,19 +205,14 @@ struct SessionCard: View {
 				.ownWidth(upTo: 300)
 				// The name gets its room before the wave, and is the only part of the row that gets shorter.
 				.layoutPriority(1)
-			let showsTime = Self.showsTime(session, now: clock.now)
 			wave(color: session.shownState == .working ? Spinner.color : nil)
-				// An empty text shows no tooltip.
-				.menuTooltip(showsTime ? "" : Self.timeTooltip(session, now: clock.now), alignment: .trailing)
 			if !session.agents.isEmpty { agentCount(session.agents.count) }
 			if let end = model.silenceEnds[session.id] { SilenceCountdown(end: end, now: clock.now, kind: .session) }
-			if showsTime {
-				Text(Self.elapsed(from: session.interacted ?? session.started, to: clock.now))
-					.monospacedDigit()
-					.foregroundStyle(.secondary)
-					.fixedSize()
-					.menuTooltip(Self.timeTooltip(session, now: clock.now), alignment: .trailing)
-			}
+			Text(Self.elapsed(from: session.interacted ?? session.started, to: clock.now))
+				.monospacedDigit()
+				.foregroundStyle(.secondary)
+				.fixedSize()
+				.menuTooltip(Self.timeTooltip(session, now: clock.now), alignment: .trailing)
 			if session.isImportant || isHovered && isHighlighted { importantButton(session) }
 		}
 		.padding(.horizontal, 6)
@@ -328,14 +323,6 @@ struct SessionCard: View {
 				}
 			}
 			.help(session.stateTitle)
-	}
-
-	/// The time since the last input, or since the start, shows in the row only above this limit, in seconds.
-	static let shownTimeLimit: TimeInterval = 600
-
-	/// Whether the row shows the time. Below ``shownTimeLimit``, only the tooltip of the wave shows it.
-	static func showsTime(_ session: Session, now: Date) -> Bool {
-		now.timeIntervalSince(session.interacted ?? session.started) > shownTimeLimit
 	}
 
 	/// The tooltip of the time: the time, what it counts from, and how long ago the session started.
