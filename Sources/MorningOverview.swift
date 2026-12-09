@@ -484,7 +484,7 @@ enum MorningOverview {
 		let merges = input.appData[otherMergesSection] as? [Merge] ?? []
 		let mentions = mentionsSection(input.appData[mentionsSection] as? [Mention] ?? [], old: old, now: system.now(),
 			calendar: system.calendar)
-		return withKeptSections(from: old, keepingTicks: isSameDay, belowNotes: mentions ?? "", in: text)
+		return withKeptSections(from: old, keepingTicks: isSameDay, dailyTasks: system.dailyTasks, belowNotes: mentions ?? "", in: text)
 			+ (otherMergesSection(merges, old: old) ?? "")
 			+ (system.notifierPlansFolder.flatMap(notifierSection) ?? "")
 	}
@@ -544,6 +544,20 @@ enum MorningOverview {
 	/// The line is a task with a tick, at any indent.
 	private static func isTicked(_ line: String) -> Bool { line.range(of: #"^\s*- \[[xX]\] "#, options: .regularExpression) != nil }
 
+	/// The line is a task with a checkbox in any state, at any indent.
+	private static func isTask(_ line: String) -> Bool { line.range(of: #"^\s*- \[.\] "#, options: .regularExpression) != nil }
+
+	/// The task line of a new day. An open task gets one more 🔥 in front of its title, e.g. `- [ ] 🔥🔥 Mail` after
+	/// `- [ ] 🔥 Mail`. A ticked task loses each 🔥.
+	static func withFire(in line: String) -> String {
+		guard let box = line.range(of: #"^\s*- \[.\] "#, options: .regularExpression) else { return line }
+		let rest = line[box.upperBound...]
+		let fires = rest.prefix { $0 == "🔥" }.count
+		let title = rest.dropFirst(fires).drop { $0 == " " }
+		let count = isTicked(line) ? 0 : fires + 1
+		return line[box] + (count > 0 ? String(repeating: "🔥", count: count) + " " : "") + title
+	}
+
 	/// The section that Claude writes and the app moves below »My Notes«.
 	static let cleanupSection = "Cleanup Work"
 
@@ -568,7 +582,10 @@ enum MorningOverview {
 	/// The overview with the kept sections of `old` above its first section, and »Cleanup Work« below »My Notes«. »My Notes«
 	/// loses only its ticked tasks without an open sub-item. The tasks in »Daily« lose their tick on a new day. A section that `old` does not have starts empty.
 	/// - Parameter belowNotes: A section of the app that comes right below »My Notes«, with an empty line at its end.
-	static func withKeptSections(from old: String, keepingTicks: Bool, belowNotes: String = "", in overview: String) -> String {
+	/// - Parameter dailyTasks: The tasks that »Daily« always has. A missing one comes back as an open task at the end. On a
+	///   new day, one that was open gets one more 🔥, and one that was ticked loses each 🔥.
+	static func withKeptSections(from old: String, keepingTicks: Bool, dailyTasks: [String] = [], belowNotes: String = "",
+		in overview: String) -> String {
 		let oldSections = sections(in: old)
 		var parts = overview.components(separatedBy: "\n## ")
 		var cleanup = ""
@@ -582,7 +599,17 @@ enum MorningOverview {
 			var text = ("## \(title)" + body).trimmingCharacters(in: .newlines)
 			if title == "My Notes" { text = withoutDoneLeafTasks(in: text) }
 			if title == "Daily", !keepingTicks {
+				text = text.components(separatedBy: "\n").map { line in
+					isTask(line) && dailyTasks.contains(where: line.contains) ? withFire(in: line) : line
+				}.joined(separator: "\n")
 				text = text.replacingOccurrences(of: #"(?m)^(\s*- )\[[xX]\] "#, with: "$1[ ] ", options: .regularExpression)
+			}
+			if title == "Daily" {
+				let lines = text.components(separatedBy: "\n")
+				let missing = dailyTasks.filter { task in !lines.contains { isTask($0) && $0.contains(task) } }
+				// The first task comes after an empty line below the heading.
+				if !missing.isEmpty, !lines.contains(where: isTask) { text += "\n" }
+				text += missing.map { "\n- [ ] \($0)" }.joined()
 			}
 			return text + "\n\n" + (title == "My Notes" ? belowNotes + cleanup : "")
 		}.joined()

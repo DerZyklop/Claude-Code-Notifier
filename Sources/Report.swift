@@ -158,6 +158,8 @@ final class Report: ObservableObject {
 		var supportFolder: URL
 		/// The plans of this app, for the last section of the morning overview. `nil` for no such section.
 		var notifierPlansFolder: URL? = nil
+		/// The tasks that the section »Daily« of the morning overview always has.
+		var dailyTasks: [String] = []
 		/// The tasks of one weekday, by its number in `Calendar`, e.g. 2 for Monday. They come first in the morning overview.
 		var weekdayTasks: [Int: [String]]
 		/// The IDs of the sessions that the user archived, or `nil` if they cannot be read right now.
@@ -183,6 +185,7 @@ final class Report: ObservableObject {
 				.appendingPathComponent("local.claude-code-notifier.app"),
 			// The app runs from the `build` folder of its repository.
 			notifierPlansFolder: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("plans"),
+			dailyTasks: ["⏲️ Zeiterfassung"],
 			weekdayTasks: [2: ["🧠 [Reflect ticket](https://drplano.atlassian.net/issues?jql=created%20%3E%3D%20-7d%20AND%20textfields%20~%20%22%27Reflect%20on%20your%20upcoming%20retro%27%22%20AND%20assignee%20%3D%20currentUser()%0AORDER%20BY%20created%20DESC&referrer=quick-find)"]],
 			archivedSessionIDs: { VSCodeArchive.sessionIDs() },
 			now: Date.init,

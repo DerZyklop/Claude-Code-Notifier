@@ -934,6 +934,38 @@ extension ReportFixture {
 			== "# Morning overview\n\n## My Notes\n\n## Daily\n\n- [x] Mail\n\n## Optional Work\n")
 	}
 
+	@Test func aMissingDailyTaskComesBack() {
+		let overview = "# Morning overview\n\n## Optional Work\n"
+		#expect(MorningOverview.withKeptSections(from: "", keepingTicks: false, dailyTasks: ["Time"], in: overview)
+			== "# Morning overview\n\n## My Notes\n\n## Daily\n\n- [ ] Time\n\n## Optional Work\n")
+		let old = "# Morning overview\n\n## Daily\n\n- [x] Mail\n\n## Optional Work\n"
+		#expect(MorningOverview.withKeptSections(from: old, keepingTicks: true, dailyTasks: ["Time", "Mail"], in: overview)
+			== "# Morning overview\n\n## My Notes\n\n## Daily\n\n- [x] Mail\n- [ ] Time\n\n## Optional Work\n")
+	}
+
+	@Test func aDailyTaskLosesItsTickOnANewDay() {
+		let old = "# Morning overview\n\n## Daily\n\n- [x] Time\n\n## Optional Work\n"
+		let overview = "# Morning overview\n\n## Optional Work\n"
+		#expect(MorningOverview.withKeptSections(from: old, keepingTicks: true, dailyTasks: ["Time"], in: overview)
+			== "# Morning overview\n\n## My Notes\n\n## Daily\n\n- [x] Time\n\n## Optional Work\n")
+		#expect(MorningOverview.withKeptSections(from: old, keepingTicks: false, dailyTasks: ["Time"], in: overview)
+			== "# Morning overview\n\n## My Notes\n\n## Daily\n\n- [ ] Time\n\n## Optional Work\n")
+	}
+
+	@Test func anOpenDailyTaskGetsOneMoreFireOnEachNewDay() {
+		let overview = "# Morning overview\n\n## Optional Work\n"
+		func daily(_ tasks: String, sameDay: Bool = false) -> String {
+			let old = "# Morning overview\n\n## Daily\n\n\(tasks)\n\n## Optional Work\n"
+			let text = MorningOverview.withKeptSections(from: old, keepingTicks: sameDay, dailyTasks: ["Time"], in: overview)
+			return String(text.dropFirst("# Morning overview\n\n## My Notes\n\n## Daily\n\n".count).dropLast("\n\n## Optional Work\n".count))
+		}
+		#expect(daily("- [ ] Time\n- [ ] Mail") == "- [ ] 🔥 Time\n- [ ] Mail")
+		#expect(daily("- [ ] 🔥 Time") == "- [ ] 🔥🔥 Time")
+		#expect(daily("- [x] 🔥🔥 Time") == "- [ ] Time")
+		#expect(daily("- [ ] 🔥 Time", sameDay: true) == "- [ ] 🔥 Time")
+		#expect(daily("- [x] 🔥 Time", sameDay: true) == "- [x] 🔥 Time")
+	}
+
 	@Test func keptSectionsWithACountInTheHeadingKeepTheirText() {
 		let old = "# Morning overview\n\n## 2 × My Notes\n(Mine)\n\n- [ ] `M1` Note\n\n## 0 × Daily\n- [x] `D1` Mail\n\n## 0 × Optional Work\n"
 		#expect(MorningOverview.withKeptSections(from: old, keepingTicks: true, in: "# Morning overview\n\n## Optional Work\n")
