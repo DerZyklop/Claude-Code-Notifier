@@ -35,7 +35,7 @@ struct SlackWaiting: Equatable {
 	var conversation: String
 	/// The author of the newest message.
 	var user: String
-	/// `#name`, `DM` or `Group DM`, with »Thread in« before it for a thread.
+	/// `#name`, `DM` or `Group DM`, with »↪« before it for a thread.
 	var channel: String
 	/// The texts of the messages, the oldest first.
 	var texts: [String]
@@ -391,7 +391,7 @@ final class SlackReplies: ObservableObject {
 			}.sorted { $0.time < $1.time }
 			guard let newest = open.last else { return nil }
 			return SlackWaiting(conversation: conversation, user: newest.user,
-				channel: newest.threadTS == nil ? newest.channel : "Thread in \(newest.channel)", texts: open.map(\.text),
+				channel: newest.threadTS == nil ? newest.channel : "↪ \(newest.channel)", texts: open.map(\.text),
 				time: newest.time, ts: newest.ts, channelID: newest.channelID, threadTS: newest.threadTS, permalink: newest.permalink,
 				isAlarm: open.contains(where: \.isAlarm), isMerge: open.contains(where: \.isMerge))
 		}.sorted { first, second in

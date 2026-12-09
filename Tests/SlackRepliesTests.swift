@@ -42,7 +42,7 @@ private func waiting(_ messages: [SlackSearchMessage]) -> [SlackWaiting] {
 
 	@Test func answerInTheDMAnswersNoThreadOfIt() {
 		let reply = message(1, thread: ts(0))
-		#expect(waiting([mine(0), reply, mine(2)]).map(\.channel) == ["Thread in DM"])
+		#expect(waiting([mine(0), reply, mine(2)]).map(\.channel) == ["↪ DM"])
 	}
 
 	@Test(arguments: [("merged", false), ("ok?", true), ("Please look at it.", true)])
@@ -99,7 +99,7 @@ private func waiting(_ messages: [SlackSearchMessage]) -> [SlackWaiting] {
 
 	@Test func threadOfYourMessageWaitsForYou() {
 		let reply = message(1, channel: "C1", thread: ts(0))
-		#expect(waiting([mine(0, channel: "C1"), reply]).map(\.channel) == ["Thread in #dev"])
+		#expect(waiting([mine(0, channel: "C1"), reply]).map(\.channel) == ["↪ #dev"])
 		#expect(waiting([mine(0, channel: "C1"), reply, mine(2, channel: "C1", thread: ts(0))]).isEmpty)
 	}
 
@@ -413,7 +413,7 @@ private func mergeMatch(_ minute: Double) -> [String: Any] {
 	}
 
 	@Test func appURLOpensTheThread() {
-		let item = SlackWaiting(conversation: "C1/1.0", user: "Mui", channel: "Thread in #dev", texts: [], time: base, ts: "2.0",
+		let item = SlackWaiting(conversation: "C1/1.0", user: "Mui", channel: "↪ #dev", texts: [], time: base, ts: "2.0",
 			channelID: "C1", threadTS: "1.0", permalink: "p")
 		#expect(SlackReplies.appURL(of: item, team: "T1")?.absoluteString == "slack://channel?team=T1&id=C1&message=2.0&thread_ts=1.0")
 	}
