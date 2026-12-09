@@ -15,12 +15,14 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
 | The setup has a problem | A gap in the wave | None |
 
 - **Menu bar icon:** always 70 pt wide. With two or more sessions, the icon shows their number, for example »×2«.
-- **Card:** one row for each session, with its state, title and running time. Sessions that ask you come first.
+- **Card:** one row for each session, with its state, title and the time since your last input. Sessions that ask you come first.
+  The time shows only after 10 minutes. Before that, the tooltip of the wave in the row shows it.
   Archived sessions are not in the card. A click on a row opens the chat of the session in VS Code. If the session
   asks you or is important, the click also silences it for 3 minutes, or until its state changes. A right-click or a
-  ⌃-click on a row shows a second line below it, and the menu stays open. Its buttons silence only this session:
-  for 3, 15 or 30 minutes, for 1 hour, or until its state changes. While the session is silent, the line shows the
-  end, and »End« ends the silence. A second right-click hides the line. The arrow keys move through the rows, and Return opens the chat of the highlighted row.
+  ⌃-click on a row opens a submenu next to the card. Its items silence only this session: for 3, 15 or 30 minutes,
+  for 1 hour, until 09:00 on the next day, or until its state changes. A silent session shows a bell with a line through it and the time until its
+  silence ends. For a silent session, the submenu also names the end and has »End Silence«. A second right-click closes
+  the submenu. The arrow keys move through the rows, and Return opens the chat of the highlighted row.
   Between the texts, each row has a wave like the menu bar: green while the session works, purple for a running
   report, and still in a muted menu bar color for the other sessions.
 - **Keys:** the arrow keys also stop at the buttons of each report. There, the focus ring is on »Open«, ← and →
@@ -28,10 +30,11 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
 - **Notifications:** one for each session. A newer one replaces the older one. A click opens the chat of the session in VS Code, like a
   click on its row.
 - **Sound:** the ring of the bubble. It stops after 5 minutes without an answer. A new morning overview plays »Funk«
-  once. Silent mode and »Play Sounds« in the menu turn all sounds off.
-- **Silent mode:** ⌥-click on the icon turns it on for 1 hour, or off. A right-click on the icon opens a menu that turns it on
-  and off, or on for 15 minutes, 30 minutes, or 1 hour. The icon shows the minutes
-  until it ends, e.g. »30m«, left of the wave. No sound plays, and the bubble and the lights do not ring
+  once. An important session that waits for you plays a sound every 15 s. You choose this sound in the setup window:
+  one of three knocks of the app or a sound of macOS. Silent mode and »Play Sounds« in the menu turn all sounds off.
+- **Silent mode:** ⌥-click on the icon turns it on for 1 hour, or off. A right-click on the icon opens a menu. Its first item
+  turns silent mode on for 30 minutes, or off. The other items turn it on for 15 minutes, 30 minutes, or 1 hour. While
+  silent mode is on, the header of the card shows »Silent« and the time until it ends. The icon shows the minutes until it ends, e.g. »30m«, left of the wave. No sound plays, and the bubble and the lights do not ring
   in red. The icon is gray: the wave keeps its movement, the bubble is dark gray, and the dot of a new report is black.
   Silent mode stays on after a restart of the app.
 
@@ -180,6 +183,51 @@ their reset time, the soonest first.
   and `Tests/AccountUsageTests.swift`. Then remove `addUsageCard(to:)` in `Sources/StatusMenu.swift` and the tab
   `SetupTab.accounts` in `Sources/HookSetup.swift`.
 
+## Slack replies
+
+Below the usage card, the »Slack« group lists the conversations that wait for your reply. Each item names the person,
+the place and the age of the newest message. Below it, the item shows the start of that message. Hover over the item
+to see all messages since your last one. A click on the item opens the newest message in the Slack app. Without the
+Slack app, the click opens the message in the browser. The click also silences the conversation for 3 minutes, like a
+click on the row of a session. The icon of an item is a filled orange bubble. While the conversation is silent, the icon is a
+dark outline.
+
+- **Waits for you:** a conversation of yours in which a person wrote after your last message. A message of a bot does not count.
+- **Yours:** a DM or a group DM, a thread with a message of yours, or a message that mentions you.
+- **Answered:** a later message of yours in the same thread. Outside threads, a later message of yours anywhere in the DM
+  counts too, and in a channel, a later message of yours outside threads.
+- **No reply needed:** a message with fewer than 15 characters and no »?«, for example »ok« or »merged«.
+- **#general:** each message of another person or a bot in #general also waits, until you read it in Slack. This
+  includes a short message. An answer in a thread does not count. The channels are `unreadChannels` in
+  `Sources/SlackReplies.swift`.
+- **#feueralarm:** each unread message in #feueralarm is an alarm. It waits like a message in #general, and it is as
+  important as an important session: its item comes first with a red flame, the red lights stay on, and the sound of an
+  important session plays every 15 s. A click on the item turns them off for 3 minutes. When you read the message
+  in Slack or click »Done«, they end. The channels are `alarmChannels` in `Sources/SlackReplies.swift`.
+- **Done:** the button on the right removes the item, and the menu stays open. If another person writes a new message
+  in the conversation, the item comes back.
+- **Silence:** a silent conversation stays in the list, but it plays no sound and does not count in the bubble. Its item shows a bell with a line
+  through it and the time until the silence ends. A right-click or a ⌃-click on an item opens the same submenu as the
+  row of a session. Its items silence only this conversation: for 3, 15 or 30 minutes, for 1 hour, until 09:00 on the
+  next day, or until a new message comes. For a silent conversation, the submenu also names the end and has »End Silence«. A new message of
+  another person in the conversation ends each silence.
+- **Keys:** the arrow keys stop at each item. ← and → move the focus ring between the item and »Done«, and Return
+  presses the one with the ring.
+- **When:** at the start of the app, every 5 minutes and after a wake. If the list is older than 1 minute, an open of
+  the menu also updates it. The app searches the messages of the last 7 days.
+- **Reminder:** while a conversation waits, the app reminds you in three ways. You set them in the »Slack« section of
+  the »Outputs« tab in the setup window. The reminder stays on until you reply or click »Done«.
+  - **Lights:** an orange mark on the keyboard and the blink(1). It uses the areas of »Waiting« until you choose
+    other ones.
+  - **Sound:** a sound every 15 seconds, like the one of an important session. It is off until you choose one. An
+    important session that waits plays its own sound instead. The sound follows the »Sound« setting, silent mode and
+    the Focus of macOS. If each waiting conversation is silent, no sound plays.
+  - **Bubble:** the orange bubble of the menu bar counts the waiting conversations too, but not the silent
+    ones. A Slack conversation does not let the bubble ring.
+
+The app uses the token of DiDi, see below. Without `SLACK_USER_TOKEN`, the menu has no »Slack« group. An emoji
+reaction is no reply, because the search does not show reactions.
+
 ## DiDi
 
 The app writes the DiDi file into the same folder: the summary of the current sprint. A sprint starts on Tuesday at 11:00.
@@ -203,7 +251,8 @@ The file has three sections:
   `~/Library/Application Support/local.claude-code-notifier.app/didi/`, one file for each sprint.
 - **Safety:** the app fetches all data with GET requests. Claude gets no tool and no MCP server, runs in an empty
   folder, and only answers in a fixed JSON shape. The app writes each line of the file itself. It refuses an answer
-  that names a PR or a Slack message that is not in the data.
+  that names a PR that is not in the data. It leaves out a Slack point with a message that is not in the data, and
+  the file names the number of these points.
 
 The prompt is `Resources/didi-prompt.md`. For Slack, the login shell must set `SLACK_USER_TOKEN`. Without it, the
 update fails and does not change the file. To get the token:
