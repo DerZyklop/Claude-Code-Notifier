@@ -12,6 +12,8 @@ final class SessionCardModel: ObservableObject {
 	@Published var hasHighlight = false
 	/// The end of the silence of each silent session, by its ID, see ``SessionStore/silences``.
 	@Published var silenceEnds: [String: Date] = [:]
+	/// Whether the menu highlights the item of a cut card. Then the hint of the card has the text color, see ``MoreHint``.
+	@Published var isMoreHighlighted = false
 }
 
 /// The menu items of ``SessionCard``: one item for each part, so that the arrow keys reach each session. Return opens
@@ -19,6 +21,8 @@ final class SessionCardModel: ObservableObject {
 /// keys skip the other parts.
 /// An item shows the part at its place, not a fixed session. When the order of the sessions changes, the items stay
 /// and their views change. So the highlight of the menu keeps its place.
+/// Two cards can share one store and one silence menu. A second card without a header can show all sessions in a
+/// submenu, see ``FlyoutCard``.
 @MainActor
 final class SessionCardItems {
 	let model = SessionCardModel()
@@ -29,21 +33,24 @@ final class SessionCardItems {
 	private let setup: HookSetup
 	private let clock: MenuClock
 	private let running: () -> [(title: String, started: Date?)]
+	private let hasHeader: Bool
 	private let open: (Session) -> Void
 	/// The silence choices of the rows, see ``SilenceMenu``.
 	let silenceMenu: SilenceMenu
 
 	/// - Parameters:
 	///   - running: The title and the start of each running report. They get a row above the sessions.
-	///   - silenceMenu: Opens the silence choices of a session for a right-click on its row. The owner of the menu
-	///     starts and closes it. Without one, the card gets its own.
+	///   - silenceMenu: Opens the silence choices of a session for a right-click on its row and for a press on its
+	///     bell. The owner of the menu starts and closes it. Without one, the card gets its own.
 	///   - open: Opens the chat of a session, for a click and for a key of ``MenuItemKeyView/chooseKeys``.
+	///   - hasHeader: Without it, the first row is the top of the card.
 	init(store: SessionStore, setup: HookSetup, clock: MenuClock, running: @escaping () -> [(title: String, started: Date?)] = { [] },
-		silenceMenu: SilenceMenu? = nil, open: @escaping (Session) -> Void) {
+		silenceMenu: SilenceMenu? = nil, open: @escaping (Session) -> Void, hasHeader: Bool = true) {
 		self.store = store
 		self.setup = setup
 		self.clock = clock
 		self.running = running
+		self.hasHeader = hasHeader
 		let silenceMenu = silenceMenu ?? SilenceMenu()
 		self.silenceMenu = silenceMenu
 		self.open = open
@@ -79,16 +86,17 @@ final class SessionCardItems {
 	func sync() {
 		guard let menu else { return }
 		let old = model.parts
-		let parts = SessionCard.parts(sessions: store.sortedSessions, order: store.projectOrder, running: running(),
-			hasHidden: !store.hiddenStates.isEmpty)
+		let parts = SessionCard.parts(of: store, running: running(), hasHeader: hasHeader)
 		// A new item measures its part, so the parts come first.
 		if parts != old { model.parts = parts }
 		let silenceEnds = store.silences.mapValues(\.end)
 		if model.silenceEnds != silenceEnds { model.silenceEnds = silenceEnds }
 		if let item = silenceMenu.row, items.firstIndex(of: item).map({ $0 >= parts.count }) == true { silenceMenu.remove() }
 		while items.count > parts.count { menu.removeItem(items.removeLast()) }
+		// A closed menu did not set the width of its views, so each view gets the width that its part needs.
+		let isShown = items.first?.view?.window != nil
 		// An item that comes later gets the width of the card, so that the open menu does not get wider.
-		let width = old.isEmpty ? nil : items.first?.view?.frame.width
+		let width = old.isEmpty || !isShown ? nil : items.first?.view?.frame.width
 		while items.count < parts.count {
 			let item = makeItem(slot: items.count, width: width)
 			menu.insertItem(item, at: items.last.map { menu.index(of: $0) + 1 } ?? menu.numberOfItems)
@@ -101,7 +109,11 @@ final class SessionCardItems {
 			if item.title != title { item.title = title }
 			// The arrow keys stop only at the sessions.
 			if item.isEnabled != (part.session != nil) { item.isEnabled = part.session != nil }
-			if slot < old.count, !part.hasHeight(of: old[slot]) { item.view?.frame.size.height = size(ofSlot: slot).height }
+			// The open menu keeps the width of the view. In a closed menu, the view of a new part gets its width too.
+			if slot < old.count, isShown ? !part.hasHeight(of: old[slot]) : part != old[slot] {
+				let size = size(ofSlot: slot)
+				if isShown { item.view?.frame.size.height = size.height } else { item.view?.frame.size = size }
+			}
 		}
 		// The highlighted item can show a part without a session now, or be gone.
 		if let slot = model.highlightedSlot, !(slot < parts.count && parts[slot].session != nil) { highlight(nil) }
@@ -157,9 +169,15 @@ final class SessionCardItems {
 		return NSSize(width: size.width, height: size.height.rounded(.up))
 	}
 
+	/// Opens or closes the silence choices of the row at `slot`, for its bell. The item of the row has them as its
+	/// submenu, like for a ⌃-click on the row.
+	func toggleSilence(slot: Int) {
+		if items.indices.contains(slot) { silenceMenu.toggle(on: items[slot]) }
+	}
+
 	private func card(slot: Int) -> SessionCard {
 		SessionCard(model: model, slot: slot, setup: setup, clock: clock, open: open, hide: { [store] in store.hide($0.id) },
-			toggleImportant: { [store] in store.toggleImportant($0.id) })
+			toggleImportant: { [store] in store.toggleImportant($0.id) }, silence: { [weak self] _ in self?.toggleSilence(slot: slot) })
 	}
 }
 

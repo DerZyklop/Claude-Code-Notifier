@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The usage limits of each Claude account, below ``SessionCard``. Each row has the same lines with and without data,
+/// The usage limits of each Claude account, below the Slack card, see ``SlackCard``. Each row has the same lines with and without data,
 /// so that the height of the card does not change while the data loads.
 struct AccountUsageCard: View {
 	@ObservedObject var store: AccountUsageStore
@@ -21,9 +21,7 @@ struct AccountUsageCard: View {
 
 	private var header: some View {
 		HStack(spacing: 4) {
-			Text("Usage")
-				.fontWeight(.semibold)
-				.foregroundStyle(.secondary)
+			Text("Usage").cardTitle()
 			Spacer(minLength: 16)
 			if store.isLoading {
 				ProgressView().controlSize(.mini)
@@ -45,10 +43,7 @@ struct AccountUsageCard: View {
 				.buttonStyle(.link)
 				.help("Add an account or log in to one")
 		}
-		.font(.system(size: NSFont.smallSystemFontSize))
-		.padding(.horizontal, 6)
-		.padding(.top, 3)
-		.padding(.bottom, 5)
+		.cardHeader()
 	}
 
 	/// The name and the reset time, then one ``UsagePipe``. Without data, the pipe stays empty and the name line names

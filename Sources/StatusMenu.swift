@@ -4,8 +4,11 @@ import ServiceManagement
 import SwiftUI
 
 /// The menu bar item and its menu. AppKit instead of a SwiftUI `MenuBarExtra`, because only an `NSMenuItem` can hold
-/// a custom view like ``SessionCard``. The arrow keys stop only at the enabled items: the sessions, the buttons of
-/// the reports and the items with an action.
+/// a custom view like ``SessionCard``. From the top, the menu has the session card, the Slack card, the usage card, one
+/// row for each report, and the items of the app. A card with more rows than its limit, or with a silent row, is one item with a part
+/// of its rows, and the full list opens next to the menu, see ``MenuSplit`` and ``FlyoutCard``. The arrow keys stop only at
+/// the enabled items: the sessions, the Slack rows, a card with a full list, the rows of the reports and the items
+/// with an action.
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
 	private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -14,18 +17,47 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
 	/// Updates the running times of the sessions every second while the menu is open.
 	private var timer: Timer?
-	/// The items with buttons of the open menu, for the keys.
-	private var buttonItems: [MenuButtonsItem] = []
+	/// The highlight of each menu goes only to its own rows, see ``MenuHighlights``.
+	private let highlights = MenuHighlights()
 	private let clock = MenuClock()
-	/// The silence choices of the session rows and the Slack rows, for a right-click on a row.
+	/// The silence choices of the session rows and the Slack rows, for a right-click on a row and for a press on its
+	/// bell.
 	private let silenceMenu = SilenceMenu()
-	private lazy var card = SessionCardItems(store: .shared, setup: .shared, clock: clock,
-		running: { Report.all.filter(\.isRunning).map { ($0.kind.title, $0.runStarted) } }, silenceMenu: silenceMenu,
-		open: { [weak self] session in
-			self?.menu.cancelTracking()
-			if session.isImportant || session.state == .asksYou { SessionStore.shared.silence(session.id) }
-			VSCodeWindows.shared.open(session)
-		})
+	/// The session card of a menu in which all sessions fit: one item for each part.
+	private lazy var card = SessionCardItems(store: .shared, setup: .shared, clock: clock, running: { Self.running() },
+		silenceMenu: silenceMenu, open: { [weak self] in self?.open($0) })
+	/// The parts of the short session card.
+	private let shortSessions = SessionCardModel()
+	/// The session card of a menu with more sessions than ``MenuSplit/maxSessions`` or with a silent session: the
+	/// sessions that need you most and are not silent, and all sessions in its flyout.
+	private lazy var sessionFlyout = FlyoutCard(title: "Sessions") { [shortSessions, clock, weak self] in
+		ShortSessionCard(model: shortSessions, store: .shared, setup: .shared, clock: clock, open: { self?.open($0) },
+			silence: { self?.toggleSilence(of: $0) })
+	}
+	/// All sessions, in the flyout of the session card.
+	private lazy var allSessions = SessionCardItems(store: .shared, setup: .shared, clock: clock, silenceMenu: silenceMenu,
+		open: { [weak self] in self?.open($0) }, hasHeader: false)
+	/// The parts of the short Slack card.
+	private let shortSlack = SlackCardModel()
+	/// The Slack card of a menu with more conversations than ``MenuSplit/maxSlack``: its first rows, and all
+	/// conversations in its flyout.
+	private lazy var slackFlyout = FlyoutCard(title: "Slack") { [shortSlack, clock, weak self] in
+		ShortSlackCard(model: shortSlack, replies: .shared, clock: clock, open: { self?.openSlack($0) }, done: { self?.done($0) },
+			silence: { self?.toggleSilence(of: $0, inShortCard: true) })
+	}
+	/// The Slack card in the menu.
+	private let slackSection = MenuSection()
+	/// All conversations, in the flyout of the Slack card.
+	private let allSlack = MenuSection()
+	private var flyoutCards: [FlyoutCard] { [sessionFlyout, slackFlyout] }
+	/// Whether each card is one item with a flyout, from the time the menu opens until it closes. So no item changes
+	/// its kind below the pointer.
+	private var sessionsAreCut = false
+	private var slackIsCut = false
+	/// The row of each report, see ``ReportMenu``.
+	private lazy var reportMenus = Report.all.map { ReportMenu(report: $0) }
+	/// The Slack rows of the open menu and of the flyout that have silence choices, with their conversations.
+	private var slackRows: [(item: NSMenuItem, waiting: SlackWaiting)] = []
 	private lazy var spinner = Spinner(button: statusItem.button!)
 	/// Above the waves, because ``updateIcon()`` creates it after ``spinner``.
 	private lazy var attention = AttentionBubble(button: statusItem.button!)
@@ -40,11 +72,17 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	override init() {
 		super.init()
 		menu.delegate = self
+		// Each flyout tells its own highlight.
+		for card in flyoutCards { card.flyout.delegate = self }
+		highlights.add(card, of: menu)
+		highlights.add(allSessions, of: sessionFlyout.flyout)
+		sessionFlyout.onHighlight = { [shortSessions] in shortSessions.isMoreHighlighted = $0 }
+		slackFlyout.onHighlight = { [shortSlack] in shortSlack.isMoreHighlighted = $0 }
 		statusItem.menu = menu
 		statusItem.button?.title = ""
 		statusItem.button?.imagePosition = .imageOnly
 		silenceMenu.add(SilenceMenu.Rows(items: { [weak self] in self?.slackRows.map(\.item) ?? [] }, target: { [weak self] item in
-			self?.slackRows.first { $0.item === item }.map { SlackReplies.shared.silenceTarget(for: $0.waiting) }
+			self.flatMap { menu in menu.slackRows.first { $0.item === item }.map { menu.silenceTarget(for: $0.waiting) } }
 		}))
 		clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
 			let isHandled = MainActor.assumeIsolated { self?.handleClick(event) ?? false }
@@ -60,11 +98,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			.receive(on: DispatchQueue.main)
 			.sink { [weak self] _ in self?.updateIcon() }
 			.store(in: &subscriptions)
-		// Only the sessions and the running reports change the parts of the card.
+		// The sessions and the running reports change the session card. The reports change their rows.
 		Publishers.MergeMany([SessionStore.shared.objectWillChange.eraseToAnyPublisher()]
 			+ Report.all.map { $0.objectWillChange.eraseToAnyPublisher() })
 			.receive(on: DispatchQueue.main)
-			.sink { [weak self] _ in self?.card.sync() }
+			.sink { [weak self] _ in self?.syncSessions() }
 			.store(in: &subscriptions)
 		// The app colors the number and the still wave itself, see ``textColor(isDark:)`` and ``stillWaveColor(isDark:)``.
 		appearanceObservation = statusItem.button?.observe(\.effectiveAppearance) { [weak self] _, _ in
@@ -343,22 +381,36 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
 	// MARK: - Menu
 
-	/// The groups: the sessions with the status of the app, one for each report, and the app itself. The setup window
-	/// holds the settings of the outputs.
+	/// The running reports, for their rows in the session card.
+	static func running() -> [(title: String, started: Date?)] {
+		Report.all.filter(\.isRunning).map { ($0.kind.title, $0.runStarted) }
+	}
+
+	/// Builds the menu, from the top: the session card with the status of the app, the Slack card, the usage card, one
+	/// row for each report, and the app itself. The setup window holds the settings of the outputs. A flyout gets its
+	/// items here too, so it needs no update of its own.
 	func menuNeedsUpdate(_ menu: NSMenu) {
+		guard menu === self.menu else { return }
 		menu.removeAllItems()
-		buttonItems = []
+		highlights.buttons = []
+		slackRows = []
+		menu.autoenablesItems = false
 
 		// A problem gets a clickable item above the card. The card header names the problem too.
 		if let problem = HookSetup.shared.problem {
 			menu.addItem(action("⚠︎ \(problem) – Open Setup …", #selector(showSetup)))
 		}
 		clock.tick()
-		card.add(to: menu)
+		addSessionCard(to: menu)
+		SlackReplies.shared.refreshIfStale()
+		addSlackCard(to: menu)
 		addUsageCard(to: menu)
-		addSlackGroup(to: menu)
 
-		for report in Report.all { addGroup(for: report, to: menu) }
+		menu.addItem(.separator())
+		for row in reportMenus {
+			row.refresh(now: clock.now)
+			menu.addItem(row.item)
+		}
 
 		menu.addItem(.separator())
 		let launchAtLogin = action("Launch at Login", #selector(toggleLaunchAtLogin))
@@ -370,9 +422,19 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		menu.addItem(quit)
 	}
 
+	/// Only the menu itself starts the clock and the watch of the right mouse button. A flyout only tells its card
+	/// that it is open.
 	func menuWillOpen(_ menu: NSMenu) {
+		guard menu === self.menu else {
+			flyoutCards.first { $0.flyout === menu }?.opened()
+			return
+		}
 		let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-			Task { @MainActor in self?.clock.tick() }
+			Task { @MainActor in
+				self?.clock.tick()
+				// The time of a running report is in the title of its row.
+				self?.refreshReports()
+			}
 		}
 		// The `common` modes include the one the run loop uses while a menu is open.
 		RunLoop.main.add(timer, forMode: .common)
@@ -381,26 +443,114 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	}
 
 	func menuDidClose(_ menu: NSMenu) {
+		guard menu === self.menu else {
+			// The rows of a closed flyout take no keys.
+			highlights.reset(menu)
+			guard let card = flyoutCards.first(where: { $0.flyout === menu }) else { return }
+			// The menu still shows the flyout while it tells that it closes. So a card without more rows loses its
+			// flyout a moment later, if the flyout did not open again by then.
+			let opens = card.opens
+			DispatchQueue.main.async {
+				if card.opens == opens { card.closed() }
+			}
+			return
+		}
 		timer?.invalidate()
 		timer = nil
 		silenceMenu.close()
 		card.close()
-		for item in buttonItems { item.highlight(nil, byKey: false) }
+		allSessions.close()
+		highlights.resetAll()
+		for card in flyoutCards {
+			card.closed()
+			card.highlight(nil)
+		}
+		sessionsAreCut = false
+		slackIsCut = false
 	}
 
-	/// The pointer and the arrow keys highlight an item. The row of a session draws its highlight itself, and a row of
-	/// buttons its focus ring.
+	/// The pointer and the arrow keys highlight an item. The row of a session draws its highlight itself, a row of
+	/// buttons its focus ring, and a card with a flyout its hint. Each menu tells its own highlight, so only its own
+	/// rows get it.
 	func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
-		card.highlight(item)
-		let byKey = NSApp.currentEvent?.type == .keyDown
-		for buttons in buttonItems { buttons.highlight(item, byKey: byKey) }
+		highlights.highlight(item, in: menu, byKey: NSApp.currentEvent?.type == .keyDown)
+		if menu === self.menu { for card in flyoutCards { card.highlight(item) } }
+	}
+
+	/// Opens the chat of the session and closes the menu. An important session and a session that asks you get silent
+	/// for a time.
+	private func open(_ session: Session) {
+		menu.cancelTracking()
+		if session.isImportant || session.state == .asksYou { SessionStore.shared.silence(session.id) }
+		VSCodeWindows.shared.open(session)
+	}
+
+	/// The parts of the full session card now.
+	private var sessionParts: [SessionCard.Part] {
+		SessionCard.parts(of: .shared, running: Self.running())
+	}
+
+	/// The parts of the short session card now, see ``SessionCard/shortParts(of:running:max:)``.
+	private var shortSessionParts: [SessionCard.Part] {
+		SessionCard.shortParts(of: .shared, running: Self.running())
+	}
+
+	/// Adds the session card. With more sessions than ``MenuSplit/maxSessions``, or with a silent session, the card is
+	/// one item with the sessions that need you most and are not silent, and its flyout has all sessions. Else the card
+	/// is a stack of items, so that the arrow keys reach each session.
+	private func addSessionCard(to menu: NSMenu) {
+		sessionsAreCut = shortSessionParts != sessionParts
+		if sessionsAreCut {
+			sessionFlyout.flyout.removeAllItems()
+			allSessions.add(to: sessionFlyout.flyout)
+			menu.addItem(sessionFlyout.item)
+			syncSessionCard()
+		} else {
+			card.add(to: menu)
+		}
+	}
+
+	/// Makes the session card match the sessions, their silences and the running reports, also while the menu is open.
+	/// A session that gets silent leaves the cut card and the next one moves up, and a session whose silence ends comes
+	/// back. A cut card that shows all its sessions now stays one item and loses its hint. The rows of a stack show
+	/// their silence themselves: the stack stays a stack until the menu closes.
+	private func syncSessionCard() {
+		guard sessionsAreCut else { return card.sync() }
+		let short = shortSessionParts
+		if shortSessions.parts != short { shortSessions.parts = short }
+		let silenceEnds = SessionStore.shared.silences.mapValues(\.end)
+		if shortSessions.silenceEnds != silenceEnds { shortSessions.silenceEnds = silenceEnds }
+		// The session with the silence choices can leave the short card, e.g. when it gets silent.
+		if silenceMenu.row === sessionFlyout.item, !short.contains(where: { $0.session?.id == silenceMenu.rowID }) { silenceMenu.remove() }
+		sessionFlyout.show(hasMore: short != sessionParts)
+		allSessions.sync()
+	}
+
+	/// Opens or closes the silence choices of a row of the short session card, for its bell. The row has no item of its
+	/// own. So the item of the card has the choices in place of its flyout, see ``FlyoutCard/replaceFlyout(with:)``.
+	private func toggleSilence(of session: Session) {
+		silenceMenu.toggle(on: sessionFlyout.item, rowID: session.id, target: allSessions.silenceTarget(for: session)) { [sessionFlyout] in
+			sessionFlyout.replaceFlyout(with: $0)
+		}
+	}
+
+	/// Makes the session card and the rows of the reports match the sessions and the reports.
+	private func syncSessions() {
+		syncSessionCard()
+		refreshReports()
+	}
+
+	/// The title of each report row names the state of its report, and the items of its submenu follow it, see
+	/// ``ReportMenu/refresh(now:)``.
+	private func refreshReports() {
+		for row in reportMenus { row.refresh(now: clock.now) }
 	}
 
 	/// The usage limits of the accounts, see ``AccountUsageStore``. The menu sets the width, and the card keeps its height.
 	private func addUsageCard(to menu: NSMenu) {
 		AccountUsageStore.shared.refreshIfStale()
-		let card = AccountUsageCard(store: AccountUsageStore.shared, clock: clock) { [weak menu] in
-			menu?.cancelTracking()
+		let card = AccountUsageCard(store: AccountUsageStore.shared, clock: clock) { [weak self] in
+			self?.menu.cancelTracking()
 			SetupWindow.show(tab: .accounts)
 		}
 		// Measured before `sizingOptions` is empty: then the view leaves its size to the menu and measures 0.
@@ -411,108 +561,139 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		menu.addItem(viewItem(view))
 	}
 
-	/// The most Slack conversations in the menu.
-	static let maxSlackItems = 8
-
-	/// The items of the Slack group in the open menu, see ``slackGroup()``.
-	private var slackItems: [NSMenuItem] = []
-	/// The rows of the Slack group in the open menu, with their conversations.
-	private var slackRows: [(item: NSMenuItem, waiting: SlackWaiting)] = []
-
-	private func addSlackGroup(to menu: NSMenu) {
-		SlackReplies.shared.refreshIfStale()
-		slackItems = slackGroup()
-		for item in slackItems { menu.addItem(item) }
+	/// The parts of the full Slack card now.
+	private var slackParts: [SlackCard.Part] {
+		SlackCard.parts(shown: SlackReplies.shared.shown, failure: SlackReplies.shared.failure)
 	}
 
-	/// The Slack conversations that wait for your reply, see ``SlackReplies``: one ``SlackReplyRow`` for each. A click
-	/// on a row opens the newest message, silences the conversation for a time and closes the menu, like a click on the
-	/// row of a session. A right-click on a row opens its silence choices, see ``SilenceMenu``. A merge reminds of
-	/// nothing, so it has no silence. »Done« hides the
-	/// conversation until a new message comes, and the menu stays open. Without a Slack token, the menu has no such group.
-	private func slackGroup() -> [NSMenuItem] {
-		let replies = SlackReplies.shared
-		guard replies.hasToken else { return [] }
-		let shown = replies.shown
+	/// The parts of the short Slack card now, see ``SlackCard/short(_:max:isSilent:)``.
+	private func shortSlackParts(of parts: [SlackCard.Part]) -> [SlackCard.Part] {
+		SlackCard.short(parts) { SlackReplies.shared.silenceEnd(of: $0) != nil }
+	}
+
+	/// Adds the Slack card, see ``SlackCard``. With more conversations than ``MenuSplit/maxSlack``, or with a silent
+	/// conversation, the card is one item with the first conversations that are not silent, and its flyout has all of them. Else the card is a stack of items, so that
+	/// the arrow keys reach each conversation. Without a Slack token, the menu has no Slack card.
+	private func addSlackCard(to menu: NSMenu) {
+		slackSection.add(to: menu)
+		guard SlackReplies.shared.hasToken else { return }
+		let parts = slackParts
+		slackIsCut = shortSlackParts(of: parts) != parts
+		if slackIsCut {
+			slackFlyout.flyout.removeAllItems()
+			allSlack.add(to: slackFlyout.flyout)
+			slackSection.replace(with: [slackFlyout.item])
+		}
+		rebuildSlack()
+	}
+
+	/// Makes the Slack card and its flyout match the conversations that show now, so that the next conversation moves
+	/// up after »Done«. The menu and the flyout can be open. A cut card that shows all its conversations now stays one
+	/// item and loses its hint.
+	private func rebuildSlack() {
 		slackRows = []
-		let hasReminders = shown.contains { !$0.isMerge }
-		var items: [NSMenuItem] = [.separator(), sectionHeader(hasReminders ? "Slack: Waiting for Your Reply" : "Slack")]
-		if !hasReminders && replies.failure == nil { items.append(disabled("Nobody waits for your reply")) }
-		for waiting in shown.prefix(Self.maxSlackItems) {
+		guard SlackReplies.shared.hasToken else { return }
+		let parts = slackParts
+		if slackIsCut {
+			let short = shortSlackParts(of: parts)
+			if shortSlack.parts != short { shortSlack.parts = short }
+			slackFlyout.show(hasMore: short != parts)
+			allSlack.replace(with: slackItems(for: SlackCard.parts(shown: SlackReplies.shared.shown, failure: nil, rowsOnly: true), inFlyout: true))
+		} else {
+			slackSection.replace(with: slackItems(for: parts, inFlyout: false))
+		}
+		// The old rows are in no menu now.
+		highlights.prune()
+	}
+
+	/// One item for each part of a Slack card, see ``SlackCardPart``. The arrow keys stop only at the rows. A click
+	/// on a row opens the newest message, silences the conversation for a time and closes the menu, like a click on the
+	/// row of a session. A right-click on a row and a press on its bell open its silence choices, see ``SilenceMenu``. A
+	/// merge reminds of nothing, so it has no silence. »Done« hides the conversation until a new message comes, and the
+	/// menu stays open.
+	/// - Parameter inFlyout: The ← key on a row then closes the flyout, see ``MenuButtonsItem/leavesLeft``.
+	private func slackItems(for parts: [SlackCard.Part], inFlyout: Bool) -> [NSMenuItem] {
+		parts.enumerated().map { index, part in
 			let focus = MenuButtonFocus()
-			let row = SlackReplyRow(item: waiting, title: SlackReplies.title(of: waiting, now: clock.now), focus: focus,
-				replies: replies, clock: clock,
-				open: { [weak self] in
-					self?.menu.cancelTracking()
-					if !waiting.isMerge { SlackReplies.shared.silence(waiting) }
-					SlackReplies.shared.open(waiting)
-				},
-				done: { [weak self] in self?.done(waiting) })
-			let view = NSHostingView(rootView: row)
-			// Measured before `sizingOptions` is empty: then the view leaves its size to the menu and measures 0.
-			view.frame.size = view.fittingSize
+			let view = NSHostingView(rootView: SlackCardPart(part: part, isFirst: index == 0, replies: .shared, clock: clock, focus: focus,
+				open: { [weak self] in self?.openSlack($0) }, done: { [weak self] in self?.done($0) },
+				silence: { [weak self] in self?.toggleSilence(of: $0, inShortCard: false) }))
+			// Measured before `sizingOptions` is empty: then the view leaves its size to the menu and measures 0. The
+			// height has whole points, so that the parts touch without a gap.
+			let size = view.fittingSize
+			view.frame.size = NSSize(width: size.width, height: size.height.rounded(.up))
 			view.sizingOptions = []
-			let buttons = MenuButtonsItem(title: waiting.user, content: view, focus: focus, main: SlackReplyRow.openID) { row.keyButtons }
+			guard case .row(let waiting) = part.content else {
+				// Each part has the tap of a row. So its window lives for a press too, see ``MenuItemKeyView/pressHold``.
+				let held = MenuItemKeyView(content: view)
+				held.autoresizingMask = [.width]
+				return viewItem(held)
+			}
+			let buttons = MenuButtonsItem(title: waiting.user, content: view, focus: focus, main: SlackReplyRow.openID) { [weak self] in
+				SlackReplyRow.keyButtons(open: { self?.openSlack(waiting) }, done: { self?.done(waiting) })
+			}
+			buttons.leavesLeft = inFlyout
 			// A ⌃-click reaches the view. The menu keeps a right-click for itself, see ``SilenceMenu/watchRightButton()``.
-			if !waiting.isMerge {
+			if !waiting.isQuiet {
 				buttons.rightClick = { [weak self, weak buttons] _ in
 					if let buttons { self?.silenceMenu.toggle(on: buttons.item) }
 				}
 				slackRows.append((buttons.item, waiting))
 			}
-			buttonItems.append(buttons)
-			items.append(buttons.item)
+			highlights.buttons.append(buttons)
+			return buttons.item
 		}
-		if shown.count > Self.maxSlackItems { items.append(disabled("\(shown.count - Self.maxSlackItems) more")) }
-		if let failure = replies.failure {
-			let reason = disabled(failure.cut(to: 80))
-			reason.toolTip = failure
-			items.append(reason)
-		}
-		return items
 	}
 
-	/// Hides the conversation and builds the Slack group again in its place, so that the next conversation moves up.
+	/// Opens the newest message of the conversation in Slack and closes the menu. A conversation that reminds you
+	/// gets silent for a time.
+	private func openSlack(_ waiting: SlackWaiting) {
+		menu.cancelTracking()
+		if !waiting.isQuiet { SlackReplies.shared.silence(waiting) }
+		SlackReplies.shared.open(waiting)
+	}
+
+	/// Hides the conversation and builds the Slack card again, so that the next conversation moves up. The menu and
+	/// an open flyout stay open.
 	private func done(_ waiting: SlackWaiting) {
 		SlackReplies.shared.hide(waiting)
 		silenceMenu.remove()
-		guard let first = slackItems.first else { return }
-		let index = menu.index(of: first)
-		guard index >= 0 else { return }
-		let old = Set(slackItems.map(ObjectIdentifier.init))
-		for item in slackItems { menu.removeItem(item) }
-		buttonItems.removeAll { old.contains(ObjectIdentifier($0.item)) }
-		slackItems = slackGroup()
-		for (offset, item) in slackItems.enumerated() { menu.insertItem(item, at: index + offset) }
+		rebuildSlack()
 	}
 
-	/// A gray item that does nothing on a click.
-	private func disabled(_ title: String) -> NSMenuItem {
-		let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-		item.isEnabled = false
-		item.indentationLevel = 1
-		return item
-	}
-
-	/// The group of a report: the buttons to update and to open, and the reason of a failure. The setup window holds the setting of the
-	/// automatic run.
-	private func addGroup(for report: Report, to menu: NSMenu) {
-		let kind = report.kind
-		menu.addItem(.separator())
-		menu.addItem(sectionHeader(kind.title))
-		let focus = MenuButtonFocus()
-		let view = ReportButtons(report: report, focus: focus) { [weak menu] in menu?.cancelTracking() }
-		let buttons = NSHostingView(rootView: view)
-		buttons.frame.size = buttons.fittingSize
-		addButtons(MenuButtonsItem(title: kind.title, content: buttons, focus: focus, main: ReportButtons.openID) { view.keyButtons }, to: menu)
-		if let failure = report.failure {
-			// A disabled item shows the reason in gray and does nothing on a click.
-			let reason = NSMenuItem(title: failure.count > 80 ? failure.prefix(80) + "…" : failure, action: nil, keyEquivalent: "")
-			reason.isEnabled = false
-			reason.toolTip = failure
-			reason.indentationLevel = 1
-			menu.addItem(reason)
+	/// Opens or closes the silence choices of a Slack row, for its bell. A row of the stack and of the flyout has them
+	/// as the submenu of its own item, like for a ⌃-click. A row of the short card has no item of its own. So the item
+	/// of the card has the choices in place of its flyout, see ``FlyoutCard/replaceFlyout(with:)``.
+	private func toggleSilence(of waiting: SlackWaiting, inShortCard: Bool) {
+		if inShortCard {
+			silenceMenu.toggle(on: slackFlyout.item, rowID: waiting.conversation, target: silenceTarget(for: waiting)) { [slackFlyout] in
+				slackFlyout.replaceFlyout(with: $0)
+			}
+		} else if let row = slackRows.first(where: { $0.waiting.conversation == waiting.conversation }) {
+			silenceMenu.toggle(on: row.item)
 		}
+	}
+
+	/// What a Slack row silences: its conversation, see ``SlackReplies/silenceTarget(for:)``. After a choice, the
+	/// short card follows the silence, see ``followSlackSilence()``.
+	private func silenceTarget(for waiting: SlackWaiting) -> SilenceTarget {
+		let target = SlackReplies.shared.silenceTarget(for: waiting)
+		return SilenceTarget(kind: target.kind, end: target.end, silence: { [weak self] in
+			target.silence($0)
+			self?.followSlackSilence()
+		}, unsilence: { [weak self] in
+			target.unsilence()
+			self?.followSlackSilence()
+		})
+	}
+
+	/// Builds the cut Slack card again after a silence choice: a silent conversation is only in the full list, so it
+	/// leaves the short card, and a conversation that is not silent now comes back. The rows of a stack show their
+	/// silence themselves, and a closed menu has no cut card.
+	private func followSlackSilence() {
+		guard slackIsCut else { return }
+		silenceMenu.remove()
+		rebuildSlack()
 	}
 
 	// MARK: - Items
@@ -528,18 +709,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	private func viewItem(_ view: NSView) -> NSMenuItem {
 		let item = NSMenuItem()
 		item.view = view
-		item.isEnabled = false
-		return item
-	}
-
-	private func addButtons(_ item: MenuButtonsItem, to menu: NSMenu) {
-		buttonItems.append(item)
-		menu.addItem(item.item)
-	}
-
-	private func sectionHeader(_ title: String) -> NSMenuItem {
-		let item: NSMenuItem
-		if #available(macOS 14, *) { item = .sectionHeader(title: title) } else { item = NSMenuItem(title: title, action: nil, keyEquivalent: "") }
 		item.isEnabled = false
 		return item
 	}

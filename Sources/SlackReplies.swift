@@ -99,7 +99,7 @@ final class SlackReplies: ObservableObject {
 	/// The `ts` of the newest message that the user hid, by conversation, see ``hide(_:)``.
 	static let hiddenKey = "hiddenSlackReplies"
 
-	/// Whether the login shell has a Slack token. Without one, the menu has no Slack group.
+	/// Whether the login shell has a Slack token. Without one, the menu has no Slack card.
 	@Published private(set) var hasToken = false
 	/// The waiting conversations and the reactions on your messages, also the hidden ones, see ``comesBefore(_:_:)``.
 	@Published private(set) var waiting: [SlackWaiting] = []

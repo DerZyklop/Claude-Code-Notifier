@@ -87,6 +87,15 @@ struct SilenceKind: Equatable {
 	func text(end: Date, calendar: Calendar = .current) -> String {
 		end == .distantFuture ? endlessText : "Silent until \(Self.time(of: end, calendar: calendar))"
 	}
+
+	/// The tooltip of the bell of a row, see ``SilenceBell``. The bell of a silent row names the end of the silence.
+	/// The bell of a row that is not silent has a tooltip only while it is a button.
+	/// - Parameter isButton: Whether a press on the bell opens the silence choices.
+	func bellTooltip(end: Date?, isButton: Bool, calendar: Calendar = .current) -> String {
+		guard let end else { return isButton ? "\(headline) …" : "" }
+		let text = text(end: end, calendar: calendar)
+		return isButton ? "\(text). Click to change or to end the silence." : text
+	}
 }
 
 /// What the user silences on a row of the menu: a session or a Slack conversation.
@@ -99,26 +108,61 @@ struct SilenceTarget {
 	let unsilence: () -> Void
 }
 
-/// The bell of a silent session or Slack conversation, with the time until its silence ends. A silence without an end
-/// shows no time.
-struct SilenceCountdown: View {
-	let end: Date
-	let now: Date
+/// The bell of the row of a session or of a Slack conversation. It always has its place in the row, so the row does
+/// not change when the bell shows. A silent row shows the bell and the time until its silence ends. A silence without
+/// an end shows no time. While the pointer is on a row, its bell shows and is a button: a press opens the silence
+/// choices of the row, and a second press closes them, see ``SilenceMenu``.
+struct SilenceBell: View {
 	let kind: SilenceKind
+	/// The end of the silence of the row, or `nil` for a row that is not silent.
+	let end: Date?
+	let now: Date
+	/// Whether the bell is a button now.
+	let isButton: Bool
+	/// Opens or closes the silence choices of the row.
+	let toggle: () -> Void
 
 	var body: some View {
 		HStack(spacing: 2) {
 			Image(systemName: "bell.slash")
-			if end != .distantFuture { Text(SessionCard.countdown(to: end, now: now)).monospacedDigit() }
+				.opacity(end != nil || isButton ? 1 : 0)
+			if let end, end != .distantFuture { Text(SessionCard.countdown(to: end, now: now)).monospacedDigit() }
 		}
-		.foregroundStyle(.secondary)
+		.foregroundStyle(isButton ? .primary : .secondary)
 		.fixedSize()
-		.menuTooltip(kind.text(end: end), alignment: .trailing)
+		.accessibilityLabel(kind.headline)
+		.accessibilityHidden(end == nil && !isButton)
+		.menuTooltip(kind.bellTooltip(end: end, isButton: isButton), alignment: .trailing)
+		// The button covers the bell and its time, and it reaches a little beyond them. So the pointer hits it with ease.
+		.overlay { if isButton { MenuPress(action: toggle).padding(-4) } }
 	}
 }
 
+/// A control in the view of a menu item that acts at the press of the mouse, at the same time as a ⌃-click. It works
+/// only in the content of a ``MenuItemKeyView``: that view takes the press at the place of the control and runs
+/// `action`. So the press and the release reach no gesture of the row, and they do not open the row.
+struct MenuPress: NSViewRepresentable {
+	let action: () -> Void
+
+	func makeNSView(context: Context) -> MenuPressView { MenuPressView() }
+
+	func updateNSView(_ view: MenuPressView, context: Context) {
+		view.action = action
+	}
+}
+
+/// The place of a ``MenuPress`` and its action. The view takes no mouse event itself, see
+/// ``MenuItemKeyView/hitTest(_:)``.
+final class MenuPressView: NSView {
+	var action: () -> Void = {}
+}
+
 /// The silence choices of a row in the open menu, as the submenu of the row. A right-click or a ⌃-click on the row of a
-/// session or of a Slack conversation opens them, and a second one closes them. Only one row has them at a time.
+/// session or of a Slack conversation opens them, and a second one closes them. A press on the bell of the row does the
+/// same, see ``SilenceBell``. Only one row has them at a time. Choices that the menu does not open go away after
+/// ``openTimeout``.
+/// A card that is one item has more than one row, see ``FlyoutCard``. There, only the bell opens the choices, and the
+/// item of the card has them in place of its own submenu, see ``toggle(on:rowID:target:attach:)``.
 @MainActor
 final class SilenceMenu: NSObject, NSMenuDelegate {
 	/// The rows of one group of the menu: its items now, and what an item silences now. An item without choices has no
@@ -128,11 +172,31 @@ final class SilenceMenu: NSObject, NSMenuDelegate {
 		let target: (NSMenuItem) -> SilenceTarget?
 	}
 
+	/// The open silence choices and their place.
+	private struct Place {
+		let item: NSMenuItem
+		/// Names the row in an item with more than one row.
+		let rowID: String?
+		let menu: NSMenu
+		/// Gives the item the choices as its submenu. `nil` gives it the submenu that it has without them.
+		let attach: @MainActor (NSMenu?) -> Void
+		/// Whether the menu opened the choices, see ``SilenceMenu/menuWillOpen(_:)``.
+		var isOpen = false
+	}
+
+	/// How long the choices wait for the menu to open them, in seconds, see ``removeUnopened(_:)``.
+	static let openTimeout: TimeInterval = 0.3
+
 	private var groups: [Rows] = []
-	/// The row that has the silence choices as its submenu, see ``toggle(on:)``.
-	private(set) var row: NSMenuItem?
+	/// The one place of the silence choices, see ``toggle(on:rowID:target:attach:)``.
+	private var place: Place?
 	/// Watches the right mouse button while the menu is open, see ``watchRightButton()``.
 	private var rightButtonTimer: Timer?
+
+	/// The item that has the silence choices as its submenu.
+	var row: NSMenuItem? { place?.item }
+	/// The row of ``row`` that has the choices, for an item with more than one row.
+	var rowID: String? { place?.rowID }
 
 	/// Adds a group of rows that open the silence choices.
 	func add(_ rows: Rows) {
@@ -180,17 +244,36 @@ final class SilenceMenu: NSObject, NSMenuDelegate {
 		return nil
 	}
 
-	/// Opens the silence choices of the row `item` as its submenu, or closes them. An open menu cannot open a second
-	/// menu, but it opens the submenu of the highlighted item for the → key. So the row gets the submenu only for this
-	/// time, and a → key opens it. The submenu goes away when it closes, so that the row opens no submenu on hover.
+	/// Opens the silence choices of the row `item` as its submenu, or closes them. An item that is no row of a group
+	/// only takes the choices away from their row.
 	func toggle(on item: NSMenuItem) {
-		let isOpen = row === item
-		remove()
-		guard !isOpen, let target = target(of: item) else { return }
+		guard let target = target(of: item) else { return remove() }
+		toggle(on: item, target: target)
+	}
+
+	/// Opens the silence choices of `target` as the submenu of `item`, or closes them when this row of `item` has them
+	/// open now. An open menu cannot open a second menu, but it opens the submenu of the highlighted item for the → key.
+	/// So the item gets the submenu only for this time, and a → key opens it. The submenu goes away when it closes, so
+	/// that a row opens no submenu on hover. It also goes away when the menu does not open it, see
+	/// ``removeUnopened(_:)``. Then the next call for this row opens the choices again.
+	/// - Parameters:
+	///   - rowID: Names the row in an item with more than one row. Another row of the same item takes the choices over:
+	///     the item gets the new choices in place of the old ones, with no other submenu between them.
+	///   - attach: Gives the item the choices as its submenu. `nil` gives it the submenu that it has without them.
+	///     Without `attach`, the item has no other submenu.
+	func toggle(on item: NSMenuItem, rowID: String? = nil, target: SilenceTarget, attach: (@MainActor (NSMenu?) -> Void)? = nil) {
+		let isOpen = place.map { $0.item === item && $0.rowID == rowID && $0.isOpen } == true
+		// The item that has the choices keeps them until it gets the new ones. Else the menu opens its other submenu,
+		// e.g. the flyout of a card, for a moment.
+		if isOpen || place?.item !== item { remove() }
+		guard !isOpen else { return }
 		let submenu = menu(for: target)
 		submenu.delegate = self
-		item.submenu = submenu
-		row = item
+		let attach = attach ?? { item.submenu = $0 }
+		// The menu opens the new submenu of an item at once while it shows another submenu of the item, e.g. the flyout
+		// of a card. So the choices have their place before the item gets them, see ``menuWillOpen(_:)``.
+		place = Place(item: item, rowID: rowID, menu: submenu, attach: attach)
+		attach(submenu)
 		// Only the app that runs has a menu open.
 		guard NSApp?.isRunning == true else { return }
 		let arrow = String(UnicodeScalar(NSRightArrowFunctionKey)!)
@@ -198,6 +281,23 @@ final class SilenceMenu: NSObject, NSMenuDelegate {
 			windowNumber: 0, context: nil, characters: arrow, charactersIgnoringModifiers: arrow, isARepeat: false, keyCode: 124) {
 			NSApp.postEvent(key, atStart: false)
 		}
+		let unopened = ObjectIdentifier(submenu)
+		let timer = Timer(timeInterval: Self.openTimeout, repeats: false) { [weak self] _ in
+			MainActor.assumeIsolated {
+				guard let self, let menu = self.place?.menu, ObjectIdentifier(menu) == unopened else { return }
+				self.removeUnopened(menu)
+			}
+		}
+		// The `common` modes include the one the run loop uses while a menu is open.
+		RunLoop.main.add(timer, forMode: .common)
+	}
+
+	/// Takes the choices `menu` away when the menu did not open them. The → key opens nothing while the menu highlights
+	/// another item or no item. Choices that stay the submenu of their item open later on hover, and the item of a card
+	/// then shows them in place of its flyout.
+	func removeUnopened(_ menu: NSMenu) {
+		guard let place, place.menu === menu, !place.isOpen else { return }
+		remove()
 	}
 
 	/// The silence choices of `target`: no sound, and for a session also no red lights and no ring of the bubble. A
@@ -234,21 +334,28 @@ final class SilenceMenu: NSObject, NSMenuDelegate {
 		}
 	}
 
-	/// Takes the submenu away from its row. A submenu that is open closes first.
+	/// Takes the choices away from their item, which gets the submenu back that it has without them. The open menu
+	/// closes the open submenu of the highlighted item itself when the item loses it, and it opens the submenu that the
+	/// item has then. So open choices close, and the menu stays open. `cancelTracking()` on the choices closes the full
+	/// menu, not only the choices.
 	func remove() {
-		guard let item = row else { return }
-		row = nil
-		item.submenu?.cancelTracking()
-		item.submenu = nil
+		guard let place else { return }
+		self.place = nil
+		place.attach(nil)
+	}
+
+	/// The menu opens the choices now.
+	func menuWillOpen(_ menu: NSMenu) {
+		if place?.menu === menu { place?.isOpen = true }
 	}
 
 	/// The menu still shows the submenu while it tells that it closes. So it goes away a moment later.
 	func menuDidClose(_ menu: NSMenu) {
-		guard row?.submenu === menu else { return }
+		guard place?.menu === menu else { return }
 		let closed = ObjectIdentifier(menu)
 		let timer = Timer(timeInterval: 0, repeats: false) { [weak self] _ in
 			MainActor.assumeIsolated {
-				guard let self, self.row?.submenu.map(ObjectIdentifier.init) == closed else { return }
+				guard let self, (self.place?.menu).map(ObjectIdentifier.init) == closed else { return }
 				self.remove()
 			}
 		}

@@ -16,21 +16,35 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
 
 - **Menu bar icon:** always 70 pt wide. With two or more sessions, the icon shows their number, for example »×2«.
 - **Card:** one row for each session, with its state, title and the time since your last input. Sessions that ask you come first.
+  With sessions of more than one project, a headline names each project above its sessions.
   Archived sessions are not in the card. A click on a row opens the chat of the session in VS Code. If the session
   asks you or is important, the click also silences it for 3 minutes, or until its state changes. A right-click or a
-  ⌃-click on a row opens a submenu next to the card. Its items silence only this session: for 3, 15 or 30 minutes,
+  ⌃-click on a row opens a submenu next to the card. While the pointer is on a row, the row shows a bell with a line
+  through it. A click on this bell opens the same submenu, and a second click closes it. The items of the submenu silence only this session: for 3, 15 or 30 minutes,
   for 1 hour, until 09:00 on the next day, or until its state changes. A silent session shows a bell with a line through it and the time until its
   silence ends. For a silent session, the submenu also names the end and has »End Silence«. A silence stays after a restart of the app. A second right-click closes
   the submenu. The arrow keys move through the rows, and Return opens the chat of the highlighted row.
   Between the texts, each row has a wave like the menu bar: green while the session works, purple for a running
   report, and still in a muted menu bar color for the other sessions.
-- **Keys:** the arrow keys also stop at the buttons of each report. There, the focus ring is on »Open«, ← and →
-  move it from button to button, and Return presses the button with the ring.
+- **Full list:** the card shows at most 5 sessions, so that the menu stays short. With more sessions, the card keeps
+  the sessions that need you most, whatever their project is: first the important sessions, then the sessions that ask
+  you, then the sessions that work. The last line of the card is then a gray hint, for example »6 more ›«. A silent
+  session, also an idle one, is only in the full list and does not count for the 5 sessions, so the next session moves
+  up. One silent session is enough for a card with a hint. The hint counts each session that the card leaves out. A
+  card with only silent sessions says »No sessions to show«. End the silence with the bell of the session in the full
+  list. Hold the pointer over
+  the card. Then the full list opens next to the menu, with all sessions. Move the pointer into the list: it stays
+  open, and its rows work like the rows of the card. In a card with a hint, a click on a row, the button that removes
+  it, the bell and the check box work. The submenu of the bell then takes the place of the full list until it closes.
+  The arrow keys work only in the full list, and a right-click or a ⌃-click on a row of the card does nothing. When the menu opens, it decides whether the card has a hint. A card without a hint shows
+  each new session until the menu closes.
+- **Keys:** the arrow keys stop at each session and each Slack item. At a card with a hint, they stop only once, and
+  the hint lights up. There, → opens the full list, and ← closes it. → on the row of a report opens its submenu.
 - **Notifications:** one for each session. A newer one replaces the older one. A click opens the chat of the session in VS Code, like a
   click on its row.
 - **Sound:** the ring of the bubble. It stops after 5 minutes without an answer. A new morning overview plays »Funk«
   once. An important session that waits for you plays a sound every 15 s. You choose this sound in the setup window:
-  one of three knocks of the app or a sound of macOS. Silent mode and »Play Sounds« in the menu turn all sounds off.
+  one of three knocks of the app or a sound of macOS. Silent mode and »Sound« › »Off« in »Setup …« › »Outputs« turn all sounds off.
 - **Silent mode:** ⌥-click on the icon turns it on for 1 hour, or off. A right-click on the icon opens a menu. Its first item
   turns silent mode on for 30 minutes, or off. The other items turn it on for the same times as the submenu of a row: for 3, 15 or 30 minutes, for 1 hour, or until 09:00 on the next day. While
   silent mode is on, the header of the card shows »Silent« and the time until it ends. The icon shows the minutes until it ends, for example »30m«, left of the wave. Above 99 minutes, it shows the hours, for example »12h«. No sound plays, and the bubble and the lights do not ring
@@ -51,10 +65,15 @@ tasks come first. Each task has a title line with the links of the PR and the ti
 each next action is a sub-item with a checkbox. A sub-item without a checkbox is no task and gets no ID. If the folder is the root of a git repository, the app adds the dated files to `.git/info/exclude`, so git never stages them.
 
 - **When:** the first start, wake or unlock on a weekday from 6:00 on, or a check every 15 minutes. A file updated
-  today from 6:00 on skips the run. »Update Now« in the menu starts a run at any time. »Every Weekday at 6:00« turns
+  today from 6:00 on skips the run. The menu has the row »Morning Overview«. Its submenu has the items »Update Now«,
+  »Open« and »Stats«, one below the other. »Update Now« starts a run
+  at any time. While a run goes, the row says »Morning Overview – updating …« and the time since the start, and the
+  first item is »Stop It!«. After a failure, the first item is »Try Again«. »Automatic Update« in »Setup …« › »Schedules« turns
   the daily run off.
 - **Done:** a notification says how many tasks are open. A click on it opens the file in Obsidian, or in VS Code without Obsidian. Until you open
-  the file, the menu shows a purple dot behind »Open Morning Overview«, and the menu bar shows one left of the wave. A failure always gets a notification, and the menu shows its reason.
+  the file, the menu shows a purple dot behind »Morning Overview« and on »Open« in its submenu. The menu bar also shows
+  one, left of the wave. A failure always gets a notification. The row then says »Morning Overview – failed«, and its
+  tooltip and its submenu show the reason.
 - **Unchanged tasks:** Claude writes `KEEP <ID>` for an old task that stays the same, and the app copies the old task
   with its open sub-items. In the PR sections, a task stays the same only for a PR with no change since the last run:
   no commit, also no local one, and no comment, task, build, merge conflict, review, review report or turn. For this,
@@ -101,7 +120,7 @@ each next action is a sub-item with a checkbox. A sub-item without a checkbox is
   to a file that is no plan or report of the folders any more.
 - **Stats:** after each run, also after a failure or a stop, the app writes `stats.md` in the same folder. It shows the
   time of each step of the last run, for example the Bitbucket requests and the Claude run, and its share of the total.
-  »Stats« next to »Open« in the menu opens the file.
+  »Stats« below »Open« in the submenu of »Morning Overview« opens the file.
 - **Sources:**
   - The newest dated file in the folder. Done tasks leave it.
   - The open PRs on Bitbucket, with their newest comments. The repo comes from the remote `origin`. Claude does not
@@ -158,7 +177,7 @@ one PR. So missing PR data cannot look like a successful update.
 
 ## Usage of your accounts
 
-Below the sessions, a second card shows the limits of each Claude account. Each account has one line with its name
+Below the Slack card, a card shows the limits of each Claude account. Each account has one line with its name
 and the reset time, and below it one bar. The upper two thirds of the bar show the weekly limit, the lower third the
 Fable limit. From 80 % on, a part is red. Hover over the bar to see both percentages. Hover over the name to see the full
 email.
@@ -184,7 +203,13 @@ their reset time, the soonest first.
 
 ## Slack replies
 
-Below the usage card, the »Slack« group lists the conversations that wait for your reply. Each item names the person,
+Below the session card, the »Slack« card lists the conversations that wait for your reply. It looks like the session
+card. The card shows at most 3 conversations, the alarms first and the merges last. With more conversations, its last
+line is a gray hint, for example »7 more ›«. Hold the pointer over the card. Then the full list opens next to the
+menu, as for the session card. When the menu opens, it also decides whether the card has a hint. Until the menu
+closes, a card without a hint can show more than 3 conversations.
+
+Each item names the person,
 the place and the age of the newest message. Below it, the item shows the start of that message. Hover over the item
 to see all messages since your last one. A click on the item opens the newest message in the Slack app. Without the
 Slack app, the click opens the message in the browser. The click also silences the conversation for 3 minutes, like a
@@ -216,15 +241,19 @@ dark outline.
   20 newest messages with a reaction. Slack names no time for a reaction, so the age counts from the update that saw
   it first. The first update shows no reactions, because all of them are old. An emoji of your workspace shows as
   its name, for example »:party-parrot:«. Without the scope `reactions:read`, the list has no reactions.
-- **Done:** the button on the right removes the item, and the menu stays open. If another person writes a new message
-  in the conversation, the item comes back.
-- **Silence:** a silent conversation stays in the list, but it plays no sound and does not count in the bubble. Its item shows a bell with a line
+- **Done:** the button on the right removes the item, and the menu and the full list stay open. If another person
+  writes a new message in the conversation, the item comes back.
+- **Failure:** If the search in Slack fails, a gray line in the card, below the conversations, names the reason. Its
+  tooltip has the full text.
+- **Silence:** a silent conversation is only in the full list, behind the hint »N more ›« of the card. A card with only silent conversations says »No conversations to show«. A silent conversation plays no sound and does not count in the bubble. Its item shows a bell with a line
   through it and the time until the silence ends. A right-click or a ⌃-click on an item opens the same submenu as the
-  row of a session. Its items silence only this conversation: for 3, 15 or 30 minutes, for 1 hour, until 09:00 on the
+  row of a session. While the pointer is on an item, the item shows the bell, and a click on the bell opens the submenu
+  too. The items of the submenu silence only this conversation: for 3, 15 or 30 minutes, for 1 hour, until 09:00 on the
   next day, or until a new message comes. For a silent conversation, the submenu also names the end and has »End Silence«. A new message of
   another person in the conversation ends each silence. A silence stays after a restart of the app.
 - **Keys:** the arrow keys stop at each item. ← and → move the focus ring between the item and »Done«, and Return
-  presses the one with the ring.
+  presses the one with the ring. In the full list, ← on the item closes the list. In a card with a hint, the keys work
+  only in the full list, and only the bell opens the silence choices.
 - **When:** at the start of the app, every 5 minutes and after a wake. If the list is older than 1 minute, an open of
   the menu also updates it. The app searches the messages of the last 7 days.
 - **Reminder:** while a conversation waits, the app reminds you in three ways. You set them in the »Slack« section of
@@ -237,8 +266,7 @@ dark outline.
   - **Bubble:** the orange bubble of the menu bar counts the waiting conversations too, but not the silent
     ones. A Slack conversation does not let the bubble ring.
 
-The app uses the token of DiDi, see below. Without `SLACK_USER_TOKEN`, the menu has no »Slack« group. An emoji
-reaction is no reply, because the search does not show reactions.
+The app uses the token of DiDi, see below. Without `SLACK_USER_TOKEN`, the menu has no Slack card.
 
 ## DiDi
 
@@ -258,7 +286,9 @@ The file has three sections:
   notes.
 
 - **When:** the first start, wake or unlock on a Tuesday from 6:00 on. A run before 11:00 covers the full sprint of the
-  last week. »Update Now« covers the current sprint until now.
+  last week. The menu has the row »DiDi«. It works like the row »Morning Overview«: it shows a run, a failure and the
+  purple dot, and its submenu has the items »Update Now« and »Open«, one below the other. »Update Now« covers the
+  current sprint until now.
 - **Backup:** before each write, the app copies the old file to
   `~/Library/Application Support/local.claude-code-notifier.app/didi/`, one file for each sprint.
 - **Safety:** the app fetches all data with GET requests. Claude gets no tool and no MCP server, runs in an empty
@@ -290,7 +320,7 @@ update fails and does not change the file. To get the token:
    in the window of the session. Without the extension, VS Code opens the folder of the session, and it can open a
    new window for it.
 
-If the wave shows a gap later, select »Hook Setup …« in the menu. The app honors `CLAUDE_CONFIG_DIR`.
+If the wave shows a gap later, select »⚠︎ … – Open Setup …« at the top of the menu. The app honors `CLAUDE_CONFIG_DIR`.
 
 ## How it works
 

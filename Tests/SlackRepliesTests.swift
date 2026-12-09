@@ -445,6 +445,7 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		#expect(abs(end.timeIntervalSinceNow - 900) < 5)
 		#expect(!replies.holdsSound)
 
+		silenceMenu.openChoices()
 		silenceMenu.toggle(on: row)
 		silenceMenu.toggle(on: row)
 		submenu = try #require(row.submenu)

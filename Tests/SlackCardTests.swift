@@ -1,0 +1,126 @@
+import AppKit
+import Foundation
+import SwiftUI
+import Testing
+@testable import ClaudeCodeNotifier
+
+@MainActor @Suite struct SlackCardTests {
+	private static let date = Date(timeIntervalSince1970: 1_000_000)
+
+	private func waiting(_ id: String, isAlarm: Bool = false, isMerge: Bool = false) -> SlackWaiting {
+		SlackWaiting(conversation: id, user: "Mui", channel: "DM", texts: ["Can you look at the PR?"], time: Self.date, ts: "1.0",
+			channelID: "C1", threadTS: nil, permalink: "p", isAlarm: isAlarm, isMerge: isMerge)
+	}
+
+	/// Slack without a token. No test asks it for messages.
+	private func replies() -> SlackReplies {
+		SlackReplies(client: { throw CancellationError() }, defaults: MemoryDefaults(), openURL: { _ in }, hasApp: { false })
+	}
+
+	@Test func theCardHasAHeaderAndOneRowForEachConversation() {
+		let (a, b, c) = (waiting("a", isAlarm: true), waiting("b"), waiting("c", isMerge: true))
+		#expect(SlackCard.parts(shown: [a, b, c], failure: nil) == [
+			.init(content: .header),
+			.init(content: .row(a)),
+			.init(content: .row(b), hasDivider: true),
+			.init(content: .row(c), hasDivider: true, isLast: true),
+		])
+		#expect(SlackCard.Part(content: .row(a)).isRow)
+		#expect(!SlackCard.Part(content: .header).isRow)
+		#expect(!SlackCard.Part(content: .text("x", full: nil)).isRow)
+		#expect(SlackCard.Part.more(4) == .init(content: .more(4)))
+	}
+
+	@Test func withoutRemindersTheCardSaysThatNobodyWaits() {
+		#expect(SlackCard.parts(shown: [], failure: nil) == [
+			.init(content: .header),
+			.init(content: .text(SlackCard.nobodyWaits, full: nil), isLast: true),
+		])
+		// A merge reminds of nothing, so the text stays above the merges.
+		let merge = waiting("merge", isMerge: true)
+		#expect(SlackCard.parts(shown: [merge], failure: nil) == [
+			.init(content: .header),
+			.init(content: .text(SlackCard.nobodyWaits, full: nil)),
+			.init(content: .row(merge), isLast: true),
+		])
+	}
+
+	@Test func aFailureTakesThePlaceOfTheText() {
+		let failure = String(repeating: "x", count: 90)
+		#expect(SlackCard.parts(shown: [], failure: failure) == [
+			.init(content: .header),
+			.init(content: .text(String(repeating: "x", count: 80) + "…", full: failure), isLast: true),
+		])
+		// The failure is below the rows.
+		let a = waiting("a")
+		#expect(SlackCard.parts(shown: [a], failure: "No network").map(\.content) == [.header, .row(a), .text("No network", full: "No network")])
+	}
+
+	@Test func theFlyoutHasOnlyTheRows() {
+		let (a, b) = (waiting("a"), waiting("merge", isMerge: true))
+		#expect(SlackCard.parts(shown: [a, b], failure: "No network", rowsOnly: true) == [
+			.init(content: .row(a)),
+			.init(content: .row(b), hasDivider: true, isLast: true),
+		])
+		// Only merges: the flyout has no text.
+		#expect(SlackCard.parts(shown: [b], failure: nil, rowsOnly: true) == [.init(content: .row(b), isLast: true)])
+	}
+
+	@Test func theFlyoutWithoutRowsSaysThatNobodyWaits() {
+		let text = [SlackCard.Part(content: .text(SlackCard.nobodyWaits, full: nil), isLast: true)]
+		#expect(SlackCard.parts(shown: [], failure: nil, rowsOnly: true) == text)
+		#expect(SlackCard.parts(shown: [], failure: "No network", rowsOnly: true) == text)
+	}
+
+	@Test func theShortCardHasNoSilentConversation() {
+		let shown = (0..<4).map { waiting("reply-\($0)") }
+		let parts = SlackCard.parts(shown: shown, failure: nil)
+		// Without a silent conversation, the first rows stay.
+		#expect(SlackCard.short(parts) { _ in false } == MenuSplit.short(parts, max: MenuSplit.maxSlack))
+		let few = SlackCard.parts(shown: Array(shown.prefix(3)), failure: nil)
+		#expect(SlackCard.short(few) { _ in false } == few)
+
+		// A silent conversation is behind the hint, and the next one moves up.
+		let short = SlackCard.short(parts) { $0.conversation == shown[0].conversation }
+		#expect(short == [
+			.init(content: .header),
+			.init(content: .row(shown[1])),
+			.init(content: .row(shown[2]), hasDivider: true),
+			.init(content: .row(shown[3]), hasDivider: true),
+			.init(content: .more(1), isLast: true),
+		])
+		// Also in a card with few conversations.
+		#expect(SlackCard.short(few) { $0.conversation == shown[1].conversation }.map(\.content) == [
+			.header, .row(shown[0]), .row(shown[2]), .more(1),
+		])
+		// A card with only silent conversations says that it shows none.
+		#expect(SlackCard.short(few) { _ in true }.map(\.content) == [.header, .text(SlackCard.allSilent, full: nil), .more(3)])
+	}
+
+	@Test func theShortCardIsAsHighAsItsParts() {
+		let replies = replies()
+		let clock = MenuClock()
+		let model = SlackCardModel()
+		let shown = (0..<5).map { waiting("reply-\($0)") }
+		model.parts = MenuSplit.short(SlackCard.parts(shown: shown, failure: "No network"), max: MenuSplit.maxSlack)
+		#expect(model.parts.count == 6)
+		let card = NSHostingView(rootView: ShortSlackCard(model: model, replies: replies, clock: clock)).fittingSize
+		let heights = model.parts.enumerated().map { index, part in
+			NSHostingView(rootView: SlackCardPart(part: part, isFirst: index == 0, replies: replies, clock: clock, focus: model.focus)).fittingSize.height
+		}
+		#expect(heights.allSatisfy { $0 > 0 })
+		#expect(abs(card.height - heights.reduce(0, +)) < 0.5)
+		#expect(card.width >= 300)
+		// A row is higher than the hint.
+		#expect(heights[1] > heights[5])
+	}
+
+	@Test func theKeysPressTheRowAndDone() {
+		var pressed: [String] = []
+		let buttons = SlackReplyRow.keyButtons(open: { pressed.append("open") }, done: { pressed.append("done") })
+		#expect(buttons.map(\.id) == [SlackReplyRow.openID, SlackReplyRow.doneID])
+		#expect(buttons.map(\.isEnabled) == [true, true])
+		for button in buttons { button.press() }
+		#expect(pressed == ["open", "done"])
+	}
+}

@@ -89,7 +89,7 @@ final class Report: ObservableObject {
 
 	/// What differs between the reports.
 	struct Kind {
-		/// The header of the menu group and the subtitle of the notifications.
+		/// The title of the row in the menu and the subtitle of the notifications.
 		var title: String
 		var fileName: String
 		/// The name of the prompt file in the app bundle, without `.md`.

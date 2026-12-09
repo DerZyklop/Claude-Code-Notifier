@@ -11,9 +11,12 @@ final class MenuClock: ObservableObject {
 }
 
 /// The sessions in the menu: a bordered card with a header and one row per session. The header names the status of
-/// the app on the right. With sessions of more than one project, a subheadline names the project above its sessions. On hover, a button in place of the state icon removes the session from the card, see ``SessionStore/hide(_:)``, and a check box at the end of the row marks the session as important, see ``Session/holdsRing``. The check box of an important session always shows. A click on a row opens the chat of the session in VS Code, and silences an important session or a session that asks you for a time, see ``SessionStore/silence(_:for:)``. A right-click on a row opens a submenu with the silence choices of the session, see ``SilenceMenu``. Each row has a wave between its texts, see ``RowWave``: green while the session works, purple for a report, else still.
+/// the app on the right. With sessions of more than one project, a subheadline names the project above its sessions. On hover, a button in place of the state icon removes the session from the card, see ``SessionStore/hide(_:)``, and a check box at the end of the row marks the session as important, see ``Session/holdsRing``. The check box of an important session always shows. A click on a row opens the chat of the session in VS Code, and silences an important session or a session that asks you for a time, see ``SessionStore/silence(_:for:)``. A right-click on a row opens a submenu with the silence choices of the session, see ``SilenceMenu``. On hover, the bell of the row opens them too, see ``SilenceBell``. Each row has a wave between its texts, see ``RowWave``: green while the session works, purple for a report, else still.
 /// The card is a stack of menu items, one for each ``Part``, so that the arrow keys reach each session, see
-/// ``SessionCardItems``. This view shows the part at one place of the stack.
+/// ``SessionCardItems``. This view shows the part at one place of the stack. A card with more sessions than
+/// ``MenuSplit/maxSessions``, or with a silent session, is one view with the sessions that need you most and are not
+/// silent, and a hint, see ``ShortSessionCard`` and ``short(_:order:max:isSilent:)``. The full list is then a card
+/// without a header in a submenu, see ``FlyoutCard``.
 struct SessionCard: View {
 	@ObservedObject var model: SessionCardModel
 	/// The place of the part in ``SessionCardModel/parts``.
@@ -26,6 +29,8 @@ struct SessionCard: View {
 	var hide: (Session) -> Void = { _ in }
 	/// Marks the session as important or removes the mark, see ``SessionStore/toggleImportant(_:)``.
 	var toggleImportant: (Session) -> Void = { _ in }
+	/// Opens or closes the silence choices of the session, for the bell of its row.
+	var silence: (Session) -> Void = { _ in }
 	/// Whether the pointer is on the menu item.
 	@State private var isHovered = false
 
@@ -39,6 +44,8 @@ struct SessionCard: View {
 			case empty(hasHidden: Bool)
 			case headline(project: String, isFirst: Bool)
 			case session(Session)
+			/// The hint of a cut card: the count of the sessions that the card does not show.
+			case more(Int)
 		}
 
 		var content: Content
@@ -51,11 +58,19 @@ struct SessionCard: View {
 			if case .session(let session) = content { session } else { nil }
 		}
 
+		/// Whether the part is a row of a session or of a report. Only below such a row, a session has a line above it.
+		var isLined: Bool {
+			switch content {
+			case .session, .report: true
+			default: false
+			}
+		}
+
 		/// Whether the view of the part is as high as the one of `other`.
 		func hasHeight(of other: Part) -> Bool {
 			guard hasDivider == other.hasDivider, isLast == other.isLast else { return false }
 			switch (content, other.content) {
-			case (.header, .header), (.report, .report), (.empty, .empty), (.session, .session): return true
+			case (.header, .header), (.report, .report), (.empty, .empty), (.session, .session), (.more, .more): return true
 			case (.headline(_, let isFirst), .headline(_, let otherIsFirst)): return isFirst == otherIsFirst
 			default: return false
 			}
@@ -64,9 +79,10 @@ struct SessionCard: View {
 
 	/// The parts of the card from the top: the header, the running reports, then the sessions by ``groups(_:order:)``.
 	/// `running` has the title and the start of each running report.
+	/// - Parameter hasHeader: Without it, the first row is the top of the card.
 	static func parts(sessions: [Session], order: [String] = [], running: [(title: String, started: Date?)] = [],
-		hasHidden: Bool = false) -> [Part] {
-		var parts = [Part(content: .header)]
+		hasHidden: Bool = false, hasHeader: Bool = true) -> [Part] {
+		var parts = hasHeader ? [Part(content: .header)] : []
 		for (index, report) in running.enumerated() {
 			parts.append(Part(content: .report(title: report.title, started: report.started), hasDivider: index > 0))
 		}
@@ -85,8 +101,45 @@ struct SessionCard: View {
 				needsDivider = false
 			}
 		}
-		parts[parts.count - 1].isLast = true
+		if !parts.isEmpty { parts[parts.count - 1].isLast = true }
 		return parts
+	}
+
+	/// The parts of the card for the sessions of `store`, see ``parts(sessions:order:running:hasHidden:hasHeader:)``.
+	@MainActor
+	static func parts(of store: SessionStore, running: [(title: String, started: Date?)] = [], hasHeader: Bool = true) -> [Part] {
+		parts(sessions: store.sortedSessions, order: store.projectOrder, running: running, hasHidden: !store.hiddenStates.isEmpty,
+			hasHeader: hasHeader)
+	}
+
+	/// `parts` as the short card: the first `max` sessions of `order` that are not silent, and the hint with the count
+	/// of the others, see ``MenuSplit/short(_:max:keeps:)``. The sessions keep their place in the card, whatever their
+	/// project is. A silent session is only in the full list. A card without a session and without a report has the
+	/// text of a card whose sessions do not show. Parts without a silent session and with `max` sessions or fewer stay
+	/// as they are.
+	/// - Parameter order: The sessions of `parts`, the ones that need the user most first.
+	static func short(_ parts: [Part], order: [Session], max: Int = MenuSplit.maxSessions, isSilent: (Session) -> Bool) -> [Part] {
+		let hasSilent = parts.contains { $0.session.map(isSilent) == true }
+		guard hasSilent || MenuSplit.rest(of: parts, max: max) > 0 else { return parts }
+		let first = Set(order.filter { !isSilent($0) }.prefix(max).map(\.id))
+		// A limit of 0 lets the rule decide for each row.
+		var short = MenuSplit.short(parts, max: 0) { part in
+			part.session.map { first.contains($0.id) } == true
+		}
+		// A session has a line above it only below another row.
+		for index in short.indices where short[index].session != nil {
+			short[index].hasDivider = index > 0 && short[index - 1].isLined
+		}
+		if !short.contains(where: \.isLined) { short.insert(Part(content: .empty(hasHidden: true)), at: short.count - 1) }
+		return short
+	}
+
+	/// The parts of the short card for the sessions of `store`, see ``short(_:order:max:isSilent:)``. The sessions that
+	/// need you most stay: the first ones of ``SessionStore/sortedSessions`` without a silence, see
+	/// ``SessionStore/silences``.
+	@MainActor
+	static func shortParts(of store: SessionStore, running: [(title: String, started: Date?)] = [], max: Int = MenuSplit.maxSessions) -> [Part] {
+		short(parts(of: store, running: running), order: store.sortedSessions, max: max) { store.silences[$0.id] != nil }
 	}
 
 	var body: some View {
@@ -113,23 +166,19 @@ struct SessionCard: View {
 		case .report(let title, let started):
 			reportRow(title: title, started: started)
 		case .empty(let hasHidden):
-			Text(hasHidden ? "No sessions to show" : "No Claude Code sessions yet")
-				.foregroundStyle(.secondary)
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.padding(.horizontal, 6)
-				.padding(.vertical, 4)
+			Text(hasHidden ? "No sessions to show" : "No Claude Code sessions yet").cardText()
 		case .headline(let project, let isFirst):
 			projectHeadline(project, isFirst: isFirst)
 		case .session(let session):
 			row(session)
+		case .more(let count):
+			MoreHint(count: count, isHighlighted: model.isMoreHighlighted)
 		}
 	}
 
 	private var header: some View {
 		HStack(spacing: 4) {
-			Text("Sessions")
-				.fontWeight(.semibold)
-				.foregroundStyle(.secondary)
+			Text("Sessions").cardTitle()
 			if SilentMode.isOn(at: clock.now) { silentMode }
 			Spacer(minLength: 16)
 			if let problem = setup.problem {
@@ -143,10 +192,7 @@ struct SessionCard: View {
 					.foregroundStyle(.secondary)
 			}
 		}
-		.font(.system(size: NSFont.smallSystemFontSize))
-		.padding(.horizontal, 6)
-		.padding(.top, 3)
-		.padding(.bottom, 5)
+		.cardHeader()
 	}
 
 	/// The sessions by ``Session/project``. The groups with an important session come first, the one with the oldest
@@ -207,13 +253,20 @@ struct SessionCard: View {
 				.layoutPriority(1)
 			wave(color: session.shownState == .working ? Spinner.color : nil)
 			if !session.agents.isEmpty { agentCount(session.agents.count) }
-			if let end = model.silenceEnds[session.id] { SilenceCountdown(end: end, now: clock.now, kind: .session) }
+			SilenceBell(kind: .session, end: model.silenceEnds[session.id], now: clock.now, isButton: isHovered && isHighlighted) {
+				silence(session)
+			}
 			Text(Self.elapsed(from: session.interacted ?? session.started, to: clock.now))
 				.monospacedDigit()
 				.foregroundStyle(.secondary)
 				.fixedSize()
 				.menuTooltip(Self.timeTooltip(session, now: clock.now), alignment: .trailing)
-			if session.isImportant || isHovered && isHighlighted { importantButton(session) }
+			// The check box keeps its place in each row, so the bell and the time do not move on hover.
+			let showsImportant = session.isImportant || isHovered && isHighlighted
+			importantButton(session)
+				.opacity(showsImportant ? 1 : 0)
+				.allowsHitTesting(showsImportant)
+				.accessibilityHidden(!showsImportant)
 		}
 		.padding(.horizontal, 6)
 		.padding(.vertical, 3)
@@ -296,7 +349,8 @@ struct SessionCard: View {
 		.help("Remove from the list until the state changes (now: \(session.stateTitle))")
 	}
 
-	/// The check box of an important session, at the end of the row. It shifts the time to the left.
+	/// The check box of an important session, at the end of the row. Each row keeps its place, so the bell and the time
+	/// do not move on hover.
 	private func importantButton(_ session: Session) -> some View {
 		Toggle("Important", isOn: Binding(get: { session.isImportant }, set: { _ in toggleImportant(session) }))
 			.toggleStyle(RedCheckbox())
@@ -357,6 +411,51 @@ struct SessionCard: View {
 	}
 }
 
+extension SessionCard.Part: CardPart {
+	var isRow: Bool { session != nil }
+
+	var isHeadline: Bool {
+		if case .headline = content { true } else { false }
+	}
+
+	func inPlace(of headline: SessionCard.Part) -> SessionCard.Part {
+		guard case .headline(let project, _) = content, case .headline(_, let isFirst) = headline.content else { return self }
+		return SessionCard.Part(content: .headline(project: project, isFirst: isFirst), hasDivider: headline.hasDivider, isLast: isLast)
+	}
+
+	static func more(_ count: Int) -> SessionCard.Part {
+		SessionCard.Part(content: .more(count))
+	}
+}
+
+/// The session card as one view: the parts of `model` from the top. The menu shows it in place of the stack of items
+/// when the card has more sessions than ``MenuSplit/maxSessions`` or a silent session, see ``FlyoutCard``. A click on a row, its hide
+/// button, its bell and its check box work as in the stack. The pointer alone highlights a row: the menu highlights
+/// the card as one item.
+struct ShortSessionCard: View {
+	@ObservedObject var model: SessionCardModel
+	let store: SessionStore
+	let setup: HookSetup
+	let clock: MenuClock
+	/// Opens the chat of the session, see ``VSCodeWindows/open(_:)``.
+	var open: (Session) -> Void = { _ in }
+	/// Opens or closes the silence choices of the session, for the bell of its row.
+	var silence: (Session) -> Void = { _ in }
+
+	var body: some View {
+		VStack(spacing: 0) {
+			ForEach(model.parts.indices, id: \.self) { slot in
+				SessionCard(model: model, slot: slot, setup: setup, clock: clock, open: open, hide: { store.hide($0.id) },
+					toggleImportant: { store.toggleImportant($0.id) }, silence: silence)
+					// Each part keeps its own height. Alone in a menu item, a part fills the item.
+					.fixedSize(horizontal: false, vertical: true)
+			}
+		}
+		// The item has a height in whole points. The parts stay at its top.
+		.frame(maxHeight: .infinity, alignment: .top)
+	}
+}
+
 extension SessionState {
 	var color: Color {
 		switch self {
@@ -407,6 +506,28 @@ extension View {
 			.padding(.bottom, isLast ? 4 : 0)
 			.font(.system(size: NSFont.systemFontSize))
 			.frame(minWidth: 300)
+	}
+
+	/// The header line of a card: small, with the title of the card on the left.
+	func cardHeader() -> some View {
+		font(.system(size: NSFont.smallSystemFontSize))
+			.padding(.horizontal, 6)
+			.padding(.top, 3)
+			.padding(.bottom, 5)
+	}
+
+	/// The title of a card in its header.
+	func cardTitle() -> some View {
+		fontWeight(.semibold).foregroundStyle(.secondary)
+	}
+
+	/// A small gray text in a card, in place of its rows or below them.
+	func cardText() -> some View {
+		font(.system(size: NSFont.smallSystemFontSize))
+			.foregroundStyle(.secondary)
+			.frame(maxWidth: .infinity, alignment: .leading)
+			.padding(.horizontal, 6)
+			.padding(.vertical, 4)
 	}
 
 	/// The bordered card of a menu item, like ``AccountUsageCard``.

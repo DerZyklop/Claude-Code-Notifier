@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import ClaudeCodeNotifier
 
@@ -72,6 +73,261 @@ import Testing
 		#expect(!SessionCard.Part(content: .headline(project: "one", isFirst: true)).hasHeight(of: .init(content: .headline(project: "one", isFirst: false))))
 		#expect(SessionCard.Part(content: .headline(project: "one", isFirst: true)).hasHeight(of: .init(content: .headline(project: "two", isFirst: true))))
 	}
+
+	@Test func aCardWithoutAHeaderStartsWithItsFirstRow() {
+		let (a, b) = (session("a", "/x/one"), session("b", "/x/one"))
+		#expect(SessionCard.parts(sessions: [a, b], hasHeader: false) == [
+			.init(content: .session(a)),
+			.init(content: .session(b), hasDivider: true, isLast: true),
+		])
+		// With headlines, the first one is the first row of the card.
+		let c = session("c", "/x/two")
+		#expect(SessionCard.parts(sessions: [a, c], hasHeader: false) == [
+			.init(content: .headline(project: "one", isFirst: true)),
+			.init(content: .session(a)),
+			.init(content: .headline(project: "two", isFirst: false)),
+			.init(content: .session(c), isLast: true),
+		])
+	}
+
+	@Test func theDefaultsGiveTheGroupedCardWithAHeader() {
+		let (a, b) = (session("a", "/x/one"), session("b", "/x/two"))
+		#expect(SessionCard.parts(sessions: [a, b], order: ["two"], running: [], hasHidden: false, hasHeader: true)
+			== SessionCard.parts(sessions: [a, b], order: ["two"]))
+		#expect(SessionCard.parts(sessions: [a, b]).first?.content == .header)
+	}
+
+	@Test func thePartsOfTheStoreMatchItsSessions() throws {
+		let fixture = try SessionCardFixture(states: [.working, .yourTurn, .asksYou], cwds: ["/tmp/one", "/tmp/two", "/tmp/one"])
+		let store = fixture.store
+		#expect(SessionCard.parts(of: store) == SessionCard.parts(sessions: store.sortedSessions, order: store.projectOrder))
+		let running: [(title: String, started: Date?)] = [("DiDi", nil)]
+		#expect(SessionCard.parts(of: store, running: running, hasHeader: false)
+			== SessionCard.parts(sessions: store.sortedSessions, order: store.projectOrder, running: running, hasHeader: false))
+		// The text without sessions names the hidden ones.
+		for id in store.sessions.keys { store.hide(id) }
+		#expect(SessionCard.parts(of: store).map(\.content) == [.header, .empty(hasHidden: true)])
+	}
+
+	@Test func theFlyoutCardShowsAllSessionsWithoutAHeader() throws {
+		let count = 9
+		let fixture = try SessionCardFixture(states: Array(repeating: .yourTurn, count: count),
+			cwds: (0..<count).map { $0 < 6 ? "/tmp/one" : "/tmp/two" })
+		let parts = SessionCard.parts(of: fixture.store, hasHeader: false)
+		#expect(parts.compactMap(\.session).count == count)
+		#expect(!parts.contains { $0.content == .header })
+		// The headline of the first project is the top of the card.
+		#expect(parts.first?.isHeadline == true)
+		#expect(parts.filter(\.isHeadline).count == 2)
+		#expect(parts.filter(\.isRow).count == count)
+		#expect(parts.last?.isLast == true)
+	}
+
+	@Test func theFlyoutCardWithoutSessionsShowsTheEmptyText() throws {
+		let fixture = try SessionCardFixture(states: [])
+		#expect(SessionCard.parts(of: fixture.store, hasHeader: false) == [.init(content: .empty(hasHidden: false), isLast: true)])
+		// The text names the hidden sessions.
+		try fixture.set(.working, session: 0)
+		fixture.store.hide("session-0")
+		#expect(SessionCard.parts(of: fixture.store, hasHeader: false) == [.init(content: .empty(hasHidden: true), isLast: true)])
+	}
+
+	@Test func theHintIsAsHighAsAnotherHint() {
+		let hint = SessionCard.Part.more(2)
+		#expect(hint == .init(content: .more(2)))
+		#expect(!hint.isRow && !hint.isHeadline)
+		#expect(hint.hasHeight(of: .more(7)))
+		#expect(!hint.hasHeight(of: .init(content: .more(2), isLast: true)))
+		#expect(!hint.hasHeight(of: .init(content: .session(session("a", "/x/one")))))
+		#expect(!hint.hasHeight(of: .init(content: .empty(hasHidden: false))))
+	}
+
+	@Test func theShortCardIsAsHighAsItsParts() throws {
+		let fixture = try SessionCardFixture(states: [.working, .yourTurn, .asksYou], cwds: ["/tmp/one", "/tmp/two", "/tmp/one"])
+		let model = SessionCardModel()
+		model.parts = SessionCard.shortParts(of: fixture.store, max: 2)
+		#expect(model.parts.last?.content == .more(1))
+		let clock = MenuClock()
+		let card = NSHostingView(rootView: ShortSessionCard(model: model, store: fixture.store, setup: fixture.setup, clock: clock)).fittingSize
+		let heights = model.parts.indices.map {
+			NSHostingView(rootView: SessionCard(model: model, slot: $0, setup: fixture.setup, clock: clock)).fittingSize.height
+		}
+		#expect(heights.allSatisfy { $0 > 0 })
+		#expect(abs(card.height - heights.reduce(0, +)) < 0.5)
+		#expect(card.width >= 300)
+	}
+
+	@Test func theShortCardKeepsASessionThatAsksYouInALaterProject() throws {
+		let fixture = try SessionCardFixture(states: Array(repeating: .working, count: 5) + [.asksYou],
+			cwds: Array(repeating: "/tmp/one", count: 5) + ["/tmp/two"])
+		let store = fixture.store
+		let asking = try #require(store.sessions["session-5"])
+		// In the full card, the session that asks you is the last row: its project comes second.
+		let parts = SessionCard.parts(of: store)
+		try #require(parts.first(where: \.isHeadline)?.content == .headline(project: "one", isFirst: true))
+		try #require(parts.last?.session == asking)
+		let short = SessionCard.shortParts(of: store, max: MenuSplit.maxSessions)
+		let kept = short.compactMap(\.session)
+		#expect(kept.contains(asking))
+		#expect(Set(kept.map(\.id)) == Set(store.sortedSessions.prefix(5).map(\.id)))
+		// The rows keep their place in the card, below the headline of their project.
+		#expect(short.map(\.content) == [.header, .headline(project: "one", isFirst: true)]
+			+ kept.dropLast().map { SessionCard.Part.Content.session($0) }
+			+ [.headline(project: "two", isFirst: false), .session(asking), .more(1)])
+		#expect(short.map(\.isLast) == Array(repeating: false, count: short.count - 1) + [true])
+		// A card that fits is the full card.
+		#expect(SessionCard.shortParts(of: store, max: 6) == parts)
+		#expect(SessionCard.shortParts(of: store, running: [("DiDi", nil)], max: 6) == SessionCard.parts(of: store, running: [("DiDi", nil)]))
+	}
+
+	@Test func theShortCardOfNineSessionsShowsFiveRowsAndTheHint() throws {
+		let fixture = try SessionCardFixture(states: Array(repeating: .yourTurn, count: 9), cwds: Array(repeating: "/tmp/one", count: 9))
+		let parts = SessionCard.parts(of: fixture.store)
+		#expect(MenuSplit.rest(of: parts, max: MenuSplit.maxSessions) == 4)
+		let short = SessionCard.shortParts(of: fixture.store, max: MenuSplit.maxSessions)
+		#expect(short == MenuSplit.short(parts, max: MenuSplit.maxSessions))
+		#expect(short.map(\.content) == [.header] + fixture.store.sortedSessions.prefix(5).map { SessionCard.Part.Content.session($0) } + [.more(4)])
+		#expect(short.last?.isLast == true)
+		// The hint makes the card of six sessions higher than the card of five.
+		let model = SessionCardModel()
+		let height = { (parts: [SessionCard.Part]) in
+			model.parts = parts
+			return NSHostingView(rootView: ShortSessionCard(model: model, store: fixture.store, setup: fixture.setup, clock: MenuClock())).fittingSize.height
+		}
+		#expect(height(short) > height(Array(parts.prefix(6))))
+	}
+
+	// MARK: - Silent sessions
+
+	/// The short card of `sessions` in this order, with the silent sessions `silent`.
+	private func short(_ sessions: [Session], order: [String] = [], running: [(title: String, started: Date?)] = [], max: Int = MenuSplit.maxSessions,
+		silent: Set<String>) -> [SessionCard.Part] {
+		SessionCard.short(SessionCard.parts(sessions: sessions, order: order, running: running), order: sessions, max: max) { silent.contains($0.id) }
+	}
+
+	@Test func aSilentSessionIsNotInTheShortCard() {
+		let sessions = ["a", "b", "c"].map { session($0, "/x/one") }
+		let parts = SessionCard.parts(sessions: sessions)
+		// A card that fits and has no silent session is the full card.
+		#expect(short(sessions, silent: []) == parts)
+		// One silent session makes the card short, also with fewer sessions than the limit.
+		let short = short(sessions, silent: ["b"])
+		#expect(short.map(\.content) == [.header, .session(sessions[0]), .session(sessions[2]), .more(1)])
+		#expect(short.map(\.hasDivider) == [false, false, true, false])
+		#expect(short.map(\.isLast) == [false, false, false, true])
+	}
+
+	@Test func aSilentSessionDoesNotCountForTheLimit() {
+		let sessions = (0..<8).map { session("s\($0)", "/x/one") }
+		// Two of the first five are silent, so the next two move up.
+		let short = short(sessions, silent: ["s0", "s3"])
+		#expect(short.compactMap(\.session?.id) == ["s1", "s2", "s4", "s5", "s6"])
+		// The hint counts each session that the card leaves out: two silent ones and one above the limit.
+		#expect(short.last?.content == .more(3))
+		// A silent session below the limit only adds to the hint.
+		let below = self.short(sessions, silent: ["s7"])
+		#expect(below.compactMap(\.session?.id) == ["s0", "s1", "s2", "s3", "s4"])
+		#expect(below.last?.content == .more(3))
+		// Exactly the limit and one silent session: four rows and the hint.
+		let five = self.short(Array(sessions.prefix(5)), silent: ["s4"])
+		#expect(five.compactMap(\.session?.id) == ["s0", "s1", "s2", "s3"])
+		#expect(five.last?.content == .more(1))
+	}
+
+	@Test func theFirstRowOfTheShortCardHasNoLineAboveIt() {
+		let sessions = ["a", "b", "c"].map { session($0, "/x/one") }
+		// The first session is silent, so the second one is the first row.
+		let short = short(sessions, silent: ["a"])
+		#expect(short.map(\.content) == [.header, .session(sessions[1]), .session(sessions[2]), .more(1)])
+		#expect(short.map(\.hasDivider) == [false, false, true, false])
+		// Below a report, the first session keeps its line.
+		let below = self.short(sessions, running: [("DiDi", nil)], silent: ["a"])
+		#expect(below.map(\.content) == [.header, .report(title: "DiDi", started: nil), .session(sessions[1]), .session(sessions[2]), .more(1)])
+		#expect(below.map(\.hasDivider) == [false, false, true, true, false])
+	}
+
+	@Test func aProjectWithOnlySilentSessionsLosesItsHeadline() {
+		let one = ["a", "b"].map { session($0, "/x/one") }
+		let two = ["c", "d"].map { session($0, "/x/two") }
+		let full = SessionCard.parts(sessions: one + two, order: ["one", "two"])
+		#expect(full.filter(\.isHeadline).count == 2)
+		// The first project goes, so the headline of the second one takes its place below the header.
+		let first = short(one + two, order: ["one", "two"], silent: ["a", "b"])
+		#expect(first.map(\.content) == [.header, .headline(project: "two", isFirst: true), .session(two[0]), .session(two[1]), .more(2)])
+		#expect(first.map(\.hasDivider) == [false, false, false, true, false])
+		// The last project goes.
+		let last = short(one + two, order: ["one", "two"], silent: ["c", "d"])
+		#expect(last.map(\.content) == [.header, .headline(project: "one", isFirst: true), .session(one[0]), .session(one[1]), .more(2)])
+		// The first session of each project is silent: the rows below the headlines have no line.
+		let both = short(one + two, order: ["one", "two"], silent: ["a", "c"])
+		#expect(both.map(\.content) == [.header, .headline(project: "one", isFirst: true), .session(one[1]),
+			.headline(project: "two", isFirst: false), .session(two[1]), .more(2)])
+		#expect(both.allSatisfy { !$0.hasDivider })
+		// Below a report, the headline that moves up has the line of the first headline.
+		let report = short(one + two, order: ["one", "two"], running: [("DiDi", nil)], silent: ["a", "b"])
+		#expect(report.map(\.content) == [.header, .report(title: "DiDi", started: nil), .headline(project: "two", isFirst: false),
+			.session(two[0]), .session(two[1]), .more(2)])
+		#expect(report.map(\.hasDivider) == [false, false, true, false, true, false])
+	}
+
+	@Test func aCardWithOnlySilentSessionsSaysThatNoSessionShows() {
+		let sessions = ["a", "b"].map { session($0, "/x/one") }
+		let short = short(sessions, silent: ["a", "b"])
+		#expect(short.map(\.content) == [.header, .empty(hasHidden: true), .more(2)])
+		#expect(short.map(\.isLast) == [false, false, true])
+		// Sessions of two projects leave no headline.
+		let projects = self.short([session("a", "/x/one"), session("b", "/x/two")], silent: ["a", "b"])
+		#expect(projects.map(\.content) == [.header, .empty(hasHidden: true), .more(2)])
+		// A running report is a row, so the card needs no text.
+		let report = self.short(sessions, running: [("DiDi", nil)], silent: ["a", "b"])
+		#expect(report.map(\.content) == [.header, .report(title: "DiDi", started: nil), .more(2)])
+	}
+
+	@Test func theShortCardFollowsTheStartAndTheEndOfASilence() throws {
+		let fixture = try SessionCardFixture(states: Array(repeating: .yourTurn, count: 6), cwds: Array(repeating: "/tmp/one", count: 6))
+		let store = fixture.store
+		let sorted = store.sortedSessions
+		let ids = { (parts: [SessionCard.Part]) in parts.compactMap(\.session?.id) }
+		#expect(ids(SessionCard.shortParts(of: store)) == sorted.prefix(5).map(\.id))
+		// An idle session gets silent: it leaves the card, and the sixth session moves up.
+		try #require(sorted[1].shownState == .yourTurn)
+		store.silence(sorted[1].id, for: .infinity)
+		#expect(store.silences[sorted[1].id] != nil)
+		var short = SessionCard.shortParts(of: store)
+		#expect(ids(short) == [0, 2, 3, 4, 5].map { sorted[$0].id })
+		#expect(short.last?.content == .more(1))
+		// The full list keeps the silent session.
+		#expect(ids(SessionCard.parts(of: store, hasHeader: false)) == sorted.map(\.id))
+		// The silence ends: the session is back at its place.
+		store.unsilence(sorted[1].id)
+		short = SessionCard.shortParts(of: store)
+		#expect(ids(short) == sorted.prefix(5).map(\.id))
+		#expect(short.last?.content == .more(1))
+	}
+
+	@Test func aNewStateEndsTheSilenceAndBringsTheSessionBack() throws {
+		let fixture = try SessionCardFixture(states: [.yourTurn, .yourTurn, .yourTurn], cwds: Array(repeating: "/tmp/one", count: 3))
+		let store = fixture.store
+		#expect(SessionCard.shortParts(of: store) == SessionCard.parts(of: store))
+		store.silence("session-1", for: .infinity)
+		let short = SessionCard.shortParts(of: store)
+		#expect(!short.contains { $0.session?.id == "session-1" })
+		#expect(short.last?.content == .more(1))
+		// The session works again, so its silence ends and the card is the full card.
+		try fixture.set(.working, session: 1, cwd: "/tmp/one")
+		#expect(store.silences.isEmpty)
+		#expect(SessionCard.shortParts(of: store) == SessionCard.parts(of: store))
+	}
+
+	@Test func theShortCardWithOnlySilentSessionsHasAHeight() throws {
+		let fixture = try SessionCardFixture(states: [.yourTurn, .asksYou], cwds: ["/tmp/one", "/tmp/one"])
+		for id in fixture.store.sessions.keys { fixture.store.silence(id) }
+		let model = SessionCardModel()
+		model.parts = SessionCard.shortParts(of: fixture.store)
+		#expect(model.parts.map(\.content) == [.header, .empty(hasHidden: true), .more(2)])
+		let card = NSHostingView(rootView: ShortSessionCard(model: model, store: fixture.store, setup: fixture.setup, clock: MenuClock())).fittingSize
+		#expect(card.height > 0)
+	}
 }
 
 /// The card items of a ``SessionCardFixture`` in a menu, with one more item below them.
@@ -122,6 +378,15 @@ private struct ItemsFixture {
 	var heights: [CGFloat] { items.items.map { $0.view?.frame.height ?? 0 } }
 }
 
+/// Puts the views of `items` into a window that is not on the screen, like an open menu does.
+@MainActor
+private func show(_ items: [NSMenuItem]) -> NSWindow {
+	let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 300), styleMask: [], backing: .buffered, defer: true)
+	window.isReleasedWhenClosed = false
+	for item in items { item.view.map { window.contentView?.addSubview($0) } }
+	return window
+}
+
 @MainActor @Suite struct SessionCardItemsTests {
 	@Test func theCardIsAStackOfItemsInTheMenu() throws {
 		let fixture = try ItemsFixture(states: [.working, .yourTurn], cwds: ["/tmp/one", "/tmp/one"])
@@ -142,6 +407,7 @@ private struct ItemsFixture {
 		#expect(submenu.items.map(\.isEnabled) == [false, true, true, true, true, true, true])
 		// The card keeps its rows.
 		#expect(fixture.menu.items.count == 5)
+		fixture.items.silenceMenu.openChoices()
 		fixture.items.silenceMenu.toggle(on: item)
 		#expect(item.submenu == nil)
 		// The header of the card is no row of a session.
@@ -170,6 +436,7 @@ private struct ItemsFixture {
 		fixture.items.sync()
 		#expect(fixture.items.model.silenceEnds == [session.id: end])
 		// The choices of a silent session name the end of the silence and can end it.
+		fixture.items.silenceMenu.openChoices()
 		fixture.items.silenceMenu.toggle(on: item)
 		fixture.items.silenceMenu.toggle(on: item)
 		let submenu = try #require(item.submenu)
@@ -271,6 +538,8 @@ private struct ItemsFixture {
 	@Test func aNewSessionAddsAnItemBelowTheOthers() throws {
 		let fixture = try ItemsFixture(states: [.yourTurn])
 		let old = fixture.items.items
+		let window = show(old)
+		defer { window.close() }
 		let title = String(repeating: "long title ", count: 20)
 		try fixture.sessions.set(.working, session: 1, cwd: "/tmp/project-0", title: title)
 		fixture.items.sync()
@@ -355,5 +624,123 @@ private struct ItemsFixture {
 		fixture.items.add(to: menu)
 		#expect(menu.items.count == 3)
 		#expect(menu.items.elementsEqual(fixture.items.items) { $0 === $1 })
+	}
+}
+
+/// The two session cards of a menu for the sessions of a ``SessionCardFixture``: the card of the menu with one more item
+/// below it, and the card without a header in a submenu, like the flyout. They share the silence choices.
+@MainActor
+private struct TwoCardsFixture {
+	let sessions: SessionCardFixture
+	let silenceMenu = SilenceMenu()
+	let top: SessionCardItems
+	let rest: SessionCardItems
+	let menu = NSMenu()
+	let submenu = NSMenu()
+	let below = NSMenuItem(title: "Below", action: nil, keyEquivalent: "")
+
+	/// Beta works and Alpha waits for you, both in the same project.
+	init() throws {
+		sessions = try SessionCardFixture(states: [])
+		try sessions.set(.yourTurn, session: 0, cwd: "/tmp/one", title: "Alpha")
+		try sessions.set(.working, session: 1, cwd: "/tmp/one", title: "Beta")
+		top = SessionCardItems(store: sessions.store, setup: sessions.setup, clock: MenuClock(), silenceMenu: silenceMenu, open: { _ in })
+		rest = SessionCardItems(store: sessions.store, setup: sessions.setup, clock: MenuClock(), silenceMenu: silenceMenu, open: { _ in },
+			hasHeader: false)
+		top.add(to: menu)
+		menu.addItem(below)
+		rest.add(to: submenu)
+	}
+
+	func sync() {
+		top.sync()
+		rest.sync()
+	}
+}
+
+@MainActor @Suite struct TwoSessionCardsTests {
+	@Test func bothCardsShowAllSessions() throws {
+		let fixture = try TwoCardsFixture()
+		#expect(fixture.menu.items.map(\.title) == ["", "Beta", "Alpha", "Below"])
+		// The card of the submenu has no header, so its first row is the top of the card.
+		#expect(fixture.submenu.items.map(\.title) == ["Beta", "Alpha"])
+		#expect(fixture.rest.items.map(\.isEnabled) == [true, true])
+		#expect(!fixture.submenu.autoenablesItems)
+		// A new session gets a row in both cards.
+		try fixture.sessions.set(.asksYou, session: 2, cwd: "/tmp/one", title: "Gamma")
+		fixture.sync()
+		#expect(fixture.menu.items.map(\.title) == ["", "Gamma", "Beta", "Alpha", "Below"])
+		#expect(fixture.submenu.items.map(\.title) == ["Gamma", "Beta", "Alpha"])
+		// Without sessions, the card of the submenu keeps one item with the text.
+		for id in ["session-0", "session-1", "session-2"] { fixture.sessions.store.hide(id) }
+		fixture.sync()
+		#expect(fixture.rest.model.parts == [.init(content: .empty(hasHidden: true), isLast: true)])
+		#expect(fixture.submenu.items.map(\.isEnabled) == [false])
+	}
+
+	@Test func aClosedSubmenuGivesEachViewTheSizeOfItsPart() throws {
+		let fixture = try TwoCardsFixture()
+		let sizes = { fixture.rest.items.map { $0.view?.frame.size } }
+		// The sizes of the same parts in a new menu.
+		let fresh = {
+			let card = SessionCardItems(store: fixture.sessions.store, setup: fixture.sessions.setup, clock: MenuClock(), open: { _ in },
+				hasHeader: false)
+			card.add(to: NSMenu())
+			return card.items.map { $0.view?.frame.size }
+		}
+		let title = String(repeating: "long title ", count: 20)
+		let short = try #require(sizes().first??.width)
+		// A session with a long title takes the place of both sessions.
+		fixture.sessions.store.hide("session-0")
+		fixture.sessions.store.hide("session-1")
+		try fixture.sessions.set(.working, session: 2, cwd: "/tmp/one", title: title)
+		fixture.sync()
+		#expect(fixture.rest.model.parts.compactMap(\.session).map(\.id) == ["session-2"])
+		#expect(sizes() == fresh())
+		#expect(sizes().allSatisfy { ($0?.width ?? 0) > short })
+		// The text takes the place of the row.
+		fixture.sessions.store.hide("session-2")
+		fixture.sync()
+		#expect(fixture.rest.model.parts.map(\.content) == [.empty(hasHidden: true)])
+		#expect(sizes() == fresh())
+		let text = try #require(sizes().first??.width)
+		// Two sessions with long titles start to work. The view of the text shows the first one now.
+		try fixture.sessions.set(.working, session: 3, cwd: "/tmp/one", title: title)
+		try fixture.sessions.set(.working, session: 4, cwd: "/tmp/one", title: title)
+		fixture.sync()
+		#expect(sizes().count == 2)
+		#expect(sizes() == fresh())
+		#expect(sizes().allSatisfy { ($0?.width ?? 0) > text })
+	}
+
+	@Test func aRowOfTheSubmenuHasItsSilenceChoices() throws {
+		let fixture = try TwoCardsFixture()
+		let item = fixture.rest.items[0]
+		fixture.silenceMenu.toggle(on: item)
+		#expect(item.submenu?.items.first?.title == "Silence This Session")
+		fixture.silenceMenu.choose(try #require(item.submenu?.items.first { $0.title == "For 30 Minutes" }))
+		#expect(Array(fixture.sessions.store.silences.keys) == ["session-1"])
+		// A row of the menu takes the choices away from the row of the submenu.
+		fixture.silenceMenu.toggle(on: fixture.top.items[1])
+		#expect(item.submenu == nil)
+		#expect(fixture.top.items[1].submenu != nil)
+		fixture.silenceMenu.close()
+		#expect(fixture.top.items[1].submenu == nil)
+	}
+
+	@Test func eachCardHasItsOwnHighlight() throws {
+		let fixture = try TwoCardsFixture()
+		fixture.rest.highlight(fixture.rest.items[0])
+		#expect(fixture.rest.model.highlightedSlot == 0)
+		#expect(fixture.top.model.highlightedSlot == nil)
+		#expect(!fixture.top.model.hasHighlight)
+		fixture.top.highlight(fixture.top.items[1])
+		#expect(fixture.top.model.highlightedSlot == 1)
+		#expect(fixture.rest.model.highlightedSlot == 0)
+		// The menu highlights the row that opens the submenu.
+		fixture.top.highlight(fixture.below)
+		#expect(fixture.top.model.highlightedSlot == nil)
+		#expect(fixture.rest.model.highlightedSlot == 0)
+		#expect((fixture.rest.items[0].view as? MenuItemKeyView)?.takesKeys == true)
 	}
 }
