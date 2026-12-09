@@ -90,6 +90,24 @@ private func waiting(_ messages: [SlackSearchMessage]) -> [SlackWaiting] {
 		#expect(message?.mentionsYou == false)
 	}
 
+	@Test func yourReactionAnswersTheMessageAndTheOlderOnes() {
+		var reacted = message(1)
+		reacted.hasYourReaction = true
+		#expect(waiting([message(0), reacted]).isEmpty)
+		// The mark stays for a duplicate of another search.
+		#expect(waiting([message(1), reacted]).isEmpty)
+		#expect(waiting([reacted, message(1)]).isEmpty)
+		#expect(waiting([reacted, message(2)]).map(\.ts) == [ts(2)])
+		// A reaction in a thread answers nothing outside of it.
+		var inThread = message(1, thread: ts(0))
+		inThread.hasYourReaction = true
+		#expect(waiting([message(0), inThread]).map(\.ts) == [ts(0)])
+		var unread = message(0, channel: "C1", text: "ok")
+		unread.isUnread = true
+		unread.hasYourReaction = true
+		#expect(waiting([unread]).isEmpty)
+	}
+
 	@Test func unreadMarkStaysForADuplicate() {
 		var unread = message(0, channel: "C1", text: "ok")
 		unread.isUnread = true
@@ -165,7 +183,7 @@ private func waiting(_ messages: [SlackSearchMessage]) -> [SlackWaiting] {
 /// A Slack workspace for ``SlackReplies``: the user U1, Mui as U2, the DM matches of `to:me`, and the matches of
 /// `in:#general` with the read mark of the channel.
 private func slackAnswer(to request: URLRequest, toMe: [[String: Any]], general: [[String: Any]] = [], alarm: [[String: Any]] = [],
-	merge: [[String: Any]] = [],
+	merge: [[String: Any]] = [], reacted: [[String: Any]] = [],
 	lastRead: String? = nil,
 	queries: Locked<[String]>) -> (Data, Int) {
 	let components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
@@ -177,6 +195,7 @@ private func slackAnswer(to request: URLRequest, toMe: [[String: Any]], general:
 		["ok": true, "members": [["id": "U1", "name": "nils"], ["id": "U2", "name": "mui", "profile": ["display_name": "Mui"]]]]
 	case "/api/search.messages":
 		["ok": true, "messages": ["matches": (query["query"] ?? "").hasPrefix("to:me") ? toMe
+			: (query["query"] ?? "").hasPrefix("hasmy:reaction") ? reacted
 			: (query["query"] ?? "").hasPrefix("in:#general") ? general
 			: (query["query"] ?? "").hasPrefix("in:#feueralarm") ? alarm
 			: (query["query"] ?? "").hasPrefix("in:#bitbucket-merge-watch") ? merge : [], "paging": ["pages": 1]]]
@@ -214,6 +233,19 @@ private func mergeMatch(_ minute: Double) -> [String: Any] {
 }
 
 @MainActor @Suite struct SlackRepliesStoreTests {
+	@Test func reactionOfYoursRemovesTheConversation() async {
+		let reacted = Locked<[[String: Any]]>([])
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [dmMatch(1)], reacted: reacted.update { $0 }, queries: Locked([])) }
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base.addingTimeInterval(3600) },
+			calendar: utcCalendar)
+		await replies.refresh()
+		#expect(replies.shown.count == 1)
+
+		reacted.update { $0 = [dmMatch(1)] }
+		await replies.refresh()
+		#expect(replies.shown.isEmpty)
+	}
+
 	@Test func unreadMergeIsInTheListButRemindsOfNothing() async {
 		let lastRead = Locked<String?>(ts(0))
 		let toMe = Locked([dmMatch(1)])
@@ -300,7 +332,7 @@ private func mergeMatch(_ minute: Double) -> [String: Any] {
 		#expect(replies.failure == nil)
 		#expect(replies.shown.map(\.user) == ["Mui"])
 		#expect(queries.update { $0 } == ["with:<@U1> is:thread after:2027-01-07", "<@U1> after:2027-01-07", "to:me after:2027-01-07",
-			"from:<@U1> after:2027-01-07", "in:#bitbucket-merge-watch after:2027-01-07", "in:#feueralarm after:2027-01-07", "in:#general after:2027-01-07"])
+			"from:<@U1> after:2027-01-07", "hasmy:reaction after:2027-01-07", "in:#bitbucket-merge-watch after:2027-01-07", "in:#feueralarm after:2027-01-07", "in:#general after:2027-01-07"])
 
 		replies.hide(replies.shown[0])
 		#expect(replies.shown.isEmpty)

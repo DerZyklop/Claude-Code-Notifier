@@ -194,6 +194,8 @@ dark outline.
 
 - **Waits for you:** a conversation of yours in which a person wrote after your last message. A message of a bot does not count.
 - **Yours:** a DM or a group DM, a thread with a message of yours, or a message that mentions you.
+- **Reaction:** an emoji reaction of yours on a message answers it, and the older messages of its conversation. This
+  also holds for an unread message in #general, #feueralarm and #bitbucket-merge-watch.
 - **Answered:** a later message of yours in the same thread. Outside threads, a later message of yours anywhere in the DM
   counts too, and in a channel, a later message of yours outside threads.
 - **No reply needed:** a message with fewer than 15 characters and no »?«, for example »ok« or »merged«.

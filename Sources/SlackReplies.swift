@@ -27,6 +27,8 @@ struct SlackSearchMessage: Equatable {
 	var isAlarm = false
 	/// A message in a channel of ``SlackReplies/mergeChannels``.
 	var isMerge = false
+	/// The message has a reaction of the user.
+	var hasYourReaction = false
 }
 
 /// A conversation in Slack that waits for your reply: its messages of others after your last message.
@@ -58,6 +60,7 @@ struct SlackWaiting: Equatable {
 /// - Yours: a DM or a group DM, a thread with a message of you, or a conversation that mentions you.
 /// - A conversation: a thread, the messages of a DM outside threads, or a message in a channel with its thread.
 /// - A short message without »?«, e.g. »ok« or »merged«, needs no reply.
+/// - A reaction of yours answers the message and the older messages of its conversation, also an unread one.
 /// - A message in a channel of ``unreadChannels`` also waits until the user reads it in Slack, also a short one and
 ///   one of a bot.
 /// - A message in a channel of ``alarmChannels`` waits in the same way, and it is as important as an important
@@ -277,16 +280,19 @@ final class SlackReplies: ObservableObject {
 
 	// MARK: - Rules
 
-	/// The messages of four searches: the threads with you, the mentions of you, your DMs, and your own messages. The
+	/// The messages of five searches: the threads with you, the mentions of you, your DMs, your own messages, and the
+	/// messages with a reaction of yours. The
 	/// searches overlap, so a message can come more than once. One more search for each channel of ``unreadChannels``,
 	/// ``alarmChannels`` and ``mergeChannels`` adds its unread messages, see ``unread(in:_:me:users:since:calendar:)``.
 	nonisolated static func search(_ slack: Slack, me: String, users: [String: Slack.User], since start: Date, calendar: Calendar)
 		async throws -> [SlackSearchMessage] {
 		var messages: [SlackSearchMessage] = []
-		for query in ["with:<@\(me)> is:thread", "<@\(me)>", "to:me", "from:<@\(me)>"] {
+		for query in ["with:<@\(me)> is:thread", "<@\(me)>", "to:me", "from:<@\(me)>", "hasmy:reaction"] {
 			let isInYourThread = query.hasPrefix("with:")
+			let hasYourReaction = query.hasPrefix("hasmy:")
 			for found in try await slack.search(query, since: start, calendar: calendar, maxPages: maxPages).matches {
-				if let message = message(found.match, time: found.time, me: me, users: users, isInYourThread: isInYourThread) {
+				if var message = message(found.match, time: found.time, me: me, users: users, isInYourThread: isInYourThread) {
+					message.hasYourReaction = hasYourReaction
 					messages.append(message)
 				}
 			}
@@ -377,6 +383,7 @@ final class SlackReplies: ObservableObject {
 				unique[key]?.isUnread = old.isUnread || message.isUnread
 				unique[key]?.isAlarm = old.isAlarm || message.isAlarm
 				unique[key]?.isMerge = old.isMerge || message.isMerge
+				unique[key]?.hasYourReaction = old.hasYourReaction || message.hasYourReaction
 			} else {
 				unique[key] = message
 			}
@@ -387,6 +394,8 @@ final class SlackReplies: ObservableObject {
 			else { return nil }
 			let open = messages.filter { message in
 				guard message.userID != me else { return false }
+				// A reaction of yours answers the message and the older ones of the conversation.
+				if messages.contains(where: { $0.hasYourReaction && $0.time >= message.time }) { return false }
 				return message.isUnread || !message.isBot && needsReply(message.text) && !mine.contains { answers($0, message) }
 			}.sorted { $0.time < $1.time }
 			guard let newest = open.last else { return nil }
