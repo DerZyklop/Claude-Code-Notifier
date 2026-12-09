@@ -34,8 +34,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	private var appearanceObservation: NSKeyValueObservation?
 	/// Catches the ⌥-click and the right-click on the icon before the menu opens, see ``handleClick(_:)``.
 	private var clickMonitor: Any?
-	/// Updates the icon at the end of silent mode for a time, see ``scheduleSilentEnd()``.
-	private var silentEnd: (date: Date, timer: Timer)?
+	/// Updates the icon when the countdown of silent mode changes or ends, see ``scheduleSilentUpdate(at:)``.
+	private var silentUpdate: (date: Date, timer: Timer)?
 
 	override init() {
 		super.init()
@@ -81,7 +81,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	/// without a ring, see ``SlackReplies``. An alarm of Slack holds the red ring like an important session, see
 	/// ``SlackReplies/holdsRing``. A silenced conversation does not repeat the sound and does not count in the bubble.
 	/// The simulation of the setup window adds its signals to the icon and the lights, see ``LightSimulation``. In silent
-	/// mode, all parts are gray and nothing rings, see ``SilentMode``.
+	/// mode, all parts are gray and nothing rings, see ``SilentMode``. Silent mode for a time puts the minutes until its
+	/// end left of the wave.
 	private func updateIcon() {
 		guard let button = statusItem.button else { return }
 		let sessions = SessionStore.shared.sessions.values
@@ -102,9 +103,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		attention.track(asking: Set(sessions.filter { $0.state == .asksYou }.map(\.id)))
 		let isDark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
 		let isSilent = SilentMode.isOn()
-		scheduleSilentEnd()
+		let countdown = SilentMode.end().map { SilentMode.countdown(to: $0) }
+		scheduleSilentUpdate(at: countdown?.next)
 		let tint = isSilent ? Self.tint(isDark: isDark) : nil
-		let layout = Self.layout(working: working, waiting: waiting, hasUnread: hasUnread)
+		let layout = Self.layout(working: working, waiting: waiting, hasUnread: hasUnread, countdown: countdown?.text)
 
 		let image = icon(layout: layout, isDark: isDark, tint: tint)
 		if button.image !== image { button.image = image }
@@ -135,7 +137,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		spinner.glow(with: attention)
 	}
 
-	/// An ⌥-click on the icon turns silent mode on or off, see ``SilentMode``. A right-click or a ⌃-click opens the
+	/// An ⌥-click on the icon turns silent mode on for ``SilentMode/clickDuration``, or off, see ``SilentMode``. A right-click or a ⌃-click opens the
 	/// menu of silent mode, see ``silentMenu()``.
 	/// - Returns: Whether the click was one of these, so that it does not open the main menu.
 	private func handleClick(_ event: NSEvent) -> Bool {
@@ -148,7 +150,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			return true
 		}
 		guard SilentMode.toggles(with: event.modifierFlags) else { return false }
-		SilentMode.toggle()
+		SilentMode.toggle(for: SilentMode.clickDuration)
 		updateIcon()
 		return true
 	}
@@ -181,21 +183,21 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		updateIcon()
 	}
 
-	/// Starts a timer for the end of silent mode for a time, so that the icon and the lights lose the gray at once.
-	private func scheduleSilentEnd() {
-		let end = SilentMode.end()
-		guard end != silentEnd?.date else { return }
-		silentEnd?.timer.invalidate()
-		silentEnd = end.map { end in
-			let timer = Timer(fire: end, interval: 0, repeats: false) { [weak self] _ in
+	/// Starts a timer for `date`, the time when the countdown of silent mode changes or ends, so that the icon shows
+	/// the new minutes and loses the gray at once.
+	private func scheduleSilentUpdate(at date: Date?) {
+		guard date != silentUpdate?.date else { return }
+		silentUpdate?.timer.invalidate()
+		silentUpdate = date.map { date in
+			let timer = Timer(fire: date, interval: 0, repeats: false) { [weak self] _ in
 				Task { @MainActor in
-					self?.silentEnd = nil
+					self?.silentUpdate = nil
 					self?.updateIcon()
 				}
 			}
 			// The `common` modes include the one the run loop uses while a menu is open.
 			RunLoop.main.add(timer, forMode: .common)
-			return (end, timer)
+			return (date, timer)
 		}
 	}
 
@@ -216,16 +218,17 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		var waveStart = 0.0
 		/// The dot of an unread report.
 		var dotCenterX: Double?
+		/// The minutes until silent mode ends, e.g. »30m«, see ``SilentMode/countdown(to:at:)``.
+		var countdown: String?
+		var countdownCenterX: Double?
 	}
 
 	static let dotDiameter = 8.0
 
-	static func layout(working: Int, waiting: Int, hasUnread: Bool = false) -> IconLayout {
+	/// - Parameter countdown: The minutes until silent mode ends. They go left of the wave. They take the place of the
+	///   dot when the icon has no room for both.
+	static func layout(working: Int, waiting: Int, hasUnread: Bool = false, countdown: String? = nil) -> IconLayout {
 		var layout = IconLayout(working: min(working, 10), waiting: min(waiting, 10))
-		if hasUnread {
-			layout.dotCenterX = 1 + dotDiameter / 2
-			layout.waveStart = 1 + dotDiameter + gap
-		}
 		var right = iconWidth
 		if waiting > 0 {
 			right -= bubbleWidth
@@ -238,10 +241,33 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			right -= width + 2 * gap
 		}
 		layout.waveEnd = right
+		var left = 0.0
+		let countdownSpace = countdown.map { countdownWidth($0) + gap } ?? 0
+		if hasUnread && 1 + dotDiameter + gap + countdownSpace <= max(right, 1 + dotDiameter + gap) {
+			layout.dotCenterX = 1 + dotDiameter / 2
+			left = 1 + dotDiameter + gap
+		}
+		if let countdown {
+			layout.countdown = countdown
+			layout.countdownCenterX = left + (countdownSpace - gap) / 2
+			left += countdownSpace
+		}
+		layout.waveStart = min(left, max(right, 0))
 		return layout
 	}
 
 	static let bubbleWidth = bubble(count: 1).size.width
+
+	private static func countdownLine(_ text: String, color: NSColor) -> CTLine {
+		let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+		return CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color]))
+	}
+
+	/// The width of the countdown. Each digit counts as a »0«, so that the wave keeps its length from minute to minute.
+	static func countdownWidth(_ text: String) -> Double {
+		let zeros = String(text.map { $0.isNumber ? "0" : $0 })
+		return CTLineGetBoundsWithOptions(countdownLine(zeros, color: .black), .useGlyphPathBounds).width.rounded(.up)
+	}
 
 	/// The menu bar color, for the number.
 	static func textColor(isDark: Bool) -> NSColor {
@@ -265,18 +291,26 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		NSColor(white: isDark ? 0.5 : 0.3, alpha: 1)
 	}
 
-	/// The number and the dot in one image, above which ``Spinner`` draws the wave and ``AttentionBubble`` the bubble. The image
+	/// The number, the dot and the countdown of silent mode in one image, above which ``Spinner`` draws the wave and ``AttentionBubble`` the bubble. The image
 	/// keeps the height of the bubble, so the parts stay centered. It cannot be a template image, because the number
 	/// must match the colors of the layers, so it colors the number itself.
 	/// - Parameter tint: The color of the dot in silent mode, see ``SilentMode``.
 	private func icon(layout: IconLayout, isDark: Bool, tint: NSColor?) -> NSImage {
 		let cacheKey = "\(layout)-\(isDark)-\(tint != nil)"
 		if let image = iconCache[cacheKey] { return image }
+		// Each minute of the countdown adds an icon.
+		if iconCache.count > 200 { iconCache.removeAll() }
 		let height = max(18, Self.bubble(count: 1).size.height)
 		let color = Self.textColor(isDark: isDark)
 		let image = NSImage(size: NSSize(width: Self.iconWidth, height: height), flipped: false) { rect in
 			if let x = layout.numberCenterX {
 				Spinner.drawCount(layout.working, at: NSPoint(x: x, y: rect.midY), color: color, prefix: Self.workingPrefix)
+			}
+			if let text = layout.countdown, let x = layout.countdownCenterX, let context = NSGraphicsContext.current?.cgContext {
+				let line = Self.countdownLine(text, color: color)
+				let outline = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+				context.textPosition = CGPoint(x: x - outline.midX, y: rect.midY - outline.midY)
+				CTLineDraw(line, context)
 			}
 			if let x = layout.dotCenterX {
 				(tint ?? Spinner.reportColor).setFill()

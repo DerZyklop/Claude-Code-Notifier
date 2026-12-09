@@ -270,7 +270,7 @@ final class AttentionBubble {
 }
 
 /// Silent mode: no sound, no red ring, and the icon in gray, see ``StatusMenu/tint(isDark:)``. The waves keep their
-/// movement. ⌥-click on the icon turns it on and off. The right-click menu of the icon turns it on for a time, see
+/// movement. ⌥-click on the icon turns it on for a time, see ``clickDuration``, and off. The right-click menu of the icon turns it on for a time, see
 /// ``menuDuration`` and ``durations``. It stays on after a restart of the app.
 enum SilentMode {
 	/// The times of the right-click menu, in seconds, with their titles.
@@ -284,6 +284,16 @@ enum SilentMode {
 	static func end(in defaults: UserDefaults = .standard, at now: Date = Date()) -> Date? {
 		(defaults.object(forKey: SettingsKey.silentUntil) as? Date).flatMap { $0 > now ? $0 : nil }
 	}
+
+	/// The time until `end` for the icon, in minutes and rounded up, e.g. »30m«, and the time when this text changes.
+	/// It has no seconds, so that the icon stays calm.
+	static func countdown(to end: Date, at now: Date = Date()) -> (text: String, next: Date) {
+		let minutes = max(1, Int((end.timeIntervalSince(now) / 60).rounded(.up)))
+		return ("\(minutes)m", end.addingTimeInterval(-Double(minutes - 1) * 60))
+	}
+
+	/// The time of an ⌥-click on the icon, in seconds.
+	static let clickDuration: TimeInterval = 3600
 
 	/// The time of the first item of the right-click menu, in seconds.
 	static let menuDuration: TimeInterval = 1800

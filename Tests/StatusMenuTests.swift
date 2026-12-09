@@ -67,6 +67,29 @@ private func isClose(_ a: [Double], _ b: [Double]) -> Bool {
 			== StatusMenu.IconLayout(working: 1, waiting: 1, waveEnd: 70 - bubble - 2, bubbleX: 70 - bubble))
 	}
 
+	@Test func countdownGoesLeftOfTheWave() {
+		let width = StatusMenu.countdownWidth("30m")
+		#expect(StatusMenu.layout(working: 0, waiting: 0, countdown: "30m") == StatusMenu.IconLayout(
+			working: 0, waiting: 0, waveEnd: 70, waveStart: width + 2, countdown: "30m", countdownCenterX: width / 2))
+	}
+
+	@Test func countdownGoesRightOfTheDot() {
+		let width = StatusMenu.countdownWidth("30m")
+		#expect(StatusMenu.layout(working: 0, waiting: 0, hasUnread: true, countdown: "30m") == StatusMenu.IconLayout(
+			working: 0, waiting: 0, waveEnd: 70, waveStart: 11 + width + 2, dotCenterX: 5, countdown: "30m", countdownCenterX: 11 + width / 2))
+	}
+
+	@Test func countdownKeepsItsWidthFromMinuteToMinute() {
+		#expect(StatusMenu.countdownWidth("11m") == StatusMenu.countdownWidth("28m"))
+	}
+
+	@Test func countdownTakesThePlaceOfTheDotInAFullIcon() {
+		let layout = StatusMenu.layout(working: 10, waiting: 2, hasUnread: true, countdown: "30m")
+		#expect(layout.dotCenterX == nil)
+		#expect(layout.countdownCenterX == StatusMenu.countdownWidth("30m") / 2)
+		#expect(layout.waveStart <= layout.waveEnd)
+	}
+
 	@Test func numberGoesLeftOfTheBubble() {
 		let bubble = StatusMenu.bubbleWidth
 		let number = Spinner.countWidth(3, prefix: StatusMenu.workingPrefix)

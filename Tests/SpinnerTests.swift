@@ -809,6 +809,21 @@ private let stillColor = NSColor(srgbRed: 0.2, green: 0.4, blue: 0.6, alpha: 1)
 		#expect(SilentMode.end(in: defaults, at: now.addingTimeInterval(900)) == nil)
 	}
 
+	@Test func countdownShowsFullMinutesAndRoundsUp() {
+		let now = Date(timeIntervalSince1970: 1_000_000)
+		#expect(SilentMode.countdown(to: now.addingTimeInterval(1800), at: now).text == "30m")
+		#expect(SilentMode.countdown(to: now.addingTimeInterval(1799), at: now).text == "30m")
+		#expect(SilentMode.countdown(to: now.addingTimeInterval(1740), at: now).text == "29m")
+		#expect(SilentMode.countdown(to: now.addingTimeInterval(5), at: now).text == "1m")
+	}
+
+	@Test func countdownChangesAtTheNextFullMinuteAndAtTheEnd() {
+		let now = Date(timeIntervalSince1970: 1_000_000)
+		let end = now.addingTimeInterval(1790)
+		#expect(SilentMode.countdown(to: end, at: now).next == end.addingTimeInterval(-1740))
+		#expect(SilentMode.countdown(to: end, at: end.addingTimeInterval(-30)).next == end)
+	}
+
 	@Test func toggleTurnsSilentModeForATimeOff() {
 		let defaults = MemoryDefaults()
 		SilentMode.turnOn(for: 900, in: defaults)
