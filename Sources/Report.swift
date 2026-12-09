@@ -170,7 +170,7 @@ final class Report: ObservableObject {
 		/// The prompt with this name from the app bundle.
 		var prompt: (String) -> String?
 		var run: (Command) async -> CommandResult
-		/// A GET request. Returns the body and the HTTP status.
+		/// An HTTP request, e.g. a GET request. Returns the body and the HTTP status.
 		var get: (URLRequest) async throws -> (Data, Int)
 		var post: @MainActor (_ subtitle: String, _ identifier: String, _ title: String, _ body: String) -> Void
 		var removeNotifications: @MainActor ([String]) -> Void

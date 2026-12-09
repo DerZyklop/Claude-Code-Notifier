@@ -208,7 +208,7 @@ extension ReportFixture {
 		#expect(stats.contains("Started: 2026-10-27 07:00\nResult: Ready\nTotal: "))
 		// »Plans« depends on the plans folder of this machine.
 		#expect(fixture.report.steps.map(\.name).filter { $0 != "Plans" } == ["Git user name", "Local branches", "Git workspaces", "Remote branches",
-			"Bitbucket login", "Open pull requests", "Merges of other devs", "Sessions", "Jira", "Mentions", "Collect", "Claude run", "Render",
+			"Bitbucket login", "Open pull requests", "Merges of other devs", "⌛ in the PR titles", "Sessions", "Jira", "Mentions", "Collect", "Claude run", "Render",
 			"Write file"])
 		for name in fixture.report.steps.map(\.name) { #expect(stats.contains("| \(name) | ")) }
 	}
@@ -1193,13 +1193,10 @@ extension ReportFixture {
 
 	@Test(arguments: [
 		([:], false),
-		(["openTasks": ["task"]], true),
+		(["openTasks": ["task"]], false),
 		(["hasMergeConflict": true], true),
 		(["buildStatuses": [["state": "FAILED"], ["state": "SUCCESSFUL"]]], true),
-		(["newestComments": [["user": ["display_name": "Rui"]]]], true),
-		(["newestComments": [["user": ["display_name": "Nils"]], ["user": ["display_name": "Rui"]]]], false),
-		(["newestComments": [["user": ["display_name": "Pipeline", "type": "app_user"]], ["user": ["display_name": "Nils"]]]], false),
-		(["newestComments": [["user": ["display_name": "Pipeline", "type": "app_user"]], ["user": ["display_name": "Rui"]]]], true),
+		(["newestComments": [["user": ["display_name": "Rui"]]]], false),
 		(["participants": [["role": "REVIEWER", "approved": false, "state": "changes_requested"]]], true),
 		(["participants": [["role": "REVIEWER", "approved": true], ["role": "REVIEWER", "approved": false]]], false),
 		(["participants": [["role": "REVIEWER", "approved": true], ["role": "PARTICIPANT", "approved": false]]], true),

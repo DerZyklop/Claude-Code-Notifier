@@ -1,6 +1,7 @@
 import Foundation
 
-/// GET requests to the Bitbucket API of one repository, with the API token of the user.
+/// Requests to the Bitbucket API of one repository, with the API token of the user. Only the ⌛ signs in the titles of
+/// the pull requests of the user need a PUT request.
 struct Bitbucket {
 	static let emailVariable = "BITBUCKET_API_EMAIL"
 	static let tokenVariable = "BITBUCKET_API_TOKEN"
@@ -52,7 +53,7 @@ struct Bitbucket {
 			guard let page = url else { break }
 			var request = URLRequest(url: page)
 			request.setValue(authorization, forHTTPHeaderField: "Authorization")
-			let (data, status) = try await getWithRetry(request)
+			let (data, status) = try await withRetry(request)
 			guard status == 200 else { throw Failure.status(status) }
 			let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
 			values += json?["values"] as? [[String: Any]] ?? []
@@ -66,15 +67,41 @@ struct Bitbucket {
 	func accountID() async throws -> String {
 		var request = URLRequest(url: URL(string: "https://\(Self.host)/2.0/user?fields=account_id")!)
 		request.setValue(authorization, forHTTPHeaderField: "Authorization")
-		let (data, status) = try await getWithRetry(request)
+		let (data, status) = try await withRetry(request)
 		guard status == 200 else { throw Failure.status(status) }
 		guard let id = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["account_id"] as? String, !id.isEmpty
 		else { throw Failure.noAccountID }
 		return id
 	}
 
-	/// A second try covers a short network error, e.g. a stale connection after the Mac woke up.
-	private func getWithRetry(_ request: URLRequest) async throws -> (Data, Int) {
+	/// The object at `path` below the repository, e.g. `/pullrequests/12`.
+	func object(_ path: String) async throws -> [String: Any] {
+		try await send(URLRequest(url: url(path)))
+	}
+
+	/// Changes the object at `path` below the repository, and returns the changed object.
+	func put(_ path: String, body: [String: Any]) async throws -> [String: Any] {
+		var request = URLRequest(url: url(path))
+		request.httpMethod = "PUT"
+		request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+		request.httpBody = try JSONSerialization.data(withJSONObject: body)
+		return try await send(request)
+	}
+
+	private func url(_ path: String) -> URL { URL(string: "https://\(Self.host)/2.0/repositories/\(repository)\(path)")! }
+
+	/// The object in the answer to `request`.
+	private func send(_ request: URLRequest) async throws -> [String: Any] {
+		var request = request
+		request.setValue(authorization, forHTTPHeaderField: "Authorization")
+		let (data, status) = try await withRetry(request)
+		guard status == 200 else { throw Failure.status(status) }
+		return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+	}
+
+	/// A second try covers a short network error, e.g. a stale connection after the Mac woke up. A PUT request sends the
+	/// same values again, so a second try does no harm.
+	private func withRetry(_ request: URLRequest) async throws -> (Data, Int) {
 		do {
 			return try await get(request)
 		} catch is URLError {

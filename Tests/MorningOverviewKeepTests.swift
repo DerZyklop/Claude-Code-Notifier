@@ -274,13 +274,34 @@ import Testing
 	func aCommitOfTheUserAfterTheReviewedCommit(authors: [String], reviewed: String, expected: Bool) {
 		let hashes = ["aaaa111aaaa", "bbbb222bbbb", "cccc333cccc"]
 		let commits = zip(hashes, authors).map { hash, author in ["hash": hash, "author": ["raw": author]] as [String: Any] }
-		#expect(MorningOverview.hasCommit(of: "Nils", after: reviewed, in: commits) == expected)
+		let new = MorningOverview.newCommits(after: reviewed, in: commits)
+		#expect(new.contains { MorningOverview.isAuthor("Nils", of: $0) } == expected)
 	}
 
 	@Test func theDisplayNameOnBitbucketNamesTheUserToo() {
-		let commits: [[String: Any]] = [["hash": "aaaa111", "author": ["raw": "nn <nils@x.com>", "user": ["display_name": "Nils"]]]]
-		#expect(MorningOverview.hasCommit(of: "Nils", after: "0000000", in: commits))
-		#expect(!MorningOverview.hasCommit(of: "Rui", after: "0000000", in: commits))
+		let commit: [String: Any] = ["hash": "aaaa111", "author": ["raw": "nn <nils@x.com>", "user": ["display_name": "Nils"]]]
+		#expect(MorningOverview.isAuthor("Nils", of: commit))
+		#expect(!MorningOverview.isAuthor("Rui", of: commit))
+	}
+
+	/// A commit with the hash `hash` and the parents `parents`.
+	private func commit(_ hash: String, parents: [String]) -> [String: Any] {
+		["hash": hash, "parents": parents.map { ["hash": $0] }]
+	}
+
+	@Test func aMergeOfTheTargetBranchIsNoNewCommit() {
+		// `dddd` merges `dev`, whose commit is not in the pull request. `bbbb` merges `cccc` of the pull request.
+		let commits = [commit("dddd", parents: ["bbbb", "d3v0"]), commit("bbbb", parents: ["aaaa", "cccc"]),
+			commit("cccc", parents: ["aaaa"]), commit("aaaa", parents: ["0000"])]
+		#expect(MorningOverview.newCommits(after: "bbbb", in: commits).isEmpty)
+		#expect(MorningOverview.newCommits(after: "aaaa", in: commits).map { $0["hash"] as? String } == ["bbbb", "cccc"])
+	}
+
+	@Test func aListOfFullPagesCountsEachMerge() {
+		// Bitbucket can have more commits than the app reads, so the merged parent can be one of them.
+		let merge = commit("dddd", parents: ["bbbb", "d3v0"])
+		let commits = [merge] + (1..<MorningOverview.commitPages * 100).map { commit("c\($0)", parents: ["0000"]) }
+		#expect(MorningOverview.newCommits(after: "c1", in: commits).map { $0["hash"] as? String } == ["dddd"])
 	}
 
 	@Test func theNextActionOfAReviewThatIsNotNewGoesAway() {

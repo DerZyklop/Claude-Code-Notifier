@@ -62,6 +62,7 @@ enum MorningOverview {
 			"remoteBranches": remoteBranches]
 		var appData: [String: Any] = [:]
 		var pullRequests: [[String: Any]]
+		var changes: [String: LastChange] = [:]
 		let bitbucket: Bitbucket
 		do {
 			bitbucket = try await report.bitbucket()
@@ -74,10 +75,11 @@ enum MorningOverview {
 			lastOverview: lastOverviewBeforeToday(report))
 		async let mentions = mentions(bitbucket, since: mentionsStart)
 		do {
-			pullRequests = try await Self.pullRequests(bitbucket, me: me)
+			let counted = await withCountedChanges(try await Self.pullRequests(bitbucket, me: me), last: lastChanges(report),
+				bitbucket: bitbucket, me: me)
+			pullRequests = counted.pullRequests
+			changes = counted.changes
 			report.step("Open pull requests")
-			let now = system.now()
-			appData[staleKey] = ids(of: pullRequests.filter { isStale($0, now: now) })
 			appData[blockedKey] = ids(of: pullRequests.filter { ($0["title"] as? String)?.contains(blockedMark) == true })
 			let since = old.flatMap { Report.updated(in: $0, calendar: system.calendar) } ?? days(mergeDays, before: system.now())
 			appData[otherMergesSection] = try await otherMerges(bitbucket, me: me, since: since)
@@ -113,10 +115,24 @@ enum MorningOverview {
 		let reportIDs = Set(projectFacts.compactMap { $0["reviewedPullRequest"] as? Int })
 		let closedIDs = reportIDs.subtracting(ids(of: pullRequests)).sorted()
 		async let closedStates = closedStates(bitbucket, ids: closedIDs)
-		let reviews = await withoutCommitsOfOthers(newReviews(in: projectFiles, reviewsFolder: reviewsFolder, pullRequests: pullRequests, me: me),
+		let reviews = await withNewCommitsToReview(newReviews(in: projectFiles, reviewsFolder: reviewsFolder, pullRequests: pullRequests, me: me),
 			bitbucket, me: me)
 		appData[newReviewsKey] = reviews
 		pullRequests = withNewReviews(reviews, in: pullRequests)
+		let now = system.now()
+		let waitMarks = await withWaitMarks(CountedChanges(pullRequests: pullRequests, changes: changes), bitbucket: bitbucket, me: me,
+			now: now, calendar: system.calendar)
+		pullRequests = waitMarks.pullRequests
+		saveLastChanges(waitMarks.changes, report)
+		if !waitMarks.failures.isEmpty {
+			system.post(report.kind.title, waitMarksNotificationID, "No \(staleMark) in the PR titles", waitMarks.failures.joined(separator: "\n"))
+		}
+		report.step("\(staleMark) in the PR titles")
+		// An own pull request that waits for a reviewer gets the mark after a full workday, as its title.
+		appData[staleKey] = ids(of: pullRequests.filter { pullRequest in
+			waitsForReviewer(pullRequest, me: me) ? waitDays(of: pullRequest, me: me, now: now, calendar: system.calendar) > 0
+				: isStale(pullRequest, now: now)
+		})
 		data["pullRequests"] = pullRequests.map(withoutTasks)
 		appData[othersTurnKey] = ids(of: pullRequests.filter { $0["isMyTurn"] as? Bool == false })
 		let pullRequestStates = Dictionary(pullRequests.compactMap { pullRequest in (pullRequest["id"] as? Int).map { ($0, state(of: pullRequest)) } },
@@ -670,9 +686,11 @@ enum MorningOverview {
 	static let othersTurnKey = "othersTurn"
 	/// The sign before the link of a pull request where it is not the turn of the user.
 	static let othersTurnMark = "🏓"
-	/// The key of the IDs of the pull requests that nobody changed for ``staleTime``, in ``Report/Input/appData``.
+	/// The key of the IDs of the pull requests that nobody changed for ``staleTime``, in ``Report/Input/appData``. An own
+	/// pull request that waits for a reviewer is in it after one full workday, see ``waitDays(of:me:now:calendar:)``.
 	static let staleKey = "stale"
-	/// The sign before the link of a pull request that nobody changed for ``staleTime``.
+	/// The sign before the link of a pull request in ``staleKey``. An own pull request that waits for a reviewer also gets
+	/// it at the start of its title on Bitbucket, once for each workday.
 	static let staleMark = "⌛"
 	/// The time without a change after which a pull request gets ``staleMark``.
 	static let staleTime: TimeInterval = 24 * 60 * 60
@@ -1988,30 +2006,43 @@ enum MorningOverview {
 	/// The most pages of commits that the app reads of a pull request, with 100 commits each.
 	static let commitPages = 3
 
-	/// `reviews` without the pull requests of the user where each commit after the reviewed commit is from another person:
-	/// the user does not review the commits of others on the user's own pull request. A pull request of another author
-	/// stays, and so does one whose commits Bitbucket does not give.
-	static func withoutCommitsOfOthers(_ reviews: [NewReview], _ bitbucket: Bitbucket, me: String) async -> [NewReview] {
+	/// `reviews` without the pull requests whose new commits (``newCommits(after:in:)``) need no new review:
+	/// - No new commit is left, e.g. because each one is a merge of `dev`.
+	/// - The pull request is of the user, and each new commit is from another person: the user does not review the
+	///   commits of others on the user's own pull request.
+	/// A pull request whose commits Bitbucket does not give stays.
+	static func withNewCommitsToReview(_ reviews: [NewReview], _ bitbucket: Bitbucket, me: String) async -> [NewReview] {
 		var result: [NewReview] = []
 		for review in reviews {
-			if review.section != "Their Open PRs",
-				let commits = try? await bitbucket.values("/pullrequests/\(review.id)/commits", query: ["pagelen": "100"],
-					fields: ["hash", "author.raw", "author.user.display_name"], maxPages: commitPages),
-				!commits.isEmpty, !hasCommit(of: me, after: review.reviewedCommit, in: commits) { continue }
+			if let commits = try? await bitbucket.values("/pullrequests/\(review.id)/commits", query: ["pagelen": "100"],
+				fields: ["hash", "parents.hash", "author.raw", "author.user.display_name"], maxPages: commitPages), !commits.isEmpty {
+				let new = newCommits(after: review.reviewedCommit, in: commits)
+				if new.isEmpty || review.section != "Their Open PRs" && !new.contains(where: { isAuthor(me, of: $0) }) { continue }
+			}
 			result.append(review)
 		}
 		return result
 	}
 
-	/// A commit of `me` is in `commits` before the commit `reviewed`. The commits come with the newest first, as Bitbucket
-	/// gives them. Without `reviewed` in `commits`, e.g. after a rebase, each commit counts. The author of a commit is
-	/// `me` by the name in the commit or by the display name of the Bitbucket user.
-	static func hasCommit(of me: String, after reviewed: String, in commits: [[String: Any]]) -> Bool {
-		commits.prefix { ($0["hash"] as? String)?.hasPrefix(reviewed) != true }.contains { commit in
-			let author = commit["author"] as? [String: Any]
-			let name = (author?["raw"] as? String).map { $0.prefix { $0 != "<" }.trimmingCharacters(in: .whitespaces) }
-			return name == me || (author?["user"] as? [String: Any])?["display_name"] as? String == me
+	/// The commits in `commits` before the commit `reviewed`, without the merges of the target branch, e.g. of `dev`.
+	/// The commits come with the newest first, as Bitbucket gives them. Without `reviewed` in `commits`, e.g. after a
+	/// rebase, each commit counts. Bitbucket gives only the commits that the target branch does not have. So a merge
+	/// commit whose merged parents are not in `commits` is a merge of the target branch. A list of ``commitPages`` full
+	/// pages can miss commits, so there each merge counts.
+	static func newCommits(after reviewed: String, in commits: [[String: Any]]) -> [[String: Any]] {
+		let hashes = Set(commits.compactMap { $0["hash"] as? String })
+		let isComplete = commits.count < commitPages * 100
+		return commits.prefix { ($0["hash"] as? String)?.hasPrefix(reviewed) != true }.filter { commit in
+			let parents = (commit["parents"] as? [[String: Any]] ?? []).compactMap { $0["hash"] as? String }
+			return !isComplete || parents.count < 2 || parents.dropFirst().contains(where: hashes.contains)
 		}
+	}
+
+	/// `me` is the author of `commit`, by the name in the commit or by the display name of the Bitbucket user.
+	static func isAuthor(_ me: String, of commit: [String: Any]) -> Bool {
+		let author = commit["author"] as? [String: Any]
+		let name = (author?["raw"] as? String).map { $0.prefix { $0 != "<" }.trimmingCharacters(in: .whitespaces) }
+		return name == me || (author?["user"] as? [String: Any])?["display_name"] as? String == me
 	}
 
 	/// The first commit hash after »reviewed commit« or »reviewed at« in the text of a review report, in lower case.
@@ -2285,7 +2316,7 @@ enum MorningOverview {
 	/// newest build states and merge conflict.
 	private static func pullRequests(_ bitbucket: Bitbucket, me: String) async throws -> [[String: Any]] {
 		let fields = ["id", "title", "draft", "author.display_name", "participants.role", "participants.approved", "participants.state",
-			"participants.user.display_name", "links.html.href", "comment_count", "task_count", "updated_on", "source.branch.name",
+			"participants.user.display_name", "participants.participated_on", "links.html.href", "comment_count", "task_count", "updated_on", "source.branch.name",
 			"source.commit.hash", "destination.branch.name"]
 		var pullRequests = try await bitbucket.values("/pullrequests", query: ["state": "OPEN", "pagelen": "50"], fields: fields)
 			.filter { !isDraftOfOthers($0, me: me) }
@@ -2612,20 +2643,15 @@ enum MorningOverview {
 	}
 
 	/// The user has the next step. In a pull request of another author, the author waits for the review of the user.
-	/// In a pull request of the user, it has an open task, a merge conflict, a
-	/// failed newest build, a request for changes, a newest comment of another person, or the approval of each reviewer.
-	/// A comment of an app, for example of the pipeline, does not count.
+	/// In a pull request of the user, it has a merge conflict, a failed newest build, a request for changes, or the
+	/// approval of each reviewer. A task or a comment of a reviewer does not pass the pull request to the user.
 	static func isMyTurn(_ pullRequest: [String: Any], me: String) -> Bool {
 		let participants = participants(of: pullRequest)
 		guard Bitbucket.isAuthor(of: pullRequest, me: me) else { return waitsForReview(pullRequest, me: me) }
 		let reviewers = participants.filter { $0["role"] as? String == "REVIEWER" }
-		let newestComment = (pullRequest["newestComments"] as? [[String: Any]])?
-			.first { ($0["user"] as? [String: Any])?["type"] as? String != "app_user" }
-		return (pullRequest["openTasks"] as? [Any])?.isEmpty == false
-			|| pullRequest["hasMergeConflict"] as? Bool == true
+		return pullRequest["hasMergeConflict"] as? Bool == true
 			|| (pullRequest["buildStatuses"] as? [[String: Any]])?.first?["state"] as? String == "FAILED"
 			|| participants.contains { $0["state"] as? String == "changes_requested" }
-			|| newestComment.map { userName(of: $0) != me } ?? false
 			|| (!reviewers.isEmpty && reviewers.allSatisfy { $0["approved"] as? Bool == true })
 	}
 }
