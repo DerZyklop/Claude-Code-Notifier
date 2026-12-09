@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A Slack conversation that waits for your reply, in the menu: who, where and how long ago, the start of the newest
-/// message below it, and »Done« on the right. An alarm has a red flame as its icon, see ``SlackReplies/alarmChannels``. Else the icon is a filled orange bubble, and an outline while the conversation is silent. A click on the row opens the message in Slack. The tooltip of the texts
+/// message below it, and »Done« on the right. An alarm has a red flame as its icon, see ``SlackReplies/alarmChannels``, and a merge has gray merge arrows, see ``SlackReplies/mergeChannels``. Else the icon is a filled orange bubble, and an outline while the conversation is silent. A click on the row opens the message in Slack. The tooltip of the texts
 /// shows all messages since your last one. A silent conversation shows a bell with the time until its silence ends,
 /// like a silent session. See ``SlackReplies``.
 struct SlackReplyRow: View {
@@ -21,12 +21,12 @@ struct SlackReplyRow: View {
 	var body: some View {
 		let silenceEnd = replies.silenceEnd(of: item)
 		HStack(spacing: 8) {
-			Image(systemName: item.isAlarm ? "flame.fill" : silenceEnd == nil ? "bubble.left.fill" : "bubble.left")
-				.foregroundStyle(item.isAlarm ? AnyShapeStyle(.red) : silenceEnd == nil ? AnyShapeStyle(Color(nsColor: AttentionBubble.color)) : AnyShapeStyle(.secondary))
+			Image(systemName: item.isAlarm ? "flame.fill" : item.isMerge ? "arrow.triangle.merge" : silenceEnd == nil ? "bubble.left.fill" : "bubble.left")
+				.foregroundStyle(item.isAlarm ? AnyShapeStyle(.red) : item.isMerge || silenceEnd != nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(nsColor: AttentionBubble.color)))
 			VStack(alignment: .leading, spacing: 1) {
 				Text(title)
 					.lineLimit(1)
-				Text((item.texts.last ?? "").split(whereSeparator: \.isNewline).joined(separator: " "))
+				Text(SlackReplies.summary(of: item))
 					.font(.system(size: NSFont.smallSystemFontSize))
 					.foregroundStyle(.secondary)
 					.lineLimit(1)

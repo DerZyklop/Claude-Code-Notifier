@@ -70,6 +70,26 @@ private func waiting(_ messages: [SlackSearchMessage]) -> [SlackWaiting] {
 		#expect(waiting([short, mine(2, channel: "C1")]).count == 1)
 	}
 
+	@MainActor @Test func mergeComesLastAndHasItsFirstLineAsTitle() {
+		var merge = message(5, user: "B1", channel: "C1", text: "@Mui merged pull request #12\nPLANO-1 Fix the list\n`feature/x` → `dev`")
+		merge.isMerge = true
+		merge.isUnread = true
+		let items = waiting([message(0), merge])
+		#expect(items.map(\.isMerge) == [false, true])
+		#expect(SlackReplies.title(of: items[1], now: base.addingTimeInterval(2 * 3600 + 300)) == "@Mui merged pull request #12 · 2h")
+		#expect(SlackReplies.summary(of: items[1]) == "PLANO-1 Fix the list `feature/x` → `dev`")
+		#expect(SlackReplies.summary(of: items[0]) == "Can you look at my PR, please?")
+	}
+
+	@Test func messageWithoutTextHasTheTextOfItsAttachments() {
+		let match: [String: Any] = ["ts": "1.0", "user": "U9", "channel": ["id": "C1", "name": "merges"], "text": "", "permalink": "p",
+			"attachments": [["fallback": "@Mui merged pull request #12", "pretext": "<https://x.slack.com/messages/@U1|@Nils>",
+				"text": "<https://bitbucket.org/pr/12|*PLANO-1 Fix the list*>\n`feature/x` → `dev`"]]]
+		let message = SlackReplies.message(match, time: base, me: me, users: [:])
+		#expect(message?.text == "@Mui merged pull request #12\nPLANO-1 Fix the list\n`feature/x` → `dev`")
+		#expect(message?.mentionsYou == false)
+	}
+
 	@Test func unreadMarkStaysForADuplicate() {
 		var unread = message(0, channel: "C1", text: "ok")
 		unread.isUnread = true
@@ -145,6 +165,7 @@ private func waiting(_ messages: [SlackSearchMessage]) -> [SlackWaiting] {
 /// A Slack workspace for ``SlackReplies``: the user U1, Mui as U2, the DM matches of `to:me`, and the matches of
 /// `in:#general` with the read mark of the channel.
 private func slackAnswer(to request: URLRequest, toMe: [[String: Any]], general: [[String: Any]] = [], alarm: [[String: Any]] = [],
+	merge: [[String: Any]] = [],
 	lastRead: String? = nil,
 	queries: Locked<[String]>) -> (Data, Int) {
 	let components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
@@ -157,7 +178,8 @@ private func slackAnswer(to request: URLRequest, toMe: [[String: Any]], general:
 	case "/api/search.messages":
 		["ok": true, "messages": ["matches": (query["query"] ?? "").hasPrefix("to:me") ? toMe
 			: (query["query"] ?? "").hasPrefix("in:#general") ? general
-			: (query["query"] ?? "").hasPrefix("in:#feueralarm") ? alarm : [], "paging": ["pages": 1]]]
+			: (query["query"] ?? "").hasPrefix("in:#feueralarm") ? alarm
+			: (query["query"] ?? "").hasPrefix("in:#bitbucket-merge-watch") ? merge : [], "paging": ["pages": 1]]]
 	case "/api/conversations.info":
 		["ok": true, "channel": ["id": query["channel"] ?? ""].merging(lastRead.map { ["last_read": $0] } ?? [:]) { first, _ in first }]
 	default:
@@ -184,7 +206,41 @@ private func alarmMatch(_ minute: Double) -> [String: Any] {
 		"permalink": "https://x.slack.com/archives/C8/p\(minute)"]
 }
 
+/// A message of the Bitbucket app in #bitbucket-merge-watch: its text is in an attachment.
+private func mergeMatch(_ minute: Double) -> [String: Any] {
+	["ts": ts(minute), "user": "U7", "channel": ["id": "C7", "name": "bitbucket-merge-watch"], "text": "",
+		"attachments": [["fallback": "@Mui merged pull request #12", "text": "*Fix the list*"]],
+		"permalink": "https://x.slack.com/archives/C7/p\(minute)"]
+}
+
 @MainActor @Suite struct SlackRepliesStoreTests {
+	@Test func unreadMergeIsInTheListButRemindsOfNothing() async {
+		let lastRead = Locked<String?>(ts(0))
+		let toMe = Locked([dmMatch(1)])
+		let slack = Slack(token: "t") {
+			slackAnswer(to: $0, toMe: toMe.update { $0 }, merge: [mergeMatch(5)], lastRead: lastRead.update { $0 }, queries: Locked([]))
+		}
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base.addingTimeInterval(3600) },
+			calendar: utcCalendar)
+		await replies.refresh()
+		// The merge is newer than the DM.
+		#expect(replies.shown.map(\.isMerge) == [false, true])
+		#expect(replies.shown.last?.texts == ["@Mui merged pull request #12\nFix the list"])
+		#expect(replies.reminders.map(\.channel) == ["DM"])
+		#expect(replies.unsilenced.map(\.channel) == ["DM"])
+
+		toMe.update { $0 = [] }
+		await replies.refresh()
+		#expect(replies.shown.map(\.channel) == ["#bitbucket-merge-watch"])
+		#expect(replies.reminders.isEmpty)
+		#expect(!replies.holdsSound)
+
+		// The user read the channel in Slack.
+		lastRead.update { $0 = ts(5) }
+		await replies.refresh()
+		#expect(replies.shown.isEmpty)
+	}
+
 	@Test func unreadAlarmComesFirstAndHoldsTheRingUntilSilencedOrHidden() async {
 		let lastRead = Locked<String?>(ts(0))
 		let slack = Slack(token: "t") {
@@ -244,7 +300,7 @@ private func alarmMatch(_ minute: Double) -> [String: Any] {
 		#expect(replies.failure == nil)
 		#expect(replies.shown.map(\.user) == ["Mui"])
 		#expect(queries.update { $0 } == ["with:<@U1> is:thread after:2027-01-07", "<@U1> after:2027-01-07", "to:me after:2027-01-07",
-			"from:<@U1> after:2027-01-07", "in:#feueralarm after:2027-01-07", "in:#general after:2027-01-07"])
+			"from:<@U1> after:2027-01-07", "in:#bitbucket-merge-watch after:2027-01-07", "in:#feueralarm after:2027-01-07", "in:#general after:2027-01-07"])
 
 		replies.hide(replies.shown[0])
 		#expect(replies.shown.isEmpty)

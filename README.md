@@ -204,6 +204,11 @@ dark outline.
   important as an important session: its item comes first with a red flame, the red lights stay on, and the sound of an
   important session plays every 15 s. A click on the item turns them off for 3 minutes. When you read the message
   in Slack or click »Done«, they end. The channels are `alarmChannels` in `Sources/SlackReplies.swift`.
+- **#bitbucket-merge-watch:** each unread message in #bitbucket-merge-watch is a merge. Its item comes last, with gray
+  merge arrows as its icon. The item names the merge, for example »@Mui merged pull request #12«, and below it the
+  title and the branches of the pull request. A merge is only in the list: it has no light, no sound, no place in the
+  bubble and no silence. When you read the message in Slack or click »Done«, the item goes. The channels are
+  `mergeChannels` in `Sources/SlackReplies.swift`.
 - **Done:** the button on the right removes the item, and the menu stays open. If another person writes a new message
   in the conversation, the item comes back.
 - **Silence:** a silent conversation stays in the list, but it plays no sound and does not count in the bubble. Its item shows a bell with a line

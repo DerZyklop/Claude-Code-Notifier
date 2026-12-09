@@ -25,6 +25,8 @@ struct SlackSearchMessage: Equatable {
 	var isUnread = false
 	/// A message in a channel of ``SlackReplies/alarmChannels``.
 	var isAlarm = false
+	/// A message in a channel of ``SlackReplies/mergeChannels``.
+	var isMerge = false
 }
 
 /// A conversation in Slack that waits for your reply: its messages of others after your last message.
@@ -45,6 +47,9 @@ struct SlackWaiting: Equatable {
 	var permalink: String
 	/// An unread message in a channel of ``SlackReplies/alarmChannels`` waits in it.
 	var isAlarm = false
+	/// An unread message in a channel of ``SlackReplies/mergeChannels``: the item reminds of nothing, see
+	/// ``SlackReplies/reminders``.
+	var isMerge = false
 }
 
 /// The Slack conversations that wait for your reply. The app searches the messages of the last ``days`` days every
@@ -58,6 +63,8 @@ struct SlackWaiting: Equatable {
 /// - A message in a channel of ``alarmChannels`` waits in the same way, and it is as important as an important
 ///   session: its conversation comes first, and the red ring and the sound of an important session stay on, see
 ///   ``holdsRing``.
+/// - A message in a channel of ``mergeChannels`` waits in the same way, but only in the menu: it comes last, and it
+///   has no light, no sound and no place in the bubble, see ``reminders``.
 /// The menu bar shows the waiting conversations with a light, a sound and the bubble, see ``StatusMenu``. A silenced
 /// conversation plays no sound and does not count in the bubble for a time, see ``silence(_:for:)``.
 @MainActor
@@ -73,6 +80,8 @@ final class SlackReplies: ObservableObject {
 	nonisolated static let unreadChannels: Set<String> = ["general"]
 	/// The names of the channels in which each unread message outside threads is an alarm, see ``holdsRing``.
 	nonisolated static let alarmChannels: Set<String> = ["feueralarm"]
+	/// The names of the channels in which each unread message outside threads is a merge, e.g. of the Bitbucket app.
+	nonisolated static let mergeChannels: Set<String> = ["bitbucket-merge-watch"]
 	/// The `ts` of the newest message that the user hid, by conversation, see ``hide(_:)``.
 	static let hiddenKey = "hiddenSlackReplies"
 
@@ -229,6 +238,11 @@ final class SlackReplies: ObservableObject {
 			unsilence: { [weak self] in self?.unsilence(item) })
 	}
 
+	/// The shown conversations without the merges: the light, the sound and the bubble are only for them.
+	var reminders: [SlackWaiting] {
+		shown.filter { !$0.isMerge }
+	}
+
 	/// Whether a shown conversation is not silenced: its sound then repeats, see ``AttentionBubble/hold(_:)``.
 	var holdsSound: Bool {
 		!unsilenced.isEmpty
@@ -240,9 +254,10 @@ final class SlackReplies: ObservableObject {
 		unsilenced.contains(where: \.isAlarm)
 	}
 
-	/// The shown conversations that are not silenced: the bubble of the menu bar counts them, see ``StatusMenu``.
+	/// The shown conversations that are not silenced, without the merges: the bubble of the menu bar counts them, see
+	/// ``StatusMenu``.
 	var unsilenced: [SlackWaiting] {
-		shown.filter { silenceEnd(of: $0) == nil }
+		reminders.filter { silenceEnd(of: $0) == nil }
 	}
 
 	/// Opens the newest message of the conversation in the Slack app, else in the browser.
@@ -263,8 +278,8 @@ final class SlackReplies: ObservableObject {
 	// MARK: - Rules
 
 	/// The messages of four searches: the threads with you, the mentions of you, your DMs, and your own messages. The
-	/// searches overlap, so a message can come more than once. One more search for each channel of ``unreadChannels``
-	/// and ``alarmChannels`` adds its unread messages, see ``unread(in:_:me:users:since:calendar:)``.
+	/// searches overlap, so a message can come more than once. One more search for each channel of ``unreadChannels``,
+	/// ``alarmChannels`` and ``mergeChannels`` adds its unread messages, see ``unread(in:_:me:users:since:calendar:)``.
 	nonisolated static func search(_ slack: Slack, me: String, users: [String: Slack.User], since start: Date, calendar: Calendar)
 		async throws -> [SlackSearchMessage] {
 		var messages: [SlackSearchMessage] = []
@@ -276,11 +291,12 @@ final class SlackReplies: ObservableObject {
 				}
 			}
 		}
-		for name in unreadChannels.union(alarmChannels).sorted() {
-			let isAlarm = alarmChannels.contains(name)
+		for name in unreadChannels.union(alarmChannels).union(mergeChannels).sorted() {
+			let (isAlarm, isMerge) = (alarmChannels.contains(name), mergeChannels.contains(name))
 			messages += try await unread(in: name, slack, me: me, users: users, since: start, calendar: calendar).map { message in
 				var message = message
 				message.isAlarm = isAlarm
+				message.isMerge = isMerge
 				return message
 			}
 		}
@@ -312,14 +328,23 @@ final class SlackReplies: ObservableObject {
 		let name = channel["name"] as? String ?? ""
 		let isIM = channel["is_im"] as? Bool == true || channelID.hasPrefix("D")
 		let isGroupDM = channel["is_mpim"] as? Bool == true || name.hasPrefix("mpdm-")
-		let text = match["text"] as? String ?? ""
+		let ownText = match["text"] as? String ?? ""
+		let text = ownText.isEmpty ? attachmentText(of: match) : ownText
 		// Only an answer has the thread in its link.
 		let threadTS = URLComponents(string: permalink)?.queryItems?.first { $0.name == "thread_ts" }?.value.flatMap { $0 == ts ? nil : $0 }
 		return SlackSearchMessage(channelID: channelID, channel: isIM ? "DM" : isGroupDM ? "Group DM" : "#" + name, isDM: isIM || isGroupDM,
 			userID: userID, user: users[userID]?.name ?? match["username"] as? String ?? userID,
 			isBot: match["bot_id"] is String || users[userID]?.isBot == true, ts: ts, time: time, threadTS: threadTS,
 			text: Slack.readable(text, users: users).trimmingCharacters(in: .whitespacesAndNewlines),
-			mentionsYou: text.contains("<@\(me)>") || text.contains("<@\(me)|"), permalink: permalink, isInYourThread: isInYourThread)
+			mentionsYou: ownText.contains("<@\(me)>") || ownText.contains("<@\(me)|"), permalink: permalink, isInYourThread: isInYourThread)
+	}
+
+	/// The text of the attachments of a match, for a message of an app without a text of its own: for each attachment
+	/// its summary, e.g. »@Mui merged pull request #12«, and below it its text without the marks of bold text.
+	nonisolated static func attachmentText(of match: [String: Any]) -> String {
+		(match["attachments"] as? [[String: Any]] ?? []).flatMap { attachment in
+			[attachment["fallback"] as? String, (attachment["text"] as? String)?.replacingOccurrences(of: "*", with: "")]
+		}.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
 	}
 
 	/// The key of the conversation of `message`: its thread, else its DM, else the message with its thread.
@@ -341,7 +366,8 @@ final class SlackReplies: ObservableObject {
 		return message.threadTS == nil && (message.isDM || reply.threadTS == nil)
 	}
 
-	/// The conversations of `messages` that wait for the user `me`: the alarms first, then the newest first.
+	/// The conversations of `messages` that wait for the user `me`: the alarms first, the merges last, and in each group
+	/// the newest first.
 	nonisolated static func waiting(_ messages: [SlackSearchMessage], me: String) -> [SlackWaiting] {
 		var unique: [String: SlackSearchMessage] = [:]
 		for message in messages {
@@ -350,6 +376,7 @@ final class SlackReplies: ObservableObject {
 				unique[key]?.isInYourThread = old.isInYourThread || message.isInYourThread
 				unique[key]?.isUnread = old.isUnread || message.isUnread
 				unique[key]?.isAlarm = old.isAlarm || message.isAlarm
+				unique[key]?.isMerge = old.isMerge || message.isMerge
 			} else {
 				unique[key] = message
 			}
@@ -366,12 +393,28 @@ final class SlackReplies: ObservableObject {
 			return SlackWaiting(conversation: conversation, user: newest.user,
 				channel: newest.threadTS == nil ? newest.channel : "Thread in \(newest.channel)", texts: open.map(\.text),
 				time: newest.time, ts: newest.ts, channelID: newest.channelID, threadTS: newest.threadTS, permalink: newest.permalink,
-				isAlarm: open.contains(where: \.isAlarm))
-		}.sorted { $0.isAlarm != $1.isAlarm ? $0.isAlarm : $0.time > $1.time }
+				isAlarm: open.contains(where: \.isAlarm), isMerge: open.contains(where: \.isMerge))
+		}.sorted { first, second in
+			if first.isAlarm != second.isAlarm { return first.isAlarm }
+			return first.isMerge != second.isMerge ? second.isMerge : first.time > second.time
+		}
 	}
 
-	/// The title of the menu item: who, where and how long ago, e.g. »Mui · DM · 2h«.
+	/// The lines of the newest message of the conversation.
+	private static func lines(of item: SlackWaiting) -> [Substring] {
+		(item.texts.last ?? "").split(whereSeparator: \.isNewline)
+	}
+
+	/// The title of the menu item: who, where and how long ago, e.g. »Mui · DM · 2h«. A merge has the first line of its
+	/// message in place of who and where, e.g. »@Mui merged pull request #12 · 2h«.
 	static func title(of item: SlackWaiting, now: Date) -> String {
-		"\(item.user) · \(item.channel) · \(SessionCard.elapsed(from: item.time, to: now, largestUnitOnly: true))"
+		let age = SessionCard.elapsed(from: item.time, to: now, largestUnitOnly: true)
+		if item.isMerge, let first = lines(of: item).first { return "\(first) · \(age)" }
+		return "\(item.user) · \(item.channel) · \(age)"
+	}
+
+	/// The line below the title: the newest message in one line. A merge has its first line in the title.
+	static func summary(of item: SlackWaiting) -> String {
+		lines(of: item).dropFirst(item.isMerge ? 1 : 0).joined(separator: " ")
 	}
 }

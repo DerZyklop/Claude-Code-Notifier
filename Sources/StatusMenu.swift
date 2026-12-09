@@ -80,6 +80,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	/// Slack messages that wait for your reply light the Slack signal, repeat their sound, and count in the bubble
 	/// without a ring, see ``SlackReplies``. An alarm of Slack holds the red ring like an important session, see
 	/// ``SlackReplies/holdsRing``. A silenced conversation does not repeat the sound and does not count in the bubble.
+	/// A merge has no light, no sound and no place in the bubble, see ``SlackReplies/reminders``.
 	/// The simulation of the setup window adds its signals to the icon and the lights, see ``LightSimulation``. In silent
 	/// mode, all parts are gray and nothing rings, see ``SilentMode``. Silent mode for a time puts the minutes until its
 	/// end left of the wave.
@@ -90,7 +91,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		let simulation = LightSimulation.shared
 		var asking = hasProblem ? 0 : sessions.filter { $0.state == .asksYou }.count
 		if simulation.waiting { asking = max(asking, 1) }
-		let slackWaiting = SlackReplies.shared.shown.count
+		let slackWaiting = SlackReplies.shared.reminders.count
 		let slackCount = max(slackWaiting, simulation.slack ? 1 : 0)
 		let slackInBubble = max(SlackReplies.shared.unsilenced.count, simulation.slack ? 1 : 0)
 		let waiting = asking + (SettingsKey.isOn(SettingsKey.slackInBubble) ? slackInBubble : 0)
@@ -426,22 +427,24 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
 	/// The Slack conversations that wait for your reply, see ``SlackReplies``: one ``SlackReplyRow`` for each. A click
 	/// on a row opens the newest message, silences the conversation for a time and closes the menu, like a click on the
-	/// row of a session. A right-click on a row opens its silence choices, see ``SilenceMenu``. »Done« hides the
+	/// row of a session. A right-click on a row opens its silence choices, see ``SilenceMenu``. A merge reminds of
+	/// nothing, so it has no silence. »Done« hides the
 	/// conversation until a new message comes, and the menu stays open. Without a Slack token, the menu has no such group.
 	private func slackGroup() -> [NSMenuItem] {
 		let replies = SlackReplies.shared
 		guard replies.hasToken else { return [] }
 		let shown = replies.shown
 		slackRows = []
-		var items: [NSMenuItem] = [.separator(), sectionHeader(shown.isEmpty ? "Slack" : "Slack: Waiting for Your Reply")]
-		if shown.isEmpty && replies.failure == nil { items.append(disabled("Nobody waits for your reply")) }
+		let hasReminders = shown.contains { !$0.isMerge }
+		var items: [NSMenuItem] = [.separator(), sectionHeader(hasReminders ? "Slack: Waiting for Your Reply" : "Slack")]
+		if !hasReminders && replies.failure == nil { items.append(disabled("Nobody waits for your reply")) }
 		for waiting in shown.prefix(Self.maxSlackItems) {
 			let focus = MenuButtonFocus()
 			let row = SlackReplyRow(item: waiting, title: SlackReplies.title(of: waiting, now: clock.now), focus: focus,
 				replies: replies, clock: clock,
 				open: { [weak self] in
 					self?.menu.cancelTracking()
-					SlackReplies.shared.silence(waiting)
+					if !waiting.isMerge { SlackReplies.shared.silence(waiting) }
 					SlackReplies.shared.open(waiting)
 				},
 				done: { [weak self] in self?.done(waiting) })
@@ -451,11 +454,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			view.sizingOptions = []
 			let buttons = MenuButtonsItem(title: waiting.user, content: view, focus: focus, main: SlackReplyRow.openID) { row.keyButtons }
 			// A ⌃-click reaches the view. The menu keeps a right-click for itself, see ``SilenceMenu/watchRightButton()``.
-			buttons.rightClick = { [weak self, weak buttons] _ in
-				if let buttons { self?.silenceMenu.toggle(on: buttons.item) }
+			if !waiting.isMerge {
+				buttons.rightClick = { [weak self, weak buttons] _ in
+					if let buttons { self?.silenceMenu.toggle(on: buttons.item) }
+				}
+				slackRows.append((buttons.item, waiting))
 			}
 			buttonItems.append(buttons)
-			slackRows.append((buttons.item, waiting))
 			items.append(buttons.item)
 		}
 		if shown.count > Self.maxSlackItems { items.append(disabled("\(shown.count - Self.maxSlackItems) more")) }
