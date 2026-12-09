@@ -109,6 +109,20 @@ struct Slack {
 		return (json["channel"] as? [String: Any])?["last_read"] as? String
 	}
 
+	/// A reaction on a message: the name of its emoji and the IDs of the users with this reaction.
+	struct Reaction: Equatable {
+		var name: String
+		var users: [String]
+	}
+
+	/// The reactions on a message. The token needs the scope `reactions:read`.
+	func reactions(channel: String, ts: String) async throws -> [Reaction] {
+		let json = try await call("reactions.get", ["channel": channel, "timestamp": ts, "full": "true"])
+		return ((json["message"] as? [String: Any])?["reactions"] as? [[String: Any]] ?? []).compactMap { reaction in
+			(reaction["name"] as? String).map { Reaction(name: $0, users: reaction["users"] as? [String] ?? []) }
+		}
+	}
+
 	/// The messages from `start` on, newest first, from people and in the conversations of the user.
 	/// - Parameter maxPages: Each page has 100 messages.
 	/// - Returns: The messages, and whether more pages were left.

@@ -210,6 +210,12 @@ dark outline.
   title and the branches of the pull request. A merge is only in the list: it has no light, no sound, no place in the
   bubble and no silence. When you read the message in Slack or click »Done«, the item goes. The channels are
   `mergeChannels` in `Sources/SlackReplies.swift`.
+- **Reaction of a colleague:** a reaction of another person on a message of yours is an item too, for example
+  »Mui 👍 · #dev · 5m«. Below it, the item shows your message. Its icon is a gray face. The item is only in the list,
+  like a merge: it has no light, no sound, no place in the bubble and no silence. The app reads the reactions of your
+  20 newest messages with a reaction. Slack names no time for a reaction, so the age counts from the update that saw
+  it first. The first update shows no reactions, because all of them are old. An emoji of your workspace shows as
+  its name, for example »:party-parrot:«. Without the scope `reactions:read`, the list has no reactions.
 - **Done:** the button on the right removes the item, and the menu stays open. If another person writes a new message
   in the conversation, the item comes back.
 - **Silence:** a silent conversation stays in the list, but it plays no sound and does not count in the bubble. Its item shows a bell with a line
@@ -264,7 +270,7 @@ The prompt is `Resources/didi-prompt.md`. For Slack, the login shell must set `S
 update fails and does not change the file. To get the token:
 
 1. On api.slack.com/apps, create an app »From scratch« in your workspace.
-2. Add the User Token Scopes `search:read`, `users:read`, `channels:read`, `groups:read`, `im:read` and `mpim:read`.
+2. Add the User Token Scopes `search:read`, `users:read`, `channels:read`, `groups:read`, `im:read`, `mpim:read` and `reactions:read`.
 3. Install the app in the workspace. A workspace admin can have to approve it.
 4. Put `export SLACK_USER_TOKEN=xoxp-…` into the file with the `BITBUCKET_API_*` variables, for example `~/.zprofile`
    or `~/.zshenv`. The app reads the login shell, which does not read `~/.zshrc`.

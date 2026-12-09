@@ -183,8 +183,8 @@ private func waiting(_ messages: [SlackSearchMessage]) -> [SlackWaiting] {
 /// A Slack workspace for ``SlackReplies``: the user U1, Mui as U2, the DM matches of `to:me`, and the matches of
 /// `in:#general` with the read mark of the channel.
 private func slackAnswer(to request: URLRequest, toMe: [[String: Any]], general: [[String: Any]] = [], alarm: [[String: Any]] = [],
-	merge: [[String: Any]] = [], reacted: [[String: Any]] = [],
-	lastRead: String? = nil,
+	merge: [[String: Any]] = [], reacted: [[String: Any]] = [], mineWithReaction: [[String: Any]] = [],
+	reactions: [[String: Any]]? = [], lastRead: String? = nil,
 	queries: Locked<[String]>) -> (Data, Int) {
 	let components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
 	let query = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
@@ -196,9 +196,12 @@ private func slackAnswer(to request: URLRequest, toMe: [[String: Any]], general:
 	case "/api/search.messages":
 		["ok": true, "messages": ["matches": (query["query"] ?? "").hasPrefix("to:me") ? toMe
 			: (query["query"] ?? "").hasPrefix("hasmy:reaction") ? reacted
+			: (query["query"] ?? "").contains("has:reaction") ? mineWithReaction
 			: (query["query"] ?? "").hasPrefix("in:#general") ? general
 			: (query["query"] ?? "").hasPrefix("in:#feueralarm") ? alarm
 			: (query["query"] ?? "").hasPrefix("in:#bitbucket-merge-watch") ? merge : [], "paging": ["pages": 1]]]
+	case "/api/reactions.get":
+		reactions.map { ["ok": true, "message": ["reactions": $0]] } ?? ["ok": false, "error": "missing_scope"]
 	case "/api/conversations.info":
 		["ok": true, "channel": ["id": query["channel"] ?? ""].merging(lastRead.map { ["last_read": $0] } ?? [:]) { first, _ in first }]
 	default:
@@ -230,6 +233,12 @@ private func mergeMatch(_ minute: Double) -> [String: Any] {
 	["ts": ts(minute), "user": "U7", "channel": ["id": "C7", "name": "bitbucket-merge-watch"], "text": "",
 		"attachments": [["fallback": "@Mui merged pull request #12", "text": "*Fix the list*"]],
 		"permalink": "https://x.slack.com/archives/C7/p\(minute)"]
+}
+
+/// A message of the user in #dev.
+private func mineMatch(_ minute: Double) -> [String: Any] {
+	["ts": ts(minute), "user": "U1", "channel": ["id": "C1", "name": "dev"], "text": "The fix is on dev now.",
+		"permalink": "https://x.slack.com/archives/C1/p\(minute)"]
 }
 
 @MainActor @Suite struct SlackRepliesStoreTests {
@@ -332,7 +341,8 @@ private func mergeMatch(_ minute: Double) -> [String: Any] {
 		#expect(replies.failure == nil)
 		#expect(replies.shown.map(\.user) == ["Mui"])
 		#expect(queries.update { $0 } == ["with:<@U1> is:thread after:2027-01-07", "<@U1> after:2027-01-07", "to:me after:2027-01-07",
-			"from:<@U1> after:2027-01-07", "hasmy:reaction after:2027-01-07", "in:#bitbucket-merge-watch after:2027-01-07", "in:#feueralarm after:2027-01-07", "in:#general after:2027-01-07"])
+			"from:<@U1> after:2027-01-07", "hasmy:reaction after:2027-01-07", "in:#bitbucket-merge-watch after:2027-01-07", "in:#feueralarm after:2027-01-07", "in:#general after:2027-01-07",
+			"from:<@U1> has:reaction after:2027-01-07"])
 
 		replies.hide(replies.shown[0])
 		#expect(replies.shown.isEmpty)
@@ -442,6 +452,58 @@ private func mergeMatch(_ minute: Double) -> [String: Any] {
 		silenceMenu.choose(try #require(submenu.items.first { $0.title == "End Silence" }))
 		#expect(replies.silences.isEmpty)
 		#expect(replies.holdsSound)
+	}
+
+	@Test func reactionOfAColleagueIsAnItemUntilDone() async {
+		let reactions = Locked<[[String: Any]]?>([["name": "tada", "users": ["U1"]]])
+		let now = Locked(base.addingTimeInterval(3600))
+		let slack = Slack(token: "t") {
+			slackAnswer(to: $0, toMe: [], mineWithReaction: [mineMatch(1)], reactions: reactions.update { $0 }, queries: Locked([]))
+		}
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { now.update { $0 } }, calendar: utcCalendar)
+		// A reaction of yours is no item.
+		await replies.refresh()
+		#expect(replies.shown.isEmpty)
+
+		reactions.update { $0 = [["name": "tada", "users": ["U1"]], ["name": "+1::skin-tone-2", "users": ["U2"]]] }
+		now.update { $0 = base.addingTimeInterval(4000) }
+		await replies.refresh()
+		let item = replies.shown.first
+		#expect(item.map { SlackReplies.title(of: $0, now: base.addingTimeInterval(4000 + 7200)) } == "Mui 👍 · #dev · 2h")
+		#expect(item?.texts == ["The fix is on dev now."])
+		#expect(item.flatMap { SlackReplies.appURL(of: $0, team: "T1") }?.absoluteString == "slack://channel?team=T1&id=C1&message=\(ts(1))")
+		// The item is only in the list.
+		#expect(replies.reminders.isEmpty)
+		#expect(!replies.holdsSound)
+
+		replies.hide(replies.shown[0])
+		now.update { $0 = base.addingTimeInterval(5000) }
+		await replies.refresh()
+		#expect(replies.shown.isEmpty)
+
+		// A new reaction brings the item back, with all reactions of others.
+		reactions.update { $0 = [["name": "+1::skin-tone-2", "users": ["U2"]], ["name": "party-parrot", "users": ["U2", "U3"]]] }
+		await replies.refresh()
+		#expect(replies.shown.map(\.user) == ["Mui, U3"])
+		#expect(replies.shown.map(\.reaction) == ["👍 :party-parrot:"])
+	}
+
+	@Test func reactionsOfTheFirstReadAreOldAndAMissingScopeIsNoFailure() async {
+		let reactions = Locked<[[String: Any]]?>(nil)
+		let slack = Slack(token: "t") {
+			slackAnswer(to: $0, toMe: [dmMatch(0)], mineWithReaction: [mineMatch(1)], reactions: reactions.update { $0 }, queries: Locked([]))
+		}
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base.addingTimeInterval(3600) },
+			calendar: utcCalendar)
+		await replies.refresh()
+		#expect(replies.failure == nil)
+		#expect(replies.shown.map(\.user) == ["Mui"])
+
+		// The token has the scope now. The reaction came before the first read.
+		reactions.update { $0 = [["name": "tada", "users": ["U2"]]] }
+		await replies.refresh()
+		#expect(replies.shown.map(\.reaction) == [nil])
+		#expect(replies.waiting.map(\.reaction) == [nil, "🎉"])
 	}
 
 	@Test func appURLOpensTheThread() {

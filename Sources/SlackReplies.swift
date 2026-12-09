@@ -52,6 +52,15 @@ struct SlackWaiting: Equatable {
 	/// An unread message in a channel of ``SlackReplies/mergeChannels``: the item reminds of nothing, see
 	/// ``SlackReplies/reminders``.
 	var isMerge = false
+	/// The emojis of the reactions of others on a message of yours, e.g. »👍 🎉«. The item is then no conversation:
+	/// `user` names the persons, `texts` has your message, and `time` and `ts` are of the newest reaction, see
+	/// ``SlackReplies/reactionItems(_:seen:)``.
+	var reaction: String?
+	/// The `ts` of the message, for an item whose `ts` is not of a message.
+	var messageTS: String?
+
+	/// A merge or a reaction: the item is only in the list, see ``SlackReplies/reminders``.
+	var isQuiet: Bool { isMerge || reaction != nil }
 }
 
 /// The Slack conversations that wait for your reply. The app searches the messages of the last ``days`` days every
@@ -68,6 +77,8 @@ struct SlackWaiting: Equatable {
 ///   ``holdsRing``.
 /// - A message in a channel of ``mergeChannels`` waits in the same way, but only in the menu: it comes last, and it
 ///   has no light, no sound and no place in the bubble, see ``reminders``.
+/// - A reaction of another person on a message of yours is an item too, only in the menu like a merge, see
+///   ``reactions(_:me:users:since:calendar:)``.
 /// The menu bar shows the waiting conversations with a light, a sound and the bubble, see ``StatusMenu``. A silenced
 /// conversation plays no sound and does not count in the bubble for a time, see ``silence(_:for:)``.
 @MainActor
@@ -90,7 +101,7 @@ final class SlackReplies: ObservableObject {
 
 	/// Whether the login shell has a Slack token. Without one, the menu has no Slack group.
 	@Published private(set) var hasToken = false
-	/// The waiting conversations, the alarms first, then the newest first, also the hidden ones.
+	/// The waiting conversations and the reactions on your messages, also the hidden ones, see ``comesBefore(_:_:)``.
 	@Published private(set) var waiting: [SlackWaiting] = []
 	/// The reason why the last update failed.
 	@Published private(set) var failure: String?
@@ -162,7 +173,17 @@ final class SlackReplies: ObservableObject {
 			if users.map({ now.timeIntervalSince($0.date) > 86_400 }) ?? true { users = (try await slack.users(), now) }
 			let start = now.addingTimeInterval(-Double(Self.days) * 86_400)
 			let messages = try await Self.search(slack, me: me, users: users?.list ?? [:], since: start, calendar: calendar)
-			waiting = Self.waiting(messages, me: me)
+			var items = Self.waiting(messages, me: me)
+			if let reactions = try await Self.reactions(slack, me: me, users: users?.list ?? [:], since: start, calendar: calendar) {
+				let known = defaults.dictionary(forKey: Self.seenReactionsKey) as? [String: Double]
+				let seen = Self.seenTimes(of: reactions, known: known, now: now, since: start)
+				defaults.set(seen, forKey: Self.seenReactionsKey)
+				let found = Self.reactionItems(reactions, seen: seen)
+				// The reactions of the first read are old, so the list starts without them.
+				if known == nil { for item in found { hidden[item.conversation] = item.ts } }
+				items += found
+			}
+			waiting = items.sorted(by: Self.comesBefore)
 			// A silence ends with a new message in its conversation, and with your reply.
 			let ongoing = silences.filter { key, silence in waiting.contains { $0.conversation == key && $0.ts == silence.mark } }
 			if ongoing.count != silences.count { silences = ongoing }
@@ -241,9 +262,10 @@ final class SlackReplies: ObservableObject {
 			unsilence: { [weak self] in self?.unsilence(item) })
 	}
 
-	/// The shown conversations without the merges: the light, the sound and the bubble are only for them.
+	/// The shown conversations without the merges and the reactions: the light, the sound and the bubble are only for
+	/// them.
 	var reminders: [SlackWaiting] {
-		shown.filter { !$0.isMerge }
+		shown.filter { !$0.isQuiet }
 	}
 
 	/// Whether a shown conversation is not silenced: its sound then repeats, see ``AttentionBubble/hold(_:)``.
@@ -274,7 +296,7 @@ final class SlackReplies: ObservableObject {
 	nonisolated static func appURL(of item: SlackWaiting, team: String) -> URL? {
 		var components = URLComponents(string: "slack://channel")!
 		components.queryItems = [URLQueryItem(name: "team", value: team), URLQueryItem(name: "id", value: item.channelID),
-			URLQueryItem(name: "message", value: item.ts)] + (item.threadTS.map { [URLQueryItem(name: "thread_ts", value: $0)] } ?? [])
+			URLQueryItem(name: "message", value: item.messageTS ?? item.ts)] + (item.threadTS.map { [URLQueryItem(name: "thread_ts", value: $0)] } ?? [])
 		return components.url
 	}
 
@@ -403,10 +425,13 @@ final class SlackReplies: ObservableObject {
 				channel: newest.threadTS == nil ? newest.channel : "↪ \(newest.channel)", texts: open.map(\.text),
 				time: newest.time, ts: newest.ts, channelID: newest.channelID, threadTS: newest.threadTS, permalink: newest.permalink,
 				isAlarm: open.contains(where: \.isAlarm), isMerge: open.contains(where: \.isMerge))
-		}.sorted { first, second in
-			if first.isAlarm != second.isAlarm { return first.isAlarm }
-			return first.isMerge != second.isMerge ? second.isMerge : first.time > second.time
-		}
+		}.sorted(by: comesBefore)
+	}
+
+	/// The order of the list: the alarms first, the merges and the reactions last, and in each group the newest first.
+	nonisolated static func comesBefore(_ first: SlackWaiting, _ second: SlackWaiting) -> Bool {
+		if first.isAlarm != second.isAlarm { return first.isAlarm }
+		return first.isQuiet != second.isQuiet ? second.isQuiet : first.time > second.time
 	}
 
 	/// The lines of the newest message of the conversation.
@@ -415,11 +440,12 @@ final class SlackReplies: ObservableObject {
 	}
 
 	/// The title of the menu item: who, where and how long ago, e.g. »Mui · DM · 2h«. A merge has the first line of its
-	/// message in place of who and where, e.g. »@Mui merged pull request #12 · 2h«.
+	/// message in place of who and where, e.g. »@Mui merged pull request #12 · 2h«. A reaction has its emojis after
+	/// the persons, e.g. »Mui 👍 · #dev · 2h«.
 	static func title(of item: SlackWaiting, now: Date) -> String {
 		let age = SessionCard.elapsed(from: item.time, to: now, largestUnitOnly: true)
 		if item.isMerge, let first = lines(of: item).first { return "\(first) · \(age)" }
-		return "\(item.user) · \(item.channel) · \(age)"
+		return "\(item.user)\(item.reaction.map { " " + $0 } ?? "") · \(item.channel) · \(age)"
 	}
 
 	/// The line below the title: the newest message in one line. A merge has its first line in the title.
