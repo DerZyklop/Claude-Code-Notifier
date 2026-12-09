@@ -33,8 +33,8 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   once. An important session that waits for you plays a sound every 15 s. You choose this sound in the setup window:
   one of three knocks of the app or a sound of macOS. Silent mode and »Play Sounds« in the menu turn all sounds off.
 - **Silent mode:** ⌥-click on the icon turns it on for 1 hour, or off. A right-click on the icon opens a menu. Its first item
-  turns silent mode on for 30 minutes, or off. The other items turn it on for 15 minutes, 30 minutes, or 1 hour. While
-  silent mode is on, the header of the card shows »Silent« and the time until it ends. The icon shows the minutes until it ends, e.g. »30m«, left of the wave. No sound plays, and the bubble and the lights do not ring
+  turns silent mode on for 30 minutes, or off. The other items turn it on for the same times as the submenu of a row: for 3, 15 or 30 minutes, for 1 hour, or until 09:00 on the next day. While
+  silent mode is on, the header of the card shows »Silent« and the time until it ends. The icon shows the minutes until it ends, e.g. »30m«, left of the wave. Above 99 minutes, it shows the hours, e.g. »12h«. No sound plays, and the bubble and the lights do not ring
   in red. The icon is gray: the wave keeps its movement, the bubble is dark gray, and the dot of a new report is black.
   Silent mode stays on after a restart of the app.
 

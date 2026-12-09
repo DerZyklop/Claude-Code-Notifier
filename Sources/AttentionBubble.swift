@@ -271,11 +271,8 @@ final class AttentionBubble {
 
 /// Silent mode: no sound, no red ring, and the icon in gray, see ``StatusMenu/tint(isDark:)``. The waves keep their
 /// movement. ⌥-click on the icon turns it on for a time, see ``clickDuration``, and off. The right-click menu of the icon turns it on for a time, see
-/// ``menuDuration`` and ``durations``. It stays on after a restart of the app.
+/// ``menuDuration`` and ``SilenceKind/timedChoices(now:calendar:)``. It stays on after a restart of the app.
 enum SilentMode {
-	/// The times of the right-click menu, in seconds, with their titles.
-	static let durations: [(title: String, seconds: TimeInterval)] = [("15 Minutes", 900), ("30 Minutes", 1800), ("1 Hour", 3600)]
-
 	static func isOn(in defaults: UserDefaults = .standard, at now: Date = Date()) -> Bool {
 		SettingsKey.isOn(SettingsKey.silent, in: defaults) || end(in: defaults, at: now) != nil
 	}
@@ -285,11 +282,14 @@ enum SilentMode {
 		(defaults.object(forKey: SettingsKey.silentUntil) as? Date).flatMap { $0 > now ? $0 : nil }
 	}
 
-	/// The time until `end` for the icon, in minutes and rounded up, e.g. »30m«, and the time when this text changes.
-	/// It has no seconds, so that the icon stays calm.
+	/// The time until `end` for the icon, rounded up, and the time when this text changes: in minutes, e.g. »30m«, or
+	/// in hours above 99 minutes, e.g. »12h«. It has no seconds, so that the icon stays calm.
 	static func countdown(to end: Date, at now: Date = Date()) -> (text: String, next: Date) {
-		let minutes = max(1, Int((end.timeIntervalSince(now) / 60).rounded(.up)))
-		return ("\(minutes)m", end.addingTimeInterval(-Double(minutes - 1) * 60))
+		let left = end.timeIntervalSince(now)
+		let minutes = max(1, Int((left / 60).rounded(.up)))
+		guard minutes > 99 else { return ("\(minutes)m", end.addingTimeInterval(-Double(minutes - 1) * 60)) }
+		let hours = Int((left / 3600).rounded(.up))
+		return ("\(hours)h", end.addingTimeInterval(-max(Double(hours - 1) * 3600, 99 * 60)))
 	}
 
 	/// The time of an ⌥-click on the icon, in seconds.

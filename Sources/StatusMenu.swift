@@ -156,17 +156,17 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	}
 
 	/// The menu of a right-click on the icon: silent mode for ``SilentMode/menuDuration`` and off, and silent mode for
-	/// other times. While silent mode is on for a time, the first item names its end.
+	/// the times of ``SilenceKind/timedChoices(now:calendar:)``. While silent mode is on for a time, the first item
+	/// names its end.
 	private func silentMenu() -> NSMenu {
 		let silentMenu = NSMenu()
-		let end = SilentMode.end()
-		let toggle = action(end.map { "Silent Mode until \($0.formatted(date: .omitted, time: .shortened))" } ?? "Silent Mode",
+		let toggle = action(SilentMode.end().map { "Silent Mode until \(SilenceKind.time(of: $0))" } ?? "Silent Mode",
 			#selector(toggleSilentMode))
 		toggle.state = SilentMode.isOn() ? .on : .off
 		silentMenu.addItem(toggle)
-		for duration in SilentMode.durations {
-			let item = action("Silent Mode for \(duration.title)", #selector(turnOnSilentMode(_:)))
-			item.representedObject = duration.seconds
+		for choice in SilenceKind.timedChoices() {
+			let item = action(choice.title, #selector(turnOnSilentMode(_:)))
+			item.representedObject = choice.seconds
 			silentMenu.addItem(item)
 		}
 		return silentMenu

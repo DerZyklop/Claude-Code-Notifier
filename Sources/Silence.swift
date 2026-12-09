@@ -38,12 +38,12 @@ struct SilenceKind: Equatable {
 	static let slack = SilenceKind(headline: "Silence This Conversation", endlessChoice: "Until a New Message Comes",
 		endlessText: "Silent until a new message comes")
 
-	/// The times of the silence choices, in seconds, with their titles.
-	static let times: [(title: String, seconds: TimeInterval)] = [("For 3 Minutes", SessionStore.silenceDuration),
-		("For 15 Minutes", 900), ("For 30 Minutes", 1800), ("For 1 Hour", 3600)]
-
-	/// The title of the choice that lasts until ``tomorrowMorning(after:calendar:)``.
-	static let tomorrowChoice = "Tomorrow at 09:00"
+	/// The silence choices with a time, in seconds from `now`, with their titles. The menu of silent mode has the same
+	/// ones, see ``StatusMenu``.
+	static func timedChoices(now: Date = Date(), calendar: Calendar = .current) -> [(title: String, seconds: TimeInterval)] {
+		[("For 3 Minutes", SessionStore.silenceDuration), ("For 15 Minutes", 900), ("For 30 Minutes", 1800), ("For 1 Hour", 3600),
+			("Tomorrow at 09:00", tomorrowMorning(after: now, calendar: calendar).timeIntervalSince(now))]
+	}
 
 	/// 09:00 on the day after `now`.
 	static func tomorrowMorning(after now: Date, calendar: Calendar = .current) -> Date {
@@ -53,15 +53,18 @@ struct SilenceKind: Equatable {
 
 	/// The silence choices, with their times in seconds from `now`. The last one has an infinite time.
 	func choices(now: Date = Date(), calendar: Calendar = .current) -> [(title: String, seconds: TimeInterval)] {
-		let tomorrow = Self.tomorrowMorning(after: now, calendar: calendar).timeIntervalSince(now)
-		return Self.times + [(Self.tomorrowChoice, tomorrow), (endlessChoice, .infinity)]
+		Self.timedChoices(now: now, calendar: calendar) + [(endlessChoice, .infinity)]
 	}
 
-	/// The end of a silence. An end on the next day has »tomorrow at« before its time.
-	func text(end: Date, calendar: Calendar = .current) -> String {
-		guard end != .distantFuture else { return endlessText }
+	/// The time of `end`, e.g. »09:30«. An end on the next day has »tomorrow at« before its time.
+	static func time(of end: Date, calendar: Calendar = .current) -> String {
 		let time = end.formatted(date: .omitted, time: .shortened)
-		return calendar.isDateInTomorrow(end) ? "Silent until tomorrow at \(time)" : "Silent until \(time)"
+		return calendar.isDateInTomorrow(end) ? "tomorrow at \(time)" : time
+	}
+
+	/// The end of a silence.
+	func text(end: Date, calendar: Calendar = .current) -> String {
+		end == .distantFuture ? endlessText : "Silent until \(Self.time(of: end, calendar: calendar))"
 	}
 }
 

@@ -817,6 +817,18 @@ private let stillColor = NSColor(srgbRed: 0.2, green: 0.4, blue: 0.6, alpha: 1)
 		#expect(SilentMode.countdown(to: now.addingTimeInterval(5), at: now).text == "1m")
 	}
 
+	@Test func countdownShowsFullHoursAbove99Minutes() {
+		let now = Date(timeIntervalSince1970: 1_000_000)
+		let end = now.addingTimeInterval(12 * 3600 - 60)
+		#expect(SilentMode.countdown(to: end, at: now).text == "12h")
+		#expect(SilentMode.countdown(to: end, at: now).next == end.addingTimeInterval(-11 * 3600))
+		#expect(SilentMode.countdown(to: now.addingTimeInterval(99 * 60), at: now).text == "99m")
+		// 2 hours change to 99 minutes, not to 1 hour.
+		let short = now.addingTimeInterval(100 * 60)
+		#expect(SilentMode.countdown(to: short, at: now).text == "2h")
+		#expect(SilentMode.countdown(to: short, at: now).next == short.addingTimeInterval(-99 * 60))
+	}
+
 	@Test func countdownChangesAtTheNextFullMinuteAndAtTheEnd() {
 		let now = Date(timeIntervalSince1970: 1_000_000)
 		let end = now.addingTimeInterval(1790)
