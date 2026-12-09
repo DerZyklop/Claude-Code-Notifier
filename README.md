@@ -21,7 +21,7 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   asks you or is important, the click also silences it for 3 minutes, or until its state changes. A right-click or a
   ⌃-click on a row opens a submenu next to the card. Its items silence only this session: for 3, 15 or 30 minutes,
   for 1 hour, until 09:00 on the next day, or until its state changes. A silent session shows a bell with a line through it and the time until its
-  silence ends. For a silent session, the submenu also names the end and has »End Silence«. A second right-click closes
+  silence ends. For a silent session, the submenu also names the end and has »End Silence«. A silence stays after a restart of the app. A second right-click closes
   the submenu. The arrow keys move through the rows, and Return opens the chat of the highlighted row.
   Between the texts, each row has a wave like the menu bar: green while the session works, purple for a running
   report, and still in a muted menu bar color for the other sessions.
@@ -34,7 +34,7 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   one of three knocks of the app or a sound of macOS. Silent mode and »Play Sounds« in the menu turn all sounds off.
 - **Silent mode:** ⌥-click on the icon turns it on for 1 hour, or off. A right-click on the icon opens a menu. Its first item
   turns silent mode on for 30 minutes, or off. The other items turn it on for the same times as the submenu of a row: for 3, 15 or 30 minutes, for 1 hour, or until 09:00 on the next day. While
-  silent mode is on, the header of the card shows »Silent« and the time until it ends. The icon shows the minutes until it ends, e.g. »30m«, left of the wave. Above 99 minutes, it shows the hours, e.g. »12h«. No sound plays, and the bubble and the lights do not ring
+  silent mode is on, the header of the card shows »Silent« and the time until it ends. The icon shows the minutes until it ends, for example »30m«, left of the wave. Above 99 minutes, it shows the hours, for example »12h«. No sound plays, and the bubble and the lights do not ring
   in red. The icon is gray: the wave keeps its movement, the bubble is dark gray, and the dot of a new report is black.
   Silent mode stays on after a restart of the app.
 
@@ -210,7 +210,7 @@ dark outline.
   through it and the time until the silence ends. A right-click or a ⌃-click on an item opens the same submenu as the
   row of a session. Its items silence only this conversation: for 3, 15 or 30 minutes, for 1 hour, until 09:00 on the
   next day, or until a new message comes. For a silent conversation, the submenu also names the end and has »End Silence«. A new message of
-  another person in the conversation ends each silence.
+  another person in the conversation ends each silence. A silence stays after a restart of the app.
 - **Keys:** the arrow keys stop at each item. ← and → move the focus ring between the item and »Done«, and Return
   presses the one with the ring.
 - **When:** at the start of the app, every 5 minutes and after a wake. If the list is older than 1 minute, an open of

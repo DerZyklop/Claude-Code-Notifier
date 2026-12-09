@@ -41,6 +41,10 @@ enum SettingsKey {
 	static let silent = "silent"
 	/// The end of silent mode for a time, see ``SilentMode/turnOn(for:in:at:)``.
 	static let silentUntil = "silentUntil"
+	/// The silenced sessions, see ``SessionStore/silences``.
+	static let sessionSilences = "sessionSilences"
+	/// The silenced Slack conversations, see ``SlackReplies/silences``.
+	static let slackSilences = "slackSilences"
 	/// The value of each setting while the user has not changed it. Only other values are stored.
 	static let defaultValues = [muted: false, playsSound: true, updatesMorningOverview: true, updatesDiDi: true,
 		mutesSoundWithLights: false, usesBlink1: true, blinksAtEnd: true, usesKeyboard: true, showsSessionsOnKeyboard: true,
@@ -56,7 +60,7 @@ enum SettingsKey {
 	}
 }
 
-enum SessionState: Int {
+enum SessionState: Int, Codable {
 	case asksYou, yourTurn, working
 
 	/// The place in the card: sessions that ask you on top, then the working ones, then the finished ones.
@@ -285,6 +289,8 @@ final class SessionStore: ObservableObject {
 		self.system = system
 		self.setup = setup
 		importantIDs = Set(system.defaults.stringArray(forKey: SettingsKey.importantSessions) ?? [])
+		silences = SilenceStorage.load(SettingsKey.sessionSilences, from: system.defaults)
+		for id in silences.keys { endSilenceInTime(id) }
 		guard checksSessions else { return }
 		Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
 			Task { @MainActor in self?.checkSessions() }
@@ -427,7 +433,10 @@ final class SessionStore: ObservableObject {
 	nonisolated static let silenceDuration = 180.0
 
 	/// The silenced sessions, by their ID, see ``silence(_:for:)``. The mark of a silence is the shown state of its session.
-	@Published private(set) var silences: [String: Silence<SessionState>] = [:]
+	/// They stay when the app restarts.
+	@Published private(set) var silences: [String: Silence<SessionState>] = [:] {
+		didSet { SilenceStorage.store(silences, as: SettingsKey.sessionSilences, in: system.defaults) }
+	}
 
 	/// Silences the session for `duration` seconds, e.g. when the user opens it on the card: it does not hold the ring,
 	/// see ``holdsRing``, and it does not ring the bubble, see ``ringsBubble``. The silence ends early when the session
@@ -435,9 +444,14 @@ final class SessionStore: ObservableObject {
 	/// With an infinite `duration`, only the change of the shown state ends the silence.
 	func silence(_ id: String, for duration: TimeInterval = SessionStore.silenceDuration) {
 		guard let state = sessions[id]?.shownState else { return }
-		let silence = Silence(mark: state, for: duration)
+		silences[id] = Silence(mark: state, for: duration)
+		endSilenceInTime(id)
+	}
+
+	/// Ends the silence of the session at its end, while no new silence replaces it.
+	private func endSilenceInTime(_ id: String) {
+		guard let silence = silences[id] else { return }
 		let end = silence.end
-		silences[id] = silence
 		silence.atEnd { [weak self] in
 			guard let self, self.silences[id]?.end == end else { return }
 			self.silences[id] = nil

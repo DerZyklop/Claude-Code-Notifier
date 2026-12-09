@@ -879,6 +879,30 @@ private struct Fixture {
 		#expect(!fixture.store.holdsRing)
 	}
 
+	@Test func silenceStaysWhenTheAppRestarts() throws {
+		let fixture = try Fixture()
+		defer { fixture.cleanUp() }
+		try fixture.add(.yourTurn, id: "s1")
+		try fixture.add(.yourTurn, id: "s2")
+		fixture.store.silence("s1", for: 60)
+		fixture.store.silence("s2", for: .infinity)
+		#expect(fixture.restartedStore().silences == fixture.store.silences)
+
+		fixture.store.unsilence("s1")
+		fixture.store.unsilence("s2")
+		#expect(fixture.restartedStore().silences.isEmpty)
+		#expect(fixture.defaults.object(forKey: SettingsKey.sessionSilences) == nil)
+	}
+
+	@Test func silenceThatEndedWhileTheAppDidNotRunIsGone() throws {
+		let defaults = MemoryDefaults()
+		let silences = ["old": Silence(mark: SessionState.yourTurn, for: 60, from: Date(timeIntervalSinceNow: -120)),
+			"new": Silence(mark: SessionState.yourTurn, for: 60)]
+		SilenceStorage.store(silences, as: "key", in: defaults)
+		let loaded: [String: Silence<SessionState>] = SilenceStorage.load("key", from: defaults)
+		#expect(Array(loaded.keys) == ["new"])
+	}
+
 	@Test func newImportantMarkEndsTheSilence() throws {
 		let fixture = try Fixture()
 		defer { fixture.cleanUp() }

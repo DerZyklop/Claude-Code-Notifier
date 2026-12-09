@@ -296,6 +296,28 @@ private func alarmMatch(_ minute: Double) -> [String: Any] {
 		#expect(replies.silences.isEmpty)
 	}
 
+	@Test func silenceStaysWhenTheAppRestarts() async {
+		let time = Locked(base.addingTimeInterval(3600))
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [dmMatch(0)], queries: Locked([])) }
+		let defaults = MemoryDefaults()
+		let replies = SlackReplies(client: { slack }, defaults: defaults, now: { time.update { $0 } }, calendar: utcCalendar)
+		await replies.refresh()
+		replies.silence(replies.shown[0], for: 3600)
+
+		let restarted = SlackReplies(client: { slack }, defaults: defaults, now: { time.update { $0 } }, calendar: utcCalendar)
+		await restarted.refresh()
+		#expect(restarted.silenceEnd(of: restarted.shown[0]) == base.addingTimeInterval(7200))
+		#expect(!restarted.holdsSound)
+
+		// A silence that ended while the app did not run is gone.
+		time.update { $0 += 3600 }
+		let later = SlackReplies(client: { slack }, defaults: defaults, now: { time.update { $0 } }, calendar: utcCalendar)
+		#expect(later.silences.isEmpty)
+
+		replies.unsilence(replies.shown[0])
+		#expect(defaults.object(forKey: SettingsKey.slackSilences) == nil)
+	}
+
 	@Test func theTomorrowChoiceLastsUntilNineOnTheNextDay() throws {
 		let time = Report.timestampFormatter(utcCalendar)
 		for (now, end) in [("2026-12-08 17:30", "2026-12-09 09:00"), ("2026-12-08 00:10", "2026-12-09 09:00")] {

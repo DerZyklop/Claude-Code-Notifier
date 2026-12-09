@@ -24,6 +24,27 @@ struct Silence<Mark: Equatable>: Equatable {
 	}
 }
 
+extension Silence: Codable where Mark: Codable {}
+
+/// The silences in the defaults, so that they stay after a restart of the app.
+enum SilenceStorage {
+	/// The stored silences that end after `now`.
+	static func load<Mark: Codable>(_ key: String, from defaults: UserDefaults, at now: Date = Date()) -> [String: Silence<Mark>] {
+		guard let data = defaults.data(forKey: key),
+			let silences = try? PropertyListDecoder().decode([String: Silence<Mark>].self, from: data) else { return [:] }
+		return silences.filter { $0.value.end > now }
+	}
+
+	/// Without a silence, the defaults have no value.
+	static func store<Mark: Codable>(_ silences: [String: Silence<Mark>], as key: String, in defaults: UserDefaults) {
+		if silences.isEmpty {
+			defaults.removeObject(forKey: key)
+		} else if let data = try? PropertyListEncoder().encode(silences) {
+			defaults.set(data, forKey: key)
+		}
+	}
+}
+
 /// The texts of the silence of a session or of a Slack conversation.
 struct SilenceKind: Equatable {
 	/// The headline of the choices.

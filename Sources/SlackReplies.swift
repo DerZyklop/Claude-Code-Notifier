@@ -107,6 +107,8 @@ final class SlackReplies: ObservableObject {
 		self.calendar = calendar
 		self.openURL = openURL
 		self.hasApp = hasApp
+		silences = SilenceStorage.load(SettingsKey.slackSilences, from: defaults, at: now())
+		for key in silences.keys { endSilenceInTime(key) }
 	}
 
 	/// Updates the list now, every ``interval``, and after the Mac wakes.
@@ -187,16 +189,23 @@ final class SlackReplies: ObservableObject {
 	}
 
 	/// The silenced conversations, by their key, see ``silence(_:for:)``. The mark of a silence is the `ts` of the newest
-	/// message of its conversation.
-	@Published private(set) var silences: [String: Silence<String>] = [:]
+	/// message of its conversation. They stay when the app restarts.
+	@Published private(set) var silences: [String: Silence<String>] = [:] {
+		didSet { SilenceStorage.store(silences, as: SettingsKey.slackSilences, in: defaults) }
+	}
 
 	/// Silences the conversation for `duration` seconds, e.g. when the user opens it from the menu: it plays no sound,
 	/// see ``holdsSound``. The silence ends early when another person writes a new message in the conversation. A new
 	/// silence replaces the old one. With an infinite `duration`, only a new message ends the silence.
 	func silence(_ item: SlackWaiting, for duration: TimeInterval = SessionStore.silenceDuration) {
-		let silence = Silence(mark: item.ts, for: duration, from: now())
-		let (key, end) = (item.conversation, silence.end)
-		silences[key] = silence
+		silences[item.conversation] = Silence(mark: item.ts, for: duration, from: now())
+		endSilenceInTime(item.conversation)
+	}
+
+	/// Ends the silence of the conversation at its end, while no new silence replaces it.
+	private func endSilenceInTime(_ key: String) {
+		guard let silence = silences[key] else { return }
+		let end = silence.end
 		silence.atEnd(from: now()) { [weak self] in
 			guard let self, self.silences[key]?.end == end else { return }
 			self.silences[key] = nil
