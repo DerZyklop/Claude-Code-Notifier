@@ -124,7 +124,8 @@ extension ReportFixture {
 	}
 
 	@Test func aRefusedTokenSaysWhatToDo() {
-		#expect(Jira.Failure.status(401).description.contains("expired. Make a new token."))
+		#expect(Jira.Failure.status(401).description.contains("expired. Make a token on https://id.atlassian.com/"))
+		#expect(Jira.Failure.noCredentials.description.contains(Jira.tokenPage))
 		#expect(Jira.Failure.status(403).description.contains("read:jira-work"))
 		#expect(Jira.Failure.status(500).description == "Jira answered with HTTP 500.")
 	}

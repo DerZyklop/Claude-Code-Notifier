@@ -11,6 +11,12 @@ struct Jira {
 	/// The variables of the login shell that ``connect(environment:old:get:)`` reads.
 	static let variables = [tokenVariable, emailVariable, Bitbucket.emailVariable, siteVariable]
 	static let gatewayHost = "api.atlassian.com"
+	/// The page on which the user makes the token.
+	static let tokenPage = "https://id.atlassian.com/manage-profile/security/api-tokens"
+	/// The scope that the token needs.
+	static let scope = "read:jira-work"
+	/// How the user makes a token.
+	static let tokenHelp = "Make a token on \(tokenPage) with »Create API token with scopes«, the app Jira and the scope \(scope)."
 	/// The fields of each ticket.
 	static let fields = ["summary", "status", "issuelinks"]
 	/// The most tickets in one answer.
@@ -28,11 +34,14 @@ struct Jira {
 
 		var description: String {
 			switch self {
-			case .noCredentials: "\(Jira.tokenVariable) or \(Jira.emailVariable) is not set in the login shell."
+			case .noCredentials:
+				"\(Jira.tokenVariable) or \(Jira.emailVariable) is not set in the login shell. \(Jira.tokenHelp) "
+					+ "Then set \(Jira.tokenVariable) to the token and \(Jira.emailVariable) to the email of your Atlassian account, "
+					+ "for example with `export` lines in ~/.zprofile."
 			case .noSite: "\(Jira.siteVariable) is not set in the login shell, and the old overview has no ticket link."
 			case .noCloudID: "The Jira site gave no cloud ID."
-			case .status(401): "Jira answered with HTTP 401: \(Jira.tokenVariable) is wrong or expired. Make a new token."
-			case .status(403): "Jira answered with HTTP 403: \(Jira.tokenVariable) has no access. Give it the scope read:jira-work."
+			case .status(401): "Jira answered with HTTP 401: \(Jira.tokenVariable) is wrong or expired. \(Jira.tokenHelp)"
+			case .status(403): "Jira answered with HTTP 403: \(Jira.tokenVariable) has no access. \(Jira.tokenHelp)"
 			case .status(let code): "Jira answered with HTTP \(code)."
 			}
 		}
