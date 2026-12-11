@@ -13,13 +13,14 @@ struct Bitbucket {
 	let get: (URLRequest) async throws -> (Data, Int)
 
 	enum Failure: Error, CustomStringConvertible {
-		case noBitbucketRemote, noCredentials, status(Int), noAccountID
+		case noBitbucketRemote, noCredentials, status(Int), rejected(Int, String), noAccountID
 
 		var description: String {
 			switch self {
 			case .noBitbucketRemote: "The remote »origin« is not on Bitbucket."
 			case .noCredentials: "\(Bitbucket.emailVariable) or \(Bitbucket.tokenVariable) is not set in the login shell."
 			case .status(let code): "Bitbucket answered with HTTP \(code)."
+			case .rejected(let code, let reason): "Bitbucket answered with HTTP \(code): \(reason)"
 			case .noAccountID: "Bitbucket gave no account ID for the user of the token."
 			}
 		}
@@ -95,8 +96,18 @@ struct Bitbucket {
 		var request = request
 		request.setValue(authorization, forHTTPHeaderField: "Authorization")
 		let (data, status) = try await withRetry(request)
-		guard status == 200 else { throw Failure.status(status) }
-		return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+		let object = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+		guard status == 200 else { throw Self.reason(in: object).map { Failure.rejected(status, $0) } ?? Failure.status(status) }
+		return object
+	}
+
+	/// The reason in an error answer of Bitbucket: its message, and the fields that Bitbucket names, e.g. `reviewers`.
+	static func reason(in answer: [String: Any]) -> String? {
+		guard let error = answer["error"] as? [String: Any], let message = error["message"] as? String else { return nil }
+		let fields = (error["fields"] as? [String: Any] ?? [:]).sorted { $0.key < $1.key }.map { field in
+			"\(field.key): " + ((field.value as? [Any])?.map { "\($0)" }.joined(separator: ", ") ?? "\(field.value)")
+		}
+		return ([message] + fields).joined(separator: " ")
 	}
 
 	/// A second try covers a short network error, e.g. a stale connection after the Mac woke up. A PUT request sends the

@@ -102,6 +102,13 @@ import Testing
 		#expect(Bitbucket.plainText(html: html) == text)
 	}
 
+	@Test func theReasonOfARefusedRequestNamesTheFields() {
+		let answer: [String: Any] = ["type": "error", "error": ["message": "Bad request", "fields": ["reviewers": ["Rui is not a valid reviewer"]]]]
+		#expect(Bitbucket.reason(in: answer) == "Bad request reviewers: Rui is not a valid reviewer")
+		#expect(Bitbucket.reason(in: ["updated_on": "x"]) == nil)
+		#expect(Bitbucket.Failure.rejected(400, "Bad request").description == "Bitbucket answered with HTTP 400: Bad request")
+	}
+
 	@Test func cutAddsAnEllipsis() {
 		#expect("abcdef".cut(to: 3) == "abc…")
 		#expect("abc".cut(to: 3) == "abc")
