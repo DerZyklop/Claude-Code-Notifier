@@ -201,6 +201,44 @@ private func output(sevenDay: String = #"{"utilization":0.405,"resetsAt":9000}"#
 		#expect(AccountUsageCard.sorted(entries).map(\.directory.lastPathComponent) == ["d", "c", "e", "b", "a", "f"])
 	}
 
+	@Test func theShortCardShowsOnlyTheAccountOfVSCode() {
+		func entry(_ name: String, vsCode: Bool = false) -> AccountUsageEntry {
+			var entry = AccountUsageEntry(directory: URL(fileURLWithPath: "/\(name)"))
+			entry.isSessionAccount = vsCode
+			return entry
+		}
+		let entries = [entry("a"), entry("b", vsCode: true), entry("c")]
+		#expect(AccountUsageCard.short(entries).map(\.directory.lastPathComponent) == ["b"])
+		#expect(AccountUsageCard.rest(entries) == 2)
+		// Two folders can have the login of VS Code.
+		let twice = [entry("a", vsCode: true), entry("b"), entry("c", vsCode: true)]
+		#expect(AccountUsageCard.short(twice).map(\.directory.lastPathComponent) == ["a", "c"])
+		#expect(AccountUsageCard.rest(twice) == 1)
+		// One account: the card has no hint.
+		#expect(AccountUsageCard.rest([entry("a", vsCode: true)]) == 0)
+		// Without an account of VS Code, the card shows all accounts.
+		let none = [entry("a"), entry("b")]
+		#expect(AccountUsageCard.short(none) == AccountUsageCard.sorted(none))
+		#expect(AccountUsageCard.rest(none) == 0)
+		#expect(AccountUsageCard.rest([]) == 0)
+	}
+
+	/// The short card has one row and the hint. The list of the flyout has all rows and no header.
+	@Test func theShortCardIsLowerThanTheFullList() {
+		let folders = ["/a", "/b", "/c", "/d"].map { URL(fileURLWithPath: $0) }
+		let store = AccountUsageStore(directories: { folders }, fetch: { _ in .init() }, accountID: { _ in nil }, sessionDirectory: folders[1])
+		store.refreshIfStale()
+		#expect(store.entries.map(\.isSessionAccount) == [false, true, false, false])
+		let one = AccountUsageStore(directories: { [folders[1]] }, fetch: { _ in .init() }, accountID: { _ in nil }, sessionDirectory: folders[1])
+		one.refreshIfStale()
+		let card = { (store: AccountUsageStore) in NSHostingView(rootView: AccountUsageCard(store: store, clock: MenuClock())).fittingSize.height }
+		let list = NSHostingView(rootView: AccountUsageList(store: store, clock: MenuClock())).fittingSize.height
+		// The hint adds a line to the card of one account.
+		#expect(card(store) > card(one))
+		#expect(card(store) < card(one) + 30)
+		#expect(list > card(store))
+	}
+
 	@Test func theStoreNamesTheMostUsedLimitOfTheVSCodeAccount() async {
 		#expect(AccountUsage().percent == nil)
 		#expect(AccountUsage(sevenDay: .init(percent: 10), fable: .init(percent: 96)).percent == 96)

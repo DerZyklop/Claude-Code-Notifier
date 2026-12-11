@@ -186,12 +186,22 @@ one PR. So missing PR data cannot look like a successful update.
 
 ## Usage of your accounts
 
-Below the Slack card, a card shows the limits of each Claude account. Each account has one line with its name
+Right of the card of the Slack response time, a card shows the limits of your Claude accounts. The two cards are side
+by side: the response time has 70 % of the width, the usage 30 %. The usage card is narrow there: its header has only
+»Usage« and the update button, and the tooltip of »Usage« names the time of the last update. A row has no »VS Code« tag,
+and its reset time is short, for example »8d«. Without `SLACK_USER_TOKEN`, the usage card has the full width and all its
+parts. The card shows only the
+account that the VS Code sessions use. With more accounts, its last line is a gray hint, for example »2 more ›«. Hold
+the pointer over the card. Then the full list with all accounts opens next to the menu, as for the session card. If no
+account has the login of VS Code, the card shows all accounts. A click on a row of the card opens the usage page of
+claude.ai, `https://claude.ai/new#settings/usage`. The page shows the account that the browser is logged in to.
+
+Each account has one line with its name
 and the reset time, and below it one bar. The upper two thirds of the bar show the weekly limit, the lower third the
 Fable limit. From 80 % on, a part is red. Hover over the bar to see both percentages. Hover over the name to see the full
 email.
-A »VS Code« tag marks the account that the VS Code sessions use. That account comes first. The other accounts follow by
-their reset time, the soonest first.
+A »VS Code« tag marks the account that the VS Code sessions use. In the full list, that account comes first. The other
+accounts follow by their reset time, the soonest first.
 
 - **Keyboard:** the key rows of the NuPhy keyboard show a steady red when a limit of the VS Code account is almost
   used. At 95 %, the bottom row is red, from Ctrl to the right arrow key. Each further percent adds the row above it:
@@ -199,7 +209,8 @@ their reset time, the soonest first.
   100 %. The red shows above all other lights but the red ring. Turn it off with »Usage on the Key Rows« in the tab
   »Outputs« of the setup window. The light follows the last update of the data, see »When« below.
 - **Accounts:** the default folder `~/.claude`, and each folder `~/.claude-*` with a `.claude.json` in it.
-- **Add an account:** click »Accounts …« in the card, then »Add Account …«. The app creates the folder
+- **Add an account:** click »Accounts …« in the card, then »Add Account …«. The narrow card has no »Accounts …«:
+  open »Setup …« › »Accounts« in its place. The app creates the folder
   `~/.claude-account-<n>` and runs `claude auth login` for it, which opens the login page of Claude. The page decides
   the account. If the account is in the list already, the app logs
   out of the new folder and deletes it. An account without a login gets »Log In«.
@@ -289,6 +300,67 @@ dark outline.
     ones. A Slack conversation does not let the bubble ring.
 
 The app uses the token of DiDi, see below. Without `SLACK_USER_TOKEN`, the menu has no Slack card.
+
+## Slack response time
+
+Below the session card, a card shows how long persons wait for you in Slack. The usage card is right of it, see
+»Usage of your accounts«. It is a chart with one column for each
+week. The height of a column is the median wait of the week: half of the waits of the week are shorter. The header
+names the median of all waits. Below each column is its calendar week, for example »KW50«. Hover over a column to see
+its week, its median, its longest wait and the number of your responses. A week without a response has a gray dot. Without `SLACK_USER_TOKEN`, the menu has no such card.
+
+- **Wait:** the time from a message of a person to your response. The same messages count as in the Slack card, see
+  »Yours«, »Answered« and »No reply needed« above. A message of a bot does not count.
+- **Response:** your reply or your emoji reaction. The earlier one counts.
+- **One wait:** several messages before one response are one wait. It starts with the oldest of them.
+- **Core hours:** only the time from 10:30 to 17:00 of Monday to Friday counts. A message at 22:00 with a reply at
+  10:45 on the next workday is a wait of 15 minutes. A wait belongs to the week of its first core minute, so a message
+  of Friday evening belongs to the next week. A wait without core time does not count, for example a chat in the
+  evening. The hours are `coreStartMinute` and `coreEndMinute` in `Sources/SlackResponseTime.swift`.
+- **Time of a reaction:** Slack names no time for a reaction. So the app uses the time of the update that sees the
+  reaction first. This time is usually at most 5 minutes late. After a failed update or a short sleep of the Mac, it
+  can be up to 10 core minutes late. If the app did not read Slack for more than 10 core minutes before that update,
+  the reaction has no time. Then its wait counts only when your reply came before the reaction for sure. This also
+  holds for the first update.
+- **Done:** a message that you remove with »Done« starts no wait.
+- **Not in the chart:** a message without a response, an unread message of #general that does not mention you, and
+  the channels of the alarms and the merges.
+- **Weeks:** the chart shows all weeks from your first recorded wait to this week. While a column is wide enough,
+  it has its calendar week below it, for example »KW50«. In the narrowest menu, this is up to 6 weeks. With more
+  weeks, »KW« is one time at the left, and each column has only the number. With more than 14 weeks in the narrowest
+  menu, only each second or later week has its number, counted from this week. A wider menu has room for more
+  labels. The numbers are the ISO weeks, as in a German calendar.
+- **Months:** with more than 55 weeks, each column is a month, and the chart shows the newest 55 months. The labels
+  name the months, and the year in place of January.
+- **Scale:** the y axis names minutes and hours. Above 6 hours it names core days: »1 d« is 6.5 hours. A column that
+  is much higher than the other columns is cut, with a small gap near its top. Its tooltip names the real time.
+- **History:** each update reads only the last 7 days of Slack. So the app keeps each wait in
+  `~/Library/Application Support/local.claude-code-notifier.app/slack-response-times.json`. It never removes a wait
+  that started more than 7 days ago. A newer wait follows what Slack shows now, for example it goes away when you
+  remove your reaction. If the app cannot read the file, it renames the file to `slack-response-times.broken.json`
+  and starts a new one.
+- **Start of the history:** a new history starts with the waits of the last 730 days, which are 24 months. The app
+  reads them from Slack one time, after its first update, in 12 parts with the newest first. The chart shows the
+  time of a part when the app read it. The read is slow, about 8 pages of 100 messages in a minute, because Slack
+  allows only about 20 searches in a minute and the updates of the Slack card need some of them. With many messages,
+  it takes 30 minutes or more. A history with a shorter start gets the 730 days too. If the read fails, the app
+  tries again after an hour. A reaction from before the first update has no time, so in these months mostly your
+  replies end a wait. The app keeps your »Done« marks for 730 days. Without its mark, a message that you removed
+  with »Done« can still start a wait in these months. The read removes each stored wait of more than 7 days, because
+  no rule gives such a wait. To start again, quit the app and delete the file. The app then reads the 730 days
+  again.
+- **Limits:** a holiday and a vacation day count as a workday. A message that is older than 7 days when you respond
+  gives no wait. If newer messages wait for the same response, the wait starts with the oldest message of the last
+  7 days. The column of a past week changes when you answer an old message of that week. If a search of Slack has
+  more than 500 messages in 7 days, the app records only the waits of the days that it read in full.
+- **Remove:** delete `Sources/SlackResponseTime.swift`, `Sources/SlackResponseCard.swift`,
+  `Tests/SlackResponseTimeTests.swift` and `Tests/SlackResponseCardTests.swift`. Then remove
+  `addSlackResponseCard(to:)` in `Sources/StatusMenu.swift`. In `Sources/SlackReplies.swift`, remove `responses`,
+  `responseTimes`, `places`, `history`, `historyPause`, `filling`, `fillFailed`, `doneMarks`,
+  `record(_:me:now:since:complete:)`, `waitRules`, `keep(_:)`, `times(of:known:calendar:)` and
+  `fillHistory(_:me:now:)` with their tests in `Tests/SlackRepliesTests.swift`. Only they use the parameters `pages`,
+  `pause` and `withChannels` and the result `complete` of `SlackReplies.search`, and `pause` with `searchRetries` in
+  `Sources/Slack.swift`.
 
 ## DiDi
 

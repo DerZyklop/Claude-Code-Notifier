@@ -559,14 +559,29 @@ extension View {
 
 	/// The bordered card of a menu item, like ``AccountUsageCard``.
 	func menuCard() -> some View {
+		menuBox()
+			.padding(.horizontal, 10)
+			.padding(.vertical, 4)
+			.frame(minWidth: 300)
+	}
+
+	/// The border and the fill of a card, without the space around it, e.g. for a card of ``StatsPair``.
+	func menuBox() -> some View {
 		let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 		return padding(4)
 			.background(shape.fill(Color.primary.opacity(0.04)))
 			.overlay(shape.strokeBorder(Color.primary.opacity(0.15)))
-			.padding(.horizontal, 10)
-			.padding(.vertical, 4)
 			.font(.system(size: NSFont.systemFontSize))
-			.frame(minWidth: 300)
+	}
+
+	/// The card of a menu item, or a box of ``StatsPair`` that fills its place there.
+	@ViewBuilder
+	func menuCard(inPair: Bool) -> some View {
+		if inPair {
+			frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).menuBox()
+		} else {
+			menuCard()
+		}
 	}
 }
 

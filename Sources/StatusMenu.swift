@@ -6,7 +6,7 @@ import SwiftUI
 /// The menu bar item and its menu. AppKit instead of a SwiftUI `MenuBarExtra`, because only an `NSMenuItem` can hold
 /// a custom view like ``SessionCard``. From the top, the menu has the session card, the Slack card, the usage card, one
 /// row for each report, and the items of the app. A card with more rows than its limit, or with a silent row, is one item with a part
-/// of its rows, and the full list opens next to the menu, see ``MenuSplit`` and ``FlyoutCard``. The arrow keys stop only at
+/// of its rows, and the full list opens next to the menu, see ``MenuSplit`` and ``FlyoutCard``. The usage card shows only the account of VS Code, with all accounts in its full list. The arrow keys stop only at
 /// the enabled items: the sessions, the Slack rows, a card with a full list, the rows of the reports and the items
 /// with an action.
 @MainActor
@@ -49,7 +49,25 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	private let slackSection = MenuSection()
 	/// All conversations, in the flyout of the Slack card.
 	private let allSlack = MenuSection()
-	private var flyoutCards: [FlyoutCard] { [sessionFlyout, slackFlyout] }
+	/// Whether the menu highlights the usage card.
+	private let usageModel = AccountUsageCardModel()
+	/// The usage card: the account that VS Code uses, and all accounts in its flyout. With a Slack token, the card of
+	/// the Slack response time is left of it in the same item, see ``StatsPair``.
+	private lazy var usageFlyout = FlyoutCard(title: "Usage") { [usageModel, clock, weak self] in
+		let usage = { (isCompact: Bool) in
+			AccountUsageCard(store: .shared, clock: clock, model: usageModel, openSetup: {
+				self?.menu.cancelTracking()
+				SetupWindow.show(tab: .accounts)
+			}, openUsage: {
+				self?.menu.cancelTracking()
+				NSWorkspace.shared.open(AccountUsageCard.usageURL)
+			}, isCompact: isCompact)
+		}
+		return StatsItem(replies: .shared, clock: clock, usage: usage)
+	}
+	/// The count of the accounts in the flyout of the usage card.
+	private var usageListCount: Int?
+	private var flyoutCards: [FlyoutCard] { [sessionFlyout, slackFlyout, usageFlyout] }
 	/// Whether each card is one item with a flyout, from the time the menu opens until it closes. So no item changes
 	/// its kind below the pointer.
 	private var sessionsAreCut = false
@@ -78,6 +96,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		highlights.add(allSessions, of: sessionFlyout.flyout)
 		sessionFlyout.onHighlight = { [shortSessions] in shortSessions.isMoreHighlighted = $0 }
 		slackFlyout.onHighlight = { [shortSlack] in shortSlack.isMoreHighlighted = $0 }
+		usageFlyout.onHighlight = { [usageModel] in usageModel.isMoreHighlighted = $0 }
 		statusItem.menu = menu
 		statusItem.button?.title = ""
 		statusItem.button?.imagePosition = .imageOnly
@@ -103,6 +122,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			+ Report.all.map { $0.objectWillChange.eraseToAnyPublisher() })
 			.receive(on: DispatchQueue.main)
 			.sink { [weak self] _ in self?.syncSessions() }
+			.store(in: &subscriptions)
+		// The accounts change the usage card.
+		AccountUsageStore.shared.objectWillChange
+			.receive(on: DispatchQueue.main)
+			.sink { [weak self] _ in self?.syncUsageCard() }
 			.store(in: &subscriptions)
 		// The app colors the number and the still wave itself, see ``textColor(isDark:)`` and ``stillWaveColor(isDark:)``.
 		appearanceObservation = statusItem.button?.observe(\.effectiveAppearance) { [weak self] _, _ in
@@ -546,19 +570,36 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		for row in reportMenus { row.refresh(now: clock.now) }
 	}
 
-	/// The usage limits of the accounts, see ``AccountUsageStore``. The menu sets the width, and the card keeps its height.
+	/// The usage limits of the accounts, see ``AccountUsageStore``. The card is one item with the account that VS Code
+	/// uses, and its flyout has all accounts, see ``AccountUsageCard``. With a Slack token, the item also has the card
+	/// of the Slack response time, left of the usage card.
 	private func addUsageCard(to menu: NSMenu) {
 		AccountUsageStore.shared.refreshIfStale()
-		let card = AccountUsageCard(store: AccountUsageStore.shared, clock: clock) { [weak self] in
-			self?.menu.cancelTracking()
-			SetupWindow.show(tab: .accounts)
-		}
+		menu.addItem(usageFlyout.item)
+		usageListCount = nil
+		syncUsageCard()
+	}
+
+	/// Makes the usage card and its flyout match the accounts, also while the menu is open. The flyout gets a new item
+	/// only for another count of accounts: a row keeps its height while its data loads.
+	private func syncUsageCard() {
+		guard usageFlyout.item.menu != nil else { return }
+		let entries = AccountUsageStore.shared.entries
+		usageFlyout.show(hasMore: AccountUsageCard.rest(entries) > 0)
+		guard usageListCount != entries.count else { return }
+		usageListCount = entries.count
+		usageFlyout.flyout.removeAllItems()
+		usageFlyout.flyout.addItem(cardItem(AccountUsageList(store: .shared, clock: clock)))
+	}
+
+	/// An item with a card that is one view. The menu sets the width, and the card keeps its height.
+	private func cardItem<Card: View>(_ card: Card) -> NSMenuItem {
 		// Measured before `sizingOptions` is empty: then the view leaves its size to the menu and measures 0.
 		let view = NSHostingView(rootView: card)
 		view.frame.size = view.fittingSize
 		view.sizingOptions = []
 		view.autoresizingMask = [.width]
-		menu.addItem(viewItem(view))
+		return viewItem(view)
 	}
 
 	/// The parts of the full Slack card now.
