@@ -577,10 +577,11 @@ private struct BellRow {
 		#expect(row.log.opens == 0)
 	}
 
-	@Test func theBellIsNoButtonWithoutThePointer() throws {
+	@Test func theBellTakesThePressAlsoWithoutThePointer() throws {
+		// A row loses the pointer when its choices open. A press then must not reach the row.
 		let window = host(SilenceBell(kind: .session, end: Self.now.addingTimeInterval(600), now: Self.now, isButton: false) {})
 		let presses: [MenuPressView] = descendants(of: try #require(window.contentView))
-		#expect(presses.isEmpty)
+		#expect(presses.count == 1)
 	}
 
 	@Test func theTooltipNamesTheChoicesAndTheEnd() {

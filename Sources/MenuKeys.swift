@@ -89,6 +89,7 @@ final class MenuItemKeyView: NSView {
 		if let rightClick, Self.isControlClick(event) {
 			rightClick(event)
 		} else if let press = press(at: event) {
+			BellLog.write("press on the bell")
 			hasPress = true
 			press.action()
 		} else {

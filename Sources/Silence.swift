@@ -139,7 +139,9 @@ struct SilenceBell: View {
 		.accessibilityHidden(end == nil && !isButton)
 		.menuTooltip(kind.bellTooltip(end: end, isButton: isButton), alignment: .trailing)
 		// The button covers the bell and its time, and it reaches a little beyond them. So the pointer hits it with ease.
-		.overlay { if isButton { MenuPress(action: toggle).padding(-4) } }
+		// It is always there: the row loses the pointer when its choices open, until the pointer moves again. A press
+		// at that time must not reach the row, which opens for a click.
+		.overlay { MenuPress(action: toggle).padding(-4) }
 	}
 }
 
@@ -160,6 +162,23 @@ struct MenuPress: NSViewRepresentable {
 /// ``MenuItemKeyView/hitTest(_:)``.
 final class MenuPressView: NSView {
 	var action: () -> Void = {}
+}
+
+/// A temporary log for the press on a bell, in `/tmp/claude-code-pulse-bell.log`.
+enum BellLog {
+	static func write(_ text: String) {
+		// A test has no app that runs.
+		guard NSApp?.isRunning == true else { return }
+		let line = String(format: "%.3f ", ProcessInfo.processInfo.systemUptime) + text + "\n"
+		let url = URL(fileURLWithPath: "/tmp/claude-code-pulse-bell.log")
+		if let handle = try? FileHandle(forWritingTo: url) {
+			handle.seekToEndOfFile()
+			handle.write(Data(line.utf8))
+			try? handle.close()
+		} else {
+			try? Data(line.utf8).write(to: url)
+		}
+	}
 }
 
 /// The silence choices of a row in the open menu, as the submenu of the row. A right-click or a ⌃-click on the row of a
@@ -190,11 +209,18 @@ final class SilenceMenu: NSObject, NSMenuDelegate {
 	}
 
 	/// How long the choices wait for the menu to open them, in seconds, see ``removeUnopened(_:)``.
-	static let openTimeout: TimeInterval = 0.3
+	static let openTimeout: TimeInterval = 1
+	/// The time between two → keys for choices that the menu did not open yet, in seconds.
+	static let openRetry: TimeInterval = 0.1
 
 	private var groups: [Rows] = []
 	/// The one place of the silence choices, see ``toggle(on:rowID:target:attach:)``.
 	private var place: Place?
+	/// The row whose open choices the menu closed last, and when. The menu closes them itself at a press on their row,
+	/// before the row gets the press, see ``closeTime``.
+	private var closed: (item: NSMenuItem, rowID: String?, time: TimeInterval)?
+	/// A press on a bell this many seconds or less after the menu closed the choices of its row only closes them.
+	static let closeTime: TimeInterval = 0.3
 	/// Watches the right mouse button while the menu is open, see ``watchRightButton()``.
 	private var rightButtonTimer: Timer?
 
@@ -268,6 +294,15 @@ final class SilenceMenu: NSObject, NSMenuDelegate {
 	///     Without `attach`, the item has no other submenu.
 	func toggle(on item: NSMenuItem, rowID: String? = nil, target: SilenceTarget, attach: (@MainActor (NSMenu?) -> Void)? = nil) {
 		let isOpen = place.map { $0.item === item && $0.rowID == rowID && $0.isOpen } == true
+		// The menu closed the open choices of this row for this press. So the press opens no new ones.
+		let now = ProcessInfo.processInfo.systemUptime
+		if let closed, closed.item === item, closed.rowID == rowID, now - closed.time <= Self.closeTime, !isOpen {
+			BellLog.write("press closes the choices")
+			self.closed = nil
+			return remove()
+		}
+		closed = nil
+		BellLog.write("toggle row=\(rowID ?? "-") wasOpen=\(isOpen) hadPlace=\(place != nil) enabled=\(item.isEnabled) highlighted=\(item.menu?.highlightedItem === item) submenu=\(item.submenu?.title ?? "none")")
 		// The item that has the choices keeps them until it gets the new ones. Else the menu opens its other submenu,
 		// e.g. the flyout of a card, for a moment.
 		if isOpen || place?.item !== item { remove() }
@@ -277,24 +312,56 @@ final class SilenceMenu: NSObject, NSMenuDelegate {
 		let attach = attach ?? { item.submenu = $0 }
 		// The menu opens the new submenu of an item at once while it shows another submenu of the item, e.g. the flyout
 		// of a card. So the choices have their place before the item gets them, see ``menuWillOpen(_:)``.
+		// The menu opens the new submenu of an item itself while it shows another submenu of the item. A → key at that
+		// time can close the choices again. So such an item gets the key only when the menu did not open the choices.
+		let hadSubmenu = item.submenu != nil
 		place = Place(item: item, rowID: rowID, menu: submenu, attach: attach)
 		attach(submenu)
 		// Only the app that runs has a menu open.
 		guard NSApp?.isRunning == true else { return }
+		if !hadSubmenu { Self.postRightArrow() }
+		// The menu does not always open the choices for the first → key: an item that gets a submenu can lose the
+		// highlight until the pointer moves. So a pointer move and the key come again, until ``openTimeout``.
+		let unopened = ObjectIdentifier(submenu)
+		let start = ProcessInfo.processInfo.systemUptime
+		let timer = Timer(timeInterval: Self.openRetry, repeats: true) { [weak self] timer in
+			MainActor.assumeIsolated {
+				guard let self, let place = self.place, ObjectIdentifier(place.menu) == unopened, !place.isOpen else { return timer.invalidate() }
+				if ProcessInfo.processInfo.systemUptime - start >= Self.openTimeout {
+					timer.invalidate()
+					BellLog.write("timeout, choices did not open")
+					self.removeUnopened(place.menu)
+				} else {
+					let isHighlighted = place.item.menu?.highlightedItem === place.item
+					BellLog.write("retry → key, highlighted=\(isHighlighted)")
+					// A pointer move on the item gives it the highlight back.
+					if !isHighlighted { Self.postPointerMove(on: place.item) }
+					Self.postRightArrow()
+				}
+			}
+		}
+		// The `common` modes include the one the run loop uses while a menu is open.
+		RunLoop.main.add(timer, forMode: .common)
+	}
+
+	/// Sends a pointer move at the place of the pointer to the open menu, while the pointer is on `item`. The menu
+	/// then highlights the item again.
+	private static func postPointerMove(on item: NSMenuItem) {
+		guard let view = item.view, let window = view.window else { return }
+		let point = window.mouseLocationOutsideOfEventStream
+		guard view.bounds.contains(view.convert(point, from: nil)),
+			let move = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+				windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return }
+		NSApp.postEvent(move, atStart: false)
+	}
+
+	/// Sends a → key to the open menu: it opens the submenu of the highlighted item.
+	private static func postRightArrow() {
 		let arrow = String(UnicodeScalar(NSRightArrowFunctionKey)!)
 		if let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
 			windowNumber: 0, context: nil, characters: arrow, charactersIgnoringModifiers: arrow, isARepeat: false, keyCode: 124) {
 			NSApp.postEvent(key, atStart: false)
 		}
-		let unopened = ObjectIdentifier(submenu)
-		let timer = Timer(timeInterval: Self.openTimeout, repeats: false) { [weak self] _ in
-			MainActor.assumeIsolated {
-				guard let self, let menu = self.place?.menu, ObjectIdentifier(menu) == unopened else { return }
-				self.removeUnopened(menu)
-			}
-		}
-		// The `common` modes include the one the run loop uses while a menu is open.
-		RunLoop.main.add(timer, forMode: .common)
 	}
 
 	/// Takes the choices `menu` away when the menu did not open them. The → key opens nothing while the menu highlights
@@ -351,12 +418,18 @@ final class SilenceMenu: NSObject, NSMenuDelegate {
 
 	/// The menu opens the choices now.
 	func menuWillOpen(_ menu: NSMenu) {
-		if place?.menu === menu { place?.isOpen = true }
+		if place?.menu === menu {
+			place?.isOpen = true
+			BellLog.write("choices opened")
+		}
 	}
 
 	/// The menu still shows the submenu while it tells that it closes. So it goes away a moment later.
 	func menuDidClose(_ menu: NSMenu) {
-		guard place?.menu === menu else { return }
+		guard let place, place.menu === menu else { return }
+		let event = NSApp?.currentEvent
+		BellLog.write("choices closed, event=\(event.map { "\($0.type.rawValue)" } ?? "none") key=\(event?.type == .keyDown ? Int(event?.keyCode ?? 0) : -1)")
+		if place.isOpen { closed = (place.item, place.rowID, ProcessInfo.processInfo.systemUptime) }
 		let closed = ObjectIdentifier(menu)
 		let timer = Timer(timeInterval: 0, repeats: false) { [weak self] _ in
 			MainActor.assumeIsolated {
