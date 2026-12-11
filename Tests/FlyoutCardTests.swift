@@ -54,7 +54,7 @@ private struct FlyoutFixture {
 		let fixture = try FlyoutFixture(sessions: 3)
 		#expect(fixture.card.item.submenu == nil)
 		// The silent session is only in the flyout, so the card needs it also with few sessions.
-		fixture.sessions.store.silence("session-1")
+		fixture.sessions.store.silence("session-1", for: 900)
 		fixture.sync()
 		#expect(fixture.model.parts.compactMap(\.session?.id).sorted() == ["session-0", "session-2"])
 		#expect(fixture.model.parts.last?.content == .more(1))
@@ -70,7 +70,7 @@ private struct FlyoutFixture {
 
 	@Test func aCardWithOnlySilentSessionsKeepsTheFlyout() throws {
 		let fixture = try FlyoutFixture(sessions: 2)
-		for id in fixture.sessions.store.sessions.keys { fixture.sessions.store.silence(id) }
+		for id in fixture.sessions.store.sessions.keys { fixture.sessions.store.silence(id, for: 900) }
 		fixture.sync()
 		#expect(fixture.model.parts.map(\.content) == [.header, .empty(hasHidden: true), .more(2)])
 		#expect(fixture.card.item.submenu === fixture.card.flyout)

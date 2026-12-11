@@ -27,10 +27,12 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   Between the texts, each row has a wave like the menu bar: green while the session works, purple for a running
   report, and still in a muted menu bar color for the other sessions.
 - **Full list:** the card shows at most 5 sessions, so that the menu stays short. With more sessions, the card keeps
-  the sessions that need you most, whatever their project is: first the important sessions, then the sessions that ask
-  you, then the sessions that work. The last line of the card is then a gray hint, for example »6 more ›«. A silent
-  session, also an idle one, is only in the full list and does not count for the 5 sessions, so the next session moves
-  up. One silent session is enough for a card with a hint. The hint counts each session that the card leaves out. A
+  the sessions that need you most, whatever their project is: first the important sessions that do not work, then the sessions that ask
+  you, then the idle sessions, then the sessions that work. The last line of the card is then a gray hint, for example »6 more ›«. A silent
+  session, also an idle one, is only in the full list. A session whose silence ends in less than 3 minutes stays on the
+  card. So a click on a row, which silences for 3 minutes, moves no session off the card. A silent session in the full list does not count for the 5 sessions, so the next session moves
+  up. One silent session is enough for a card with a hint. An important session that does not work always stays on the card, also when
+  it is silent, and also when the card has more than 5 important sessions. An important session that works is like each other session that works. The hint counts each session that the card leaves out. A
   card with only silent sessions says »No sessions to show«. End the silence with the bell of the session in the full
   list. Hold the pointer over
   the card. Then the full list opens next to the menu, with all sessions. Move the pointer into the list: it stays
@@ -252,7 +254,7 @@ dark outline.
   writes a new message in the conversation, the item comes back.
 - **Failure:** If the search in Slack fails, an orange line with a warning sign in the card, below the conversations, names the reason. Its
   tooltip has the full text.
-- **Silence:** a silent conversation is only in the full list, behind the hint »N more ›« of the card. A card with only silent conversations says »No conversations to show«. A silent conversation plays no sound and does not count in the bubble. Its item shows a bell with a line
+- **Silence:** a silent conversation is only in the full list, behind the hint »N more ›« of the card. A conversation whose silence ends in less than 3 minutes stays on the card. A card with only silent conversations says »No conversations to show«. A silent conversation plays no sound and does not count in the bubble. Its item shows a bell with a line
   through it and the time until the silence ends. A right-click or a ⌃-click on an item opens the same submenu as the
   row of a session. While the pointer is on an item, the item shows the bell, and a click on the bell opens the submenu
   too. The items of the submenu silence only this conversation: for 3, 15 or 30 minutes, for 1 hour, until 09:00 on the

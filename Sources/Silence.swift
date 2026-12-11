@@ -13,6 +13,11 @@ struct Silence<Mark: Equatable>: Equatable {
 		self.mark = mark
 	}
 
+	/// Whether the silence moves its owner out of the short card at `now`: it lasts ``MenuSplit/shortSilence`` or longer.
+	func leavesShortCard(at now: Date) -> Bool {
+		end.timeIntervalSince(now) >= MenuSplit.shortSilence
+	}
+
 	/// Calls `expire` at ``end``, also while a menu is open. A silence without an end never calls it.
 	@MainActor func atEnd(from now: Date = Date(), _ expire: @escaping @MainActor @Sendable () -> Void) {
 		guard end != .distantFuture else { return }

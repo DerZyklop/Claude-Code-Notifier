@@ -158,6 +158,10 @@ struct Session: Identifiable, Equatable {
 	/// ``LightScene/holdsRing``.
 	var holdsRing: Bool { isImportant && [.yourTurn, .asksYou].contains(shownState) }
 
+	/// True for an important session that does not work. The short card then always shows it, see
+	/// ``SessionCard/short(_:order:max:isSilent:)``.
+	var staysInShortCard: Bool { isImportant && shownState != .working }
+
 	/// The title of ``shownState``, for the tooltip of its icon. A background task names what runs, e.g. »working in
 	/// the background: 2 agents, 1 shell command«.
 	var stateTitle: String {

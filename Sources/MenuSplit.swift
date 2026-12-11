@@ -1,3 +1,5 @@
+import Foundation
+
 /// A part of a card that ``MenuSplit`` can cut.
 protocol CardPart {
 	/// A row counts for the limit of the card.
@@ -21,6 +23,8 @@ enum MenuSplit {
 	static let maxSessions = 5
 	/// The most conversations in the Slack card.
 	static let maxSlack = 3
+	/// A silence with less time left than this keeps its owner in the short card.
+	static let shortSilence = 180.0
 
 	/// The count of the rows of `parts` above `max`.
 	static func rest<Part: CardPart>(of parts: [Part], max: Int) -> Int {

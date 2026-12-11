@@ -256,6 +256,12 @@ final class SlackReplies: ObservableObject {
 		return silence.end
 	}
 
+	/// Whether the silence of the conversation moves it out of the short card: it lasts ``MenuSplit/shortSilence`` or
+	/// longer, see ``SlackCard/short(_:max:isSilent:)``.
+	func leavesShortCard(_ item: SlackWaiting) -> Bool {
+		silenceEnd(of: item).map { $0.timeIntervalSince(now()) >= MenuSplit.shortSilence } ?? false
+	}
+
 	/// What the row of the conversation silences: this conversation only.
 	func silenceTarget(for item: SlackWaiting) -> SilenceTarget {
 		SilenceTarget(kind: .slack, end: silenceEnd(of: item), silence: { [weak self] in self?.silence(item, for: $0) },

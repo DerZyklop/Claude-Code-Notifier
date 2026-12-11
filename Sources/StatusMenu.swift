@@ -568,7 +568,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
 	/// The parts of the short Slack card now, see ``SlackCard/short(_:max:isSilent:)``.
 	private func shortSlackParts(of parts: [SlackCard.Part]) -> [SlackCard.Part] {
-		SlackCard.short(parts) { SlackReplies.shared.silenceEnd(of: $0) != nil }
+		SlackCard.short(parts) { SlackReplies.shared.leavesShortCard($0) }
 	}
 
 	/// Adds the Slack card, see ``SlackCard``. With more conversations than ``MenuSplit/maxSlack``, or with a silent

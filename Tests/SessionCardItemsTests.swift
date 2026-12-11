@@ -197,6 +197,20 @@ import Testing
 		#expect(height(short) > height(Array(parts.prefix(6))))
 	}
 
+	@Test func theShortCardKeepsAnIdleSessionBeforeAWorkingOne() throws {
+		let fixture = try SessionCardFixture(states: Array(repeating: .working, count: 5) + [.yourTurn], cwds: Array(repeating: "/tmp/one", count: 6))
+		let store = fixture.store
+		let idle = try #require(store.sessions["session-5"])
+		// In the full list, the idle session is the last row.
+		#expect(store.sortedSessions.last == idle)
+		let kept = SessionCard.shortParts(of: store).compactMap(\.session)
+		#expect(kept.count == 5)
+		#expect(kept.contains(idle))
+		// The rows keep the order of the full list.
+		#expect(kept.last == idle)
+		#expect(SessionCard.shortOrder(of: store.sortedSessions).first == idle)
+	}
+
 	// MARK: - Silent sessions
 
 	/// The short card of `sessions` in this order, with the silent sessions `silent`.
@@ -283,6 +297,37 @@ import Testing
 		#expect(report.map(\.content) == [.header, .report(title: "DiDi", started: nil), .more(2)])
 	}
 
+	@Test func anImportantSessionThatDoesNotWorkAlwaysStaysInTheShortCard() {
+		var sessions = ["a", "b", "c", "d"].map { session($0, "/x/one") }
+		for index in 1...3 { sessions[index].state = .yourTurn }
+		sessions[1].isImportant = true
+		let ids = { (parts: [SessionCard.Part]) in parts.compactMap(\.session?.id) }
+		// A silent important session stays, and a silent session without the mark goes.
+		let silent = self.short(sessions, silent: ["b", "c"])
+		#expect(ids(silent) == ["a", "b", "d"])
+		#expect(silent.last?.content == .more(1))
+		// Only the important session is silent: the card is the full card.
+		#expect(self.short(sessions, silent: ["b"]) == SessionCard.parts(sessions: sessions))
+		// More important sessions than the limit: all of them stay, and no other session gets a place.
+		sessions[2].isImportant = true
+		sessions[3].isImportant = true
+		let many = self.short(sessions, max: 2, silent: ["d"])
+		#expect(ids(many) == ["b", "c", "d"])
+		#expect(many.last?.content == .more(1))
+	}
+
+	@Test func anImportantSessionThatWorksIsLikeEachOtherWorkingSession() {
+		var sessions = ["a", "b", "c", "d"].map { session($0, "/x/one") }
+		sessions[1].isImportant = true
+		let ids = { (parts: [SessionCard.Part]) in parts.compactMap(\.session?.id) }
+		// A silence moves it off the card.
+		#expect(ids(self.short(sessions, silent: ["b"])) == ["a", "c", "d"])
+		// It gets no place above the limit, and no place before an idle session.
+		#expect(ids(self.short(sessions, max: 1, silent: [])) == ["a"])
+		sessions[3].state = .yourTurn
+		#expect(SessionCard.shortOrder(of: sessions).map(\.id) == ["d", "a", "b", "c"])
+	}
+
 	@Test func theShortCardFollowsTheStartAndTheEndOfASilence() throws {
 		let fixture = try SessionCardFixture(states: Array(repeating: .yourTurn, count: 6), cwds: Array(repeating: "/tmp/one", count: 6))
 		let store = fixture.store
@@ -319,9 +364,19 @@ import Testing
 		#expect(SessionCard.shortParts(of: store) == SessionCard.parts(of: store))
 	}
 
+	@Test func aSilenceWithLessThanThreeMinutesLeftKeepsTheSessionInTheShortCard() throws {
+		let store = try SessionCardFixture(states: [.yourTurn, .asksYou], cwds: ["/tmp/one", "/tmp/one"]).store
+		let id = try #require(store.sessions.keys.sorted().first)
+		let start = Date()
+		store.silence(id, for: 900)
+		#expect(!SessionCard.shortParts(of: store, now: start).compactMap(\.session?.id).contains(id))
+		#expect(!SessionCard.shortParts(of: store, now: start.addingTimeInterval(700)).compactMap(\.session?.id).contains(id))
+		#expect(SessionCard.shortParts(of: store, now: start.addingTimeInterval(730)) == SessionCard.parts(of: store))
+	}
+
 	@Test func theShortCardWithOnlySilentSessionsHasAHeight() throws {
 		let fixture = try SessionCardFixture(states: [.yourTurn, .asksYou], cwds: ["/tmp/one", "/tmp/one"])
-		for id in fixture.store.sessions.keys { fixture.store.silence(id) }
+		for id in fixture.store.sessions.keys { fixture.store.silence(id, for: 900) }
 		let model = SessionCardModel()
 		model.parts = SessionCard.shortParts(of: fixture.store)
 		#expect(model.parts.map(\.content) == [.header, .empty(hasHidden: true), .more(2)])
