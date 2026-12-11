@@ -495,8 +495,15 @@ enum MorningOverview {
 		if let file = report.newFileURL { text = withVSCodeLink(to: file, in: text) }
 		let mentions = mentionsSection(input.appData[mentionsSection] as? [Mention] ?? [], old: old, now: system.now(),
 			calendar: system.calendar)
-		return withKeptSections(from: old, keepingTicks: isSameDay, dailyTasks: system.dailyTasks, belowNotes: mentions ?? "", in: text)
-			+ (system.notifierPlansFolder.flatMap(notifierSection) ?? "")
+		var timeState = TimeTracking.State(in: system.defaults, calendar: system.calendar)
+		text = withKeptSections(from: old, keepingTicks: isSameDay, dailyTasks: system.dailyTasks, belowNotes: mentions ?? "", timeTasks: { daily in
+			let result = TimeTracking.withTasks(inDaily: daily, isNewDay: !isSameDay, state: timeState, now: system.now(),
+				schedule: report.schedule, calendar: system.calendar, entries: system.timingEntries)
+			timeState = result.state
+			return result.text
+		}, in: text)
+		timeState?.store(in: system.defaults, calendar: system.calendar)
+		return text + (system.notifierPlansFolder.flatMap(notifierSection) ?? "")
 	}
 
 	/// The old overview is of the same day as `now`.
@@ -594,8 +601,9 @@ enum MorningOverview {
 	/// - Parameter belowNotes: A section of the app that comes right below »My Notes«, with an empty line at its end.
 	/// - Parameter dailyTasks: The tasks that »Daily« always has. A missing one comes back as an open task at the end. On a
 	///   new day, one that was open gets one more 🔥, and one that was ticked loses each 🔥.
+	/// - Parameter timeTasks: Gives the section »Daily« with the tasks of ``TimeTracking``.
 	static func withKeptSections(from old: String, keepingTicks: Bool, dailyTasks: [String] = [], belowNotes: String = "",
-		in overview: String) -> String {
+		timeTasks: ((String) -> String)? = nil, in overview: String) -> String {
 		let oldSections = sections(in: old)
 		var parts = overview.components(separatedBy: "\n## ")
 		var cleanup = ""
@@ -608,6 +616,8 @@ enum MorningOverview {
 			let body = oldSections[title].map { $0.drop { $0 != "\n" } } ?? "\n"
 			var text = ("## \(title)" + body).trimmingCharacters(in: .newlines)
 			if title == "My Notes" { text = withoutDoneLeafTasks(in: text) }
+			// Before the ticks go away, so that a ticked task of the time tracking counts as done.
+			if title == "Daily", let timeTasks { text = timeTasks(text) }
 			if title == "Daily", !keepingTicks {
 				text = text.components(separatedBy: "\n").map { line in
 					isTask(line) && dailyTasks.contains(where: line.contains) ? withFire(in: line) : line

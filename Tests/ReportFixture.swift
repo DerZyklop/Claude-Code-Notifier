@@ -56,10 +56,12 @@ struct ReportFixture {
 	///   - status: The HTTP status of each answer.
 	///   - failure: An error for a request, e.g. for a missing network.
 	///   - beforeAnswer: Runs while Claude runs, e.g. to change the file.
+	///   - timingEntries: The entries of Timing.app in an interval.
 	init(kind: Report.Kind, now: Date = tuesdayMorning, calendar: Calendar = utcCalendar, claudeOutput: String,
 		environment: [String: String] = credentials,
 		body: @escaping @Sendable (URLRequest) -> Data, status: Int = 200,
-		failure: @escaping @Sendable (URLRequest) -> Error? = { _ in nil }, beforeAnswer: @escaping @Sendable () -> Void = {}) throws {
+		failure: @escaping @Sendable (URLRequest) -> Error? = { _ in nil }, beforeAnswer: @escaping @Sendable () -> Void = {},
+		timingEntries: @escaping (DateInterval) -> [TimeTracking.Entry]? = { _ in nil }) throws {
 		root = FileManager.default.temporaryDirectory.appendingPathComponent("ReportTests-\(UUID().uuidString)")
 		let folder = root.appendingPathComponent("project")
 		try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -70,7 +72,8 @@ struct ReportFixture {
 		defaults.set("reviews", forKey: SettingsKey.morningOverviewReviewsFolder)
 		let log = log
 		report = Report(kind: kind, system: Report.System(
-			folder: folder, supportFolder: root.appendingPathComponent("support"), weekdayTasks: [2: ["Reflect"]], now: { now },
+			folder: folder, supportFolder: root.appendingPathComponent("support"), weekdayTasks: [2: ["Reflect"]], timingEntries: timingEntries,
+			now: { now },
 			calendar: calendar, defaults: defaults,
 			prompt: { $0 == kind.promptResource ? "PROMPT" : nil },
 			run: { command in

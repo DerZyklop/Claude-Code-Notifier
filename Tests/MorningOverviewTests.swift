@@ -287,6 +287,22 @@ extension ReportFixture {
 		#expect(try #require(fixture.claudeRun?.arguments[4]).contains("»My Notes«, »Daily«, »Mentions« and »Notifier App«"))
 	}
 
+	@Test func updateAddsTheTimeTrackingTaskOfThePastDayAndRemovesATickedOne() async throws {
+		// Monday, 9:00 to 10:30. The run is on Tuesday at 7:00.
+		let work = TimeTracking.Entry(start: tuesdayMorning.addingTimeInterval(-22 * 3600), end: tuesdayMorning.addingTimeInterval(-20.5 * 3600), kind: .work)
+		let fixture = try ReportFixture(kind: .morningOverview, claudeOutput: overviewText, body: { ReportFixture.morningBody(of: $0) },
+			timingEntries: { interval in [work].filter { $0.end > interval.start && $0.start < interval.end } })
+		defer { fixture.cleanUp() }
+		let daily = "## Daily\n\n- [x] 🕰️ Zeiterfassung für 23.10.\n    - Date: 23.10.2026\n- [x] Mail\n"
+		try "# Morning overview\n\nUpdated: 2026-10-26 07:00\n\n\(daily)\n## 0 × Optional Work\n".write(to: fixture.fileURL, atomically: true, encoding: .utf8)
+		await fixture.report.update()
+		let text = try String(contentsOf: fixture.fileURL, encoding: .utf8)
+		#expect(text.contains("## Daily\n\n- [ ] Mail\n- [ ] 🕰️ Zeiterfassung für 26.10.\n    - Date: 26.10.2026\n    - Start: 09:00\n    - End: 10:30\n    - Pause: 0 min\n\n## "))
+		// Each day before the open one is done or has no work.
+		let sunday = try #require(utcCalendar.date(from: DateComponents(year: 2026, month: 10, day: 25)))
+		#expect(TimeTracking.State(in: fixture.defaults, calendar: utcCalendar) == TimeTracking.State(doneThrough: sunday))
+	}
+
 	@Test func secondUpdateKeepsTheTaskThatTheUserAdded() async throws {
 		let fixture = try ReportFixture()
 		defer { fixture.cleanUp() }

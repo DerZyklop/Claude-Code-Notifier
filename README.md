@@ -74,6 +74,16 @@ each next action is a sub-item with a checkbox. A sub-item without a checkbox is
   the file, the menu shows a purple dot behind »Morning Overview« and on »Open« in its submenu. The menu bar also shows
   one, left of the wave. A failure always gets a notification. The row then says »Morning Overview – failed«, and its
   tooltip and its submenu show the reason.
+- **Time tracking:** the section »Daily« gets one task for each past day with work, for example
+  `🕰️ Zeiterfassung für 08.12.`. Its sub-items are the values for the time tracking of Dr. Plano: date, start, end and
+  pause in minutes. The app reads them read-only from the database of Timing.app, from the entries of the project
+  »Work«. A day goes from the time of the schedule to the same time on the next date. So work after midnight counts for
+  the day before. A gap of 10 minutes or more between two work entries is pause. Dr. Plano takes a pause of at most 180 minutes. So a day with more pause
+  shows 180 minutes, and its end is earlier by the minutes above 180. The worked time stays the same. A day with less than 30 minutes of work
+  gets no task. If more than 10 % of the recorded time has no project, the task asks you to assign it in Timing first. A
+  later run then shows the values. The day that runs gets no task, because its times can still change. A task stays until
+  you tick it. The next day's run removes a ticked task. A task older than the last day with work gets a 🔥. The first
+  run looks at the last 7 days.
 - **Unchanged tasks:** Claude writes `KEEP <ID>` for an old task that stays the same, and the app copies the old task
   with its open sub-items. In the PR sections, a task stays the same only for a PR with no change since the last run:
   no commit, also no local one, and no comment, task, build, merge conflict, review, review report or turn. For this,
