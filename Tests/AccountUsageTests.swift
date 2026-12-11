@@ -201,6 +201,22 @@ private func output(sevenDay: String = #"{"utilization":0.405,"resetsAt":9000}"#
 		#expect(AccountUsageCard.sorted(entries).map(\.directory.lastPathComponent) == ["d", "c", "e", "b", "a", "f"])
 	}
 
+	@Test func theStoreNamesTheMostUsedLimitOfTheVSCodeAccount() async {
+		#expect(AccountUsage().percent == nil)
+		#expect(AccountUsage(sevenDay: .init(percent: 10), fable: .init(percent: 96)).percent == 96)
+		#expect(AccountUsage.Window(percent: 80).isNearLimit)
+		#expect(!AccountUsage.Window(percent: 79.9).isNearLimit)
+		let folders = ["/a", "/b"].map { URL(fileURLWithPath: $0) }
+		// Only the account of VS Code counts.
+		let store = AccountUsageStore(directories: { folders }, fetch: { folder in
+			.init(usage: AccountUsage(sevenDay: .init(percent: folder.path == "/a" ? 97 : 99)))
+		}, accountID: { _ in nil }, sessionDirectory: folders[0])
+		#expect(store.sessionPercent == nil)
+		store.refreshAll()
+		for _ in 0..<200 where store.isLoading { try? await Task.sleep(for: .milliseconds(10)) }
+		#expect(store.sessionPercent == 97)
+	}
+
 	@Test func namesThePercentageOfEachHalf() {
 		let now = Date(timeIntervalSince1970: 0)
 		let week = AccountUsage.Window(percent: 24.6, resetsAt: Date(timeIntervalSince1970: 3600))

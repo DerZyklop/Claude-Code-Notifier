@@ -7,11 +7,13 @@ enum Lights {
 	/// Lets the lights show `waves`, the bubble while `isWaiting`, the mark of an unread report, and the mark of a Slack
 	/// message that waits for your reply. The letter keys of the keyboard show `sessions`: the session on each letter,
 	/// see ``SessionStore/letters``. With `holdsRing`, the LEDs of the red ring stay red, see ``Session/holdsRing``.
-	static func show(waves: Set<LightWave>, isWaiting: Bool, hasUnread: Bool, hasSlack: Bool = false, sessions: [Int: Session] = [:],
-		holdsRing: Bool = false) {
+	/// The key rows of the keyboard show `usage`, the percentage of the usage limit of the account of VS Code, see
+	/// ``KeyboardLight/usageLEDs(percent:)``.
+	static func show(waves: Set<LightWave>, isWaiting: Bool, hasUnread: Bool, hasSlack: Bool = false, usage: Double? = nil,
+		sessions: [Int: Session] = [:], holdsRing: Bool = false) {
 		Blink1.shared.show(waves: waves, isWaiting: isWaiting, hasUnread: hasUnread, hasSlack: hasSlack, holdsRing: holdsRing)
-		KeyboardLight.shared.show(waves: waves, isWaiting: isWaiting, hasUnread: hasUnread, hasSlack: hasSlack, sessions: sessions,
-			holdsRing: holdsRing)
+		KeyboardLight.shared.show(waves: waves, isWaiting: isWaiting, hasUnread: hasUnread, hasSlack: hasSlack, usage: usage,
+			sessions: sessions, holdsRing: holdsRing)
 		MacBookBacklight.shared.show(waves: waves)
 	}
 
@@ -279,6 +281,9 @@ struct LightScene {
 	var holdsRing: Bool
 	/// The light of each LED that shows a session. It shows above all signals but the ring.
 	var sessionLights: [Int: SessionLight] = [:]
+	/// The LEDs that show a steady red for the usage, see ``KeyboardLight/usageLEDs(percent:)``. They show above all
+	/// signals but the ring.
+	var usageLEDs: Set<Int> = []
 
 	init(device: LightDevice, lights: [LightSignal: Light]? = nil, waveStarts: [LightWave: Double] = [:],
 		isWaiting: Bool = false, hasUnread: Bool = false, hasSlack: Bool = false, ringStart: Double? = nil, holdsRing: Bool = false) {
@@ -295,7 +300,7 @@ struct LightScene {
 	static let ringLength = AttentionBubble.glowTimes.rest * AttentionBubble.ringLength
 
 	/// All LEDs that a signal uses.
-	var points: Set<Int> { lights.values.reduce(Set(sessionLights.keys)) { $0.union($1.points) } }
+	var points: Set<Int> { lights.values.reduce(usageLEDs.union(sessionLights.keys)) { $0.union($1.points) } }
 
 	func isRinging(at now: Double) -> Bool {
 		ringStart.map { now - $0 < Self.ringLength } ?? false
@@ -312,6 +317,7 @@ struct LightScene {
 		let signals = LightSignal.allCases
 		let start = signal.flatMap { signals.firstIndex(of: $0).map { $0 + 1 } } ?? 0
 		for signal in signals[start...] {
+			if signal != .ring, usageLEDs.contains(point) { return Frame(color: LightSignal.ringColor, brightness: 1) }
 			if signal != .ring, let light = sessionLights[point] { return Self.frame(of: light, at: now) }
 			guard let light = lights[signal], light.points.contains(point) else { continue }
 			if let frame = frame(of: signal, level: light.level, point: point, at: now) { return frame }

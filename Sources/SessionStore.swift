@@ -33,6 +33,8 @@ enum SettingsKey {
 	static let usesKeyboard = "usesKeyboard"
 	/// Lets the letter keys of the NuPhy keyboard show the sessions, see ``KeyboardLight/shownSessions(_:at:)``.
 	static let showsSessionsOnKeyboard = "showsSessionsOnKeyboard"
+	/// Lets the key rows of the NuPhy keyboard show the usage, see ``KeyboardLight/usageLEDs(percent:)``.
+	static let showsUsageOnKeyboard = "showsUsageOnKeyboard"
 	/// Lets the backlight of the MacBook keyboard blink while sessions work, see ``MacBookBacklight``.
 	static let usesMacBookBacklight = "usesMacBookBacklight"
 	/// The IDs of the sessions that the user marked as important, see ``SessionStore/toggleImportant(_:)``.
@@ -47,7 +49,7 @@ enum SettingsKey {
 	static let slackSilences = "slackSilences"
 	/// The value of each setting while the user has not changed it. Only other values are stored.
 	static let defaultValues = [muted: false, playsSound: true, updatesMorningOverview: true, updatesDiDi: true,
-		mutesSoundWithLights: false, usesBlink1: true, blinksAtEnd: true, usesKeyboard: true, showsSessionsOnKeyboard: true,
+		mutesSoundWithLights: false, usesBlink1: true, blinksAtEnd: true, usesKeyboard: true, showsSessionsOnKeyboard: true, showsUsageOnKeyboard: true,
 		usesMacBookBacklight: true, slackInBubble: true]
 
 	static func isOn(_ key: String, in defaults: UserDefaults = .standard) -> Bool {

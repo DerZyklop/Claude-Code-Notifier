@@ -12,7 +12,14 @@ struct AccountUsage: Equatable {
 		var percent: Double
 		/// `nil` when the window has no reset time, or when its reset time passed.
 		var resetsAt: Date?
+
+		/// From this percentage on, the window is near its limit: its bar is red, see ``UsagePipe``.
+		static let nearLimit = 80.0
+		var isNearLimit: Bool { percent >= Self.nearLimit }
 	}
+
+	/// The percentage of the limit that is used most, `nil` without a limit.
+	var percent: Double? { [sevenDay, fable].compactMap { $0?.percent }.max() }
 
 	var sevenDay: Window?
 	/// The weekly Fable limit. Only some accounts have it.
@@ -147,6 +154,10 @@ final class AccountUsageStore: ObservableObject {
 	}
 
 	var isLoading: Bool { entries.contains(where: \.isLoading) }
+
+	/// The percentage of the limit that the account of VS Code used most, see ``AccountUsage/percent``. The keyboard
+	/// shows it, see ``KeyboardLight/usageLEDs(percent:)``. The data is as old as the last update.
+	var sessionPercent: Double? { entries.filter(\.isSessionAccount).compactMap { $0.usage?.percent }.max() }
 
 	/// Reads the folders again, then updates the accounts without data or with data older than ``maxAge``.
 	func refreshIfStale(now: Date = Date()) {

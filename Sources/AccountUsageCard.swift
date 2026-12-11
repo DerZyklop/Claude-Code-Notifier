@@ -162,7 +162,7 @@ struct UsagePipe: View {
 	private func part(_ window: AccountUsage.Window?, color: Color) -> some View {
 		GeometryReader { geometry in
 			Rectangle()
-				.fill((window?.percent ?? 0) >= 80 ? Self.fullColor : color)
+				.fill(window?.isNearLimit == true ? Self.fullColor : color)
 				.frame(width: geometry.size.width * min(max((window?.percent ?? 0) / 100, 0), 1))
 		}
 	}

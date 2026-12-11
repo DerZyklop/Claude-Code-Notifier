@@ -9,6 +9,8 @@ import AppKit
 /// - Both side bars show the red ring of the bubble in each round. They stay red while an important session waits for you,
 ///   see ``Session/holdsRing``.
 /// - The first 2 keys of the first two rows and the left bar show a steady purple while a report is unread.
+/// - The key rows show the usage of the account of VS Code in a steady red, from the bottom row at 95 % to all rows at
+///   100 %, see ``usageLEDs(percent:)``. A switch of the setup window turns it off.
 /// - The letter keys show the sessions of the card, each on its own letter, see ``SessionStore/letters``. The colors are
 ///   those of their icons: a green pulse while it works, a half bright white on your turn, orange while it asks you.
 ///   A session without activity for ``idleLimit`` stays dark. A switch of the setup window turns the letter keys off.
@@ -31,7 +33,10 @@ final class KeyboardLight {
 	private let mapping = LightMapping()
 	private var isEnabled = SettingsKey.isOn(SettingsKey.usesKeyboard)
 	private var showsSessions = SettingsKey.isOn(SettingsKey.showsSessionsOnKeyboard)
-	/// The session on each letter, from the last ``show(waves:isWaiting:hasUnread:hasSlack:sessions:holdsRing:)``.
+	private var showsUsage = SettingsKey.isOn(SettingsKey.showsUsageOnKeyboard)
+	/// The percentage of the last ``show(waves:isWaiting:hasUnread:hasSlack:usage:sessions:holdsRing:)``.
+	private var usage: Double?
+	/// The session on each letter, from the last ``show(waves:isWaiting:hasUnread:hasSlack:usage:sessions:holdsRing:)``.
 	private var sessions: [Int: Session] = [:]
 	private var scene = LightScene(device: .keyboard)
 	/// Sends the frames while the light moves.
@@ -55,8 +60,8 @@ final class KeyboardLight {
 
 	/// Lets the keys show `waves`, the bubble while `isWaiting`, the mark of an unread report, the mark of a waiting Slack
 	/// message, `sessions` on the letter keys, and with `holdsRing` a steady red ring.
-	func show(waves: Set<LightWave>, isWaiting: Bool, hasUnread: Bool, hasSlack: Bool = false, sessions: [Int: Session] = [:],
-		holdsRing: Bool = false) {
+	func show(waves: Set<LightWave>, isWaiting: Bool, hasUnread: Bool, hasSlack: Bool = false, usage: Double? = nil,
+		sessions: [Int: Session] = [:], holdsRing: Bool = false) {
 		scene.holdsRing = holdsRing
 		self.sessions = sessions
 		scene.sessionLights = Self.sessionLights(of: showsSessions ? Self.shownSessions(sessions, at: Date()) : [:])
@@ -68,6 +73,8 @@ final class KeyboardLight {
 		}
 		scene.hasUnread = hasUnread
 		scene.hasSlack = hasSlack
+		self.usage = usage
+		scene.usageLEDs = showsUsage ? Self.usageLEDs(percent: usage) : []
 		render()
 	}
 
@@ -82,6 +89,17 @@ final class KeyboardLight {
 		guard lights != scene.sessionLights else { return }
 		scene.sessionLights = lights
 		render()
+	}
+
+	/// The usage from which the bottom key row is red. Each further percent adds the row above it.
+	static let firstUsagePercent = 95
+
+	/// The LEDs of the key rows that are red at `percent` of a usage limit: the bottom row, from Ctrl to the right
+	/// arrow key, from 95 % on, then one more row for each further percent, up to all 6 rows at 100 %.
+	static func usageLEDs(percent: Double?) -> Set<Int> {
+		guard let percent, percent >= Double(firstUsagePercent) else { return [] }
+		let count = min(Int(percent) - firstUsagePercent + 1, NuPhyKeyboard.rows.count)
+		return Set(NuPhyKeyboard.rows.suffix(count).joined())
 	}
 
 	/// The light of each LED for the state of the session on each letter, see ``SessionStore/letters``.
@@ -115,6 +133,12 @@ final class KeyboardLight {
 	private func settingsChanged() {
 		showsSessions = SettingsKey.isOn(SettingsKey.showsSessionsOnKeyboard)
 		updateSessionLights()
+		let showsUsage = SettingsKey.isOn(SettingsKey.showsUsageOnKeyboard)
+		if showsUsage != self.showsUsage {
+			self.showsUsage = showsUsage
+			scene.usageLEDs = showsUsage ? Self.usageLEDs(percent: usage) : []
+			render()
+		}
 		let isEnabled = SettingsKey.isOn(SettingsKey.usesKeyboard), lights = mapping.lights(on: .keyboard)
 		guard isEnabled != self.isEnabled || lights != scene.lights else { return }
 		self.isEnabled = isEnabled

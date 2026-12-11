@@ -93,7 +93,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		// The settings hold the Slack switches of the setup window and the hidden Slack conversations.
 		Publishers.MergeMany([SessionStore.shared.objectWillChange.eraseToAnyPublisher(), HookSetup.shared.objectWillChange.eraseToAnyPublisher(),
 			LightSimulation.shared.objectWillChange.eraseToAnyPublisher(), SlackReplies.shared.objectWillChange.eraseToAnyPublisher(),
-			SettingsStore.shared.objectWillChange.eraseToAnyPublisher()]
+			SettingsStore.shared.objectWillChange.eraseToAnyPublisher(), AccountUsageStore.shared.objectWillChange.eraseToAnyPublisher()]
 			+ Report.all.map { $0.objectWillChange.eraseToAnyPublisher() })
 			.receive(on: DispatchQueue.main)
 			.sink { [weak self] _ in self?.updateIcon() }
@@ -161,7 +161,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		})
 		// A silenced conversation does not light the Slack signal.
 		Lights.show(waves: waves, isWaiting: asking > 0, hasUnread: hasUnread,
-			hasSlack: slackInBubble > 0, sessions: letters,
+			hasSlack: slackInBubble > 0, usage: AccountUsageStore.shared.sessionPercent, sessions: letters,
 			holdsRing: holdsRing)
 		// The simulation plays no sound.
 		attention.hold(holdsRing ? .important : !isSilent && SlackReplies.shared.holdsSound ? .slack : nil)

@@ -115,6 +115,12 @@ struct OutputsView: View {
 				}
 					.padding(.leading, 16)
 					.disabled(!SettingsKey.isOn(SettingsKey.usesKeyboard, in: settings.defaults))
+				Toggle(isOn: settings.binding(SettingsKey.showsUsageOnKeyboard)) {
+					Text("Usage on the Key Rows")
+					Text("From 95 % of a limit of the VS Code account on, the bottom key row is red. Each further percent adds the row above it. At 100 %, all rows are red.")
+				}
+					.padding(.leading, 16)
+					.disabled(!SettingsKey.isOn(SettingsKey.usesKeyboard, in: settings.defaults))
 				Toggle(isOn: settings.binding(SettingsKey.usesMacBookBacklight)) {
 					Text("MacBook Keyboard Backlight")
 					Text("Blinks while sessions work or a report runs. At all other times, macOS controls the backlight.")

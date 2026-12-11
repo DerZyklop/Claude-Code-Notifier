@@ -193,6 +193,11 @@ email.
 A »VS Code« tag marks the account that the VS Code sessions use. That account comes first. The other accounts follow by
 their reset time, the soonest first.
 
+- **Keyboard:** the key rows of the NuPhy keyboard show a steady red when a limit of the VS Code account is almost
+  used. At 95 %, the bottom row is red, from Ctrl to the right arrow key. Each further percent adds the row above it:
+  the Shift row at 96 %, the Caps Lock row at 97 %, the Tab row at 98 %, the number row at 99 %, and the top row at
+  100 %. The red shows above all other lights but the red ring. Turn it off with »Usage on the Key Rows« in the tab
+  »Outputs« of the setup window. The light follows the last update of the data, see »When« below.
 - **Accounts:** the default folder `~/.claude`, and each folder `~/.claude-*` with a `.claude.json` in it.
 - **Add an account:** click »Accounts …« in the card, then »Add Account …«. The app creates the folder
   `~/.claude-account-<n>` and runs `claude auth login` for it, which opens the login page of Claude. The page decides

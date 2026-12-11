@@ -59,7 +59,7 @@ private func notification(type: String? = nil, message: String? = nil) -> HookEv
 		#expect(SettingsKey.defaultValues == [SettingsKey.muted: false, SettingsKey.playsSound: true,
 			SettingsKey.updatesMorningOverview: true, SettingsKey.updatesDiDi: true, SettingsKey.mutesSoundWithLights: false,
 			SettingsKey.usesBlink1: true, SettingsKey.blinksAtEnd: true, SettingsKey.usesKeyboard: true,
-			SettingsKey.showsSessionsOnKeyboard: true, SettingsKey.usesMacBookBacklight: true, SettingsKey.slackInBubble: true])
+			SettingsKey.showsSessionsOnKeyboard: true, SettingsKey.showsUsageOnKeyboard: true, SettingsKey.usesMacBookBacklight: true, SettingsKey.slackInBubble: true])
 	}
 
 	@Test func onlyAChangedSettingIsStored() {

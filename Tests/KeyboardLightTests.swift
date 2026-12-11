@@ -290,6 +290,31 @@ struct KeyboardLightSceneTests {
 		#expect(!scene.isMoving(at: 3))
 	}
 
+	@Test func theUsageColorsOneMoreRowRedForEachPercentFrom95() {
+		#expect(KeyboardLight.usageLEDs(percent: nil).isEmpty)
+		#expect(KeyboardLight.usageLEDs(percent: 94.9).isEmpty)
+		// The bottom row, from Ctrl to the right arrow key.
+		#expect(KeyboardLight.usageLEDs(percent: 95) == Set(74..<84))
+		#expect(KeyboardLight.usageLEDs(percent: 95.9) == Set(74..<84))
+		#expect(KeyboardLight.usageLEDs(percent: 96) == Set(60..<84))
+		#expect(KeyboardLight.usageLEDs(percent: 97) == Set(46..<84))
+		#expect(KeyboardLight.usageLEDs(percent: 98) == Set(31..<84))
+		#expect(KeyboardLight.usageLEDs(percent: 99) == Set(16..<84))
+		#expect(KeyboardLight.usageLEDs(percent: 100) == Set(0..<84))
+		#expect(KeyboardLight.usageLEDs(percent: 250) == Set(0..<84))
+	}
+
+	@Test func theUsageShowsAboveAllSignalsButTheRing() {
+		var scene = Scene(device: .keyboard, waveStarts: [.work: 0], isWaiting: true)
+		scene.usageLEDs = KeyboardLight.usageLEDs(percent: 100)
+		scene.sessionLights = [50: SessionLight(color: .white)]
+		let red = Scene.Frame(color: LightSignal.ringColor, brightness: 1)
+		for led in [wave, topRight, 50, 83] { #expect(scene.frame(point: led, at: 3) == red) }
+		// The side bars are no key rows.
+		#expect(scene.frame(point: 100, at: 3) == nil)
+		#expect(scene.points.isSuperset(of: 0..<84))
+	}
+
 	@Test func unreadReportColorsTheLeftBarAndTheFourKeysAtTheLeftPurple() {
 		let scene = Scene(device: .keyboard, hasUnread: true)
 		let mark = Scene.Frame(color: Spinner.reportColor, brightness: full)
