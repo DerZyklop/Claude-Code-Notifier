@@ -126,6 +126,23 @@ import Testing
 		#expect(open.isEnabled)
 	}
 
+	@Test func aClickOnTheRowOpensTheFile() async throws {
+		let fixture = try ReportFixture()
+		defer { fixture.cleanUp() }
+		let menu = ReportMenu(report: fixture.report)
+		#expect(menu.item.submenu != nil)
+		// No file yet, so the click opens nothing.
+		try click(menu.item)
+		#expect(fixture.log.opened.isEmpty)
+		await fixture.report.update()
+		menu.refresh(now: Self.date)
+		#expect(menu.item.title == "Morning Overview ●")
+		try click(menu.item)
+		#expect(fixture.log.opened == [fixture.fileURL])
+		menu.refresh(now: Self.date)
+		#expect(menu.item.title == "Morning Overview")
+	}
+
 	@Test func statsOpensTheStatsFile() async throws {
 		let fixture = try ReportFixture()
 		defer { fixture.cleanUp() }

@@ -1,8 +1,8 @@
 import AppKit
 
-/// The row of a report in the menu. Its title names the state of the report. Its submenu has normal items, one below
-/// the other: update or stop, open, stats for a kind with a stats file, and the reason of a failure. A click on an
-/// item closes the menu. The owner of the menu calls ``refresh(now:)`` when the report changes and every second while
+/// The row of a report in the menu. Its title names the state of the report. A click on the row opens the file of the
+/// report. Its submenu has normal items, one below the other: update or stop, open, stats for a kind with a stats file,
+/// and the reason of a failure. A click on an item closes the menu. The owner of the menu calls ``refresh(now:)`` when the report changes and every second while
 /// the menu is open, so the row and the items follow the report.
 @MainActor
 final class ReportMenu: NSObject {
@@ -33,6 +33,9 @@ final class ReportMenu: NSObject {
 			submenu.addItem(item)
 		}
 		item.submenu = submenu
+		// The submenu gives the row its own action. So the row gets the action after the submenu.
+		item.target = self
+		item.action = #selector(ReportMenu.openReport)
 		refresh(now: Date())
 	}
 
@@ -108,8 +111,9 @@ final class ReportMenu: NSObject {
 		}
 	}
 
-	/// Opens the file and removes the mark of a new file.
+	/// Opens the file and removes the mark of a new file. Does nothing without a file.
 	@objc private func openReport() {
+		guard Self.exists(report.fileURL) else { return }
 		report.openFile()
 	}
 

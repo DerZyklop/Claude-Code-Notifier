@@ -65,7 +65,7 @@ tasks come first. Each task has a title line with the links of the PR and the ti
 each next action is a sub-item with a checkbox. A sub-item without a checkbox is no task and gets no ID. If the folder is the root of a git repository, the app adds the dated files to `.git/info/exclude`, so git never stages them.
 
 - **When:** the first start, wake or unlock on a weekday from 6:00 on, or a check every 15 minutes. A file updated
-  today from 6:00 on skips the run. The menu has the row »Morning Overview«. Its submenu has the items »Update Now«,
+  today from 6:00 on skips the run. The menu has the row »Morning Overview«. A click on the row opens the file. Its submenu has the items »Update Now«,
   »Open« and »Stats«, one below the other. »Update Now« starts a run
   at any time. While a run goes, the row says »Morning Overview – updating …« and the time since the start, and the
   first item is »Stop It!«. After a failure, the first item is »Try Again«. »Automatic Update« in »Setup …« › »Schedules« turns
