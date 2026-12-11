@@ -49,7 +49,7 @@ import Testing
 		defer { fixture.cleanUp() }
 		await fixture.report.update()
 		let run = try #require(fixture.claudeRun)
-		#expect(run.arguments[1] == "exec env -u BITBUCKET_API_TOKEN -u JIRA_API_TOKEN -u SLACK_USER_TOKEN \"$0\" \"$@\"")
+		#expect(run.arguments[1] == "exec env -u BITBUCKET_API_TOKEN -u JIRA_API_TOKEN -u SLACK_USER_TOKEN -u SENTRY_AUTH_TOKEN \"$0\" \"$@\"")
 		#expect(run.directory.path == fixture.root.appendingPathComponent("support/run").path)
 		#expect(try FileManager.default.contentsOfDirectory(atPath: run.directory.path).isEmpty)
 		#expect(fixture.value(of: "--tools") == "")

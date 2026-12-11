@@ -15,7 +15,7 @@ final class Report: ObservableObject {
 	/// An automatic run that failed waits this long before the next try, so that each unlock does not start one.
 	static let retryDelay: TimeInterval = 30 * 60
 	/// The tokens that the run of Claude does not get. Only the app uses them.
-	static let secretVariables = [Bitbucket.tokenVariable, Jira.tokenVariable, Slack.tokenVariable]
+	static let secretVariables = [Bitbucket.tokenVariable, Jira.tokenVariable, Slack.tokenVariable, Sentry.tokenVariable]
 
 	struct Command {
 		var executable: String

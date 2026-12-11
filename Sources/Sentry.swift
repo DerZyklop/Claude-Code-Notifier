@@ -1,0 +1,420 @@
+import AppKit
+import SwiftUI
+
+/// One GET request to the Sentry API: the count and the first issues of one filter of the issue list, with the auth
+/// token of the user. The filter is the URL of the issue list in the browser.
+struct Sentry {
+	static let tokenVariable = "SENTRY_AUTH_TOKEN"
+	/// The URL of the issue list with the filter, e.g. `https://my-org.sentry.io/issues/?project=1&query=is%3Aunresolved`.
+	static let urlVariable = "SENTRY_ISSUES_URL"
+	/// The variables of the login shell that ``init(environment:get:)`` reads.
+	static let variables = [tokenVariable, urlVariable]
+	/// The parameters of the page that are the filter. The others are for the page only, e.g. `referrer`.
+	static let filterParameters: Set<String> = ["query", "project", "environment", "statsPeriod", "start", "end", "utc"]
+	/// The order of the issues: the most events in the period of the filter first.
+	static let sort = URLQueryItem(name: "sort", value: "freq")
+	/// The most issues that the card lists.
+	static let shownIssues = 5
+
+	/// The answer to a request: the body, the HTTP status, and the headers `X-Hits` and `X-Max-Hits`.
+	struct Answer {
+		var data = Data()
+		var status: Int
+		var hits: String?
+		var maxHits: String?
+	}
+
+	struct Count: Equatable {
+		var issues: Int
+		/// Sentry stops the count at its limit, so the filter can have more issues.
+		var isCut = false
+
+		/// For example »12 issues«, »1 issue« or »1000+ issues«.
+		var text: String {
+			"\(issues)\(isCut ? "+" : "") \(issues == 1 && !isCut ? "issue" : "issues")"
+		}
+	}
+
+	struct Issue: Equatable, Identifiable {
+		var id: String
+		/// For example `FRONTEND-1A`.
+		var shortID = ""
+		var title: String
+		/// The page of the issue.
+		var url: URL
+		/// How bad the issue is, see ``Level``.
+		var level = Level.other
+		/// The count of the events in the period of the filter.
+		var events: Int?
+		/// The count of the users with an event in the period of the filter.
+		var users: Int?
+	}
+
+	/// The level of an issue, for the color of its dot.
+	enum Level: Equatable {
+		/// `error` or `fatal` in Sentry.
+		case error
+		case warning
+		/// For example `info` or `debug`.
+		case other
+
+		init(_ name: String?) {
+			switch name {
+			case "error", "fatal": self = .error
+			case "warning": self = .warning
+			default: self = .other
+			}
+		}
+
+		/// Red for an error, yellow for a warning, else gray.
+		var color: Color {
+			switch self {
+			case .error: .red
+			case .warning: .yellow
+			case .other: .secondary
+			}
+		}
+
+		var name: String {
+			switch self {
+			case .error: "Error"
+			case .warning: "Warning"
+			case .other: "Info"
+			}
+		}
+	}
+
+	/// The count of all issues of the filter, and the first ``shownIssues`` of them in the order of ``sort``.
+	struct List: Equatable {
+		var count: Count
+		var issues: [Issue] = []
+	}
+
+	enum Failure: Error, CustomStringConvertible {
+		case noFilter, noToken, badURL, status(Int), noCount
+
+		var description: String {
+			switch self {
+			case .noFilter: "\(Sentry.urlVariable) is not set in the login shell."
+			case .noToken: "\(Sentry.tokenVariable) is not set in the login shell."
+			case .badURL: "\(Sentry.urlVariable) is no URL of a Sentry issue list."
+			case .status(401): "HTTP 401: \(Sentry.tokenVariable) is wrong or expired."
+			case .status(403): "HTTP 403: \(Sentry.tokenVariable) needs the scope event:read."
+			case .status(let code): "HTTP \(code)."
+			case .noCount: "Sentry gave no count."
+			}
+		}
+	}
+
+	/// The page of the issue list, for the browser.
+	let page: URL
+	/// The request for the count.
+	let api: URL
+	let token: String
+	let get: (URLRequest) async throws -> Answer
+
+	/// - Parameter environment: The variables of the login shell with the filter and the token.
+	init(environment: [String: String], get: @escaping (URLRequest) async throws -> Answer) throws {
+		guard let text = environment[Self.urlVariable] else { throw Failure.noFilter }
+		guard let page = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)), let api = Self.api(of: page) else { throw Failure.badURL }
+		guard let token = environment[Self.tokenVariable] else { throw Failure.noToken }
+		self.page = Self.sorted(page)
+		self.api = api
+		self.token = token
+		self.get = get
+	}
+
+	/// `page` in the order of ``sort``, so that the browser lists the issues like the card.
+	static func sorted(_ page: URL) -> URL {
+		guard var components = URLComponents(url: page, resolvingAgainstBaseURL: false) else { return page }
+		components.queryItems = (components.queryItems ?? []).filter { $0.name != sort.name } + [sort]
+		components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+		return components.url ?? page
+	}
+
+	/// The request for the issues of the filter of `page`, on the host of `page`. The organization is in the path, e.g.
+	/// `/organizations/my-org/issues/`, else it is the subdomain of `sentry.io`. `nil` for a page without an
+	/// organization or without HTTPS.
+	static func api(of page: URL) -> URL? {
+		guard let components = URLComponents(url: page, resolvingAgainstBaseURL: false), components.scheme == "https",
+			let host = components.host else { return nil }
+		let path = page.pathComponents
+		let inPath = path.firstIndex(of: "organizations").flatMap { path.indices.contains($0 + 1) ? path[$0 + 1] : nil }
+		let inHost = host.hasSuffix(".sentry.io") ? String(host.dropLast(".sentry.io".count)) : nil
+		// The organization becomes a part of the path, so that it may have only these characters.
+		guard let organization = inPath ?? inHost, organization.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else { return nil }
+		var api = URLComponents()
+		api.scheme = "https"
+		api.host = host
+		api.port = components.port
+		api.path = "/api/0/organizations/\(organization)/issues/"
+		// The count is in a header, so the body needs only the issues that the card lists.
+		api.queryItems = (components.queryItems ?? []).filter { filterParameters.contains($0.name) }
+			+ [sort, URLQueryItem(name: "limit", value: "\(shownIssues)")]
+		// A `+` in a query value must not reach the server as a space.
+		api.percentEncodedQuery = api.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+		return api.url
+	}
+
+	/// The count of the issues of the filter, from the header `X-Hits`, and the first issues, from the body.
+	func issues() async throws -> List {
+		var request = URLRequest(url: api)
+		// The token goes in the header, never in the URL.
+		request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+		let answer: Answer
+		do {
+			answer = try await get(request)
+		} catch is URLError {
+			// A second try covers a short network error, e.g. right after the Mac woke up.
+			answer = try await get(request)
+		}
+		guard answer.status == 200 else { throw Failure.status(answer.status) }
+		guard let hits = answer.hits.flatMap({ Int($0) }) else { throw Failure.noCount }
+		let found = (try? JSONSerialization.jsonObject(with: answer.data) as? [[String: Any]]) ?? []
+		return List(count: Count(issues: hits, isCut: answer.maxHits.flatMap { Int($0) }.map { hits >= $0 } ?? false),
+			issues: found.prefix(Self.shownIssues).compactMap(issue))
+	}
+
+	/// One issue of the answer, or `nil` without an ID. The link is the page of the issue on the host of the filter:
+	/// a link in the answer does not decide where a click goes.
+	func issue(_ json: [String: Any]) -> Issue? {
+		guard let id = json["id"] as? String, id.range(of: "^[0-9]+$", options: .regularExpression) != nil,
+			var link = URLComponents(url: api, resolvingAgainstBaseURL: false) else { return nil }
+		link.path = "/issues/\(id)/"
+		link.query = nil
+		guard let url = link.url else { return nil }
+		let title = (json["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? json["shortId"] as? String ?? id
+		return Issue(id: id, shortID: json["shortId"] as? String ?? "", title: title, url: url, level: Level(json["level"] as? String),
+			events: Self.number(json["count"]), users: Self.number(json["userCount"]))
+	}
+
+	/// A count of the answer. Sentry gives the count of the events as a text.
+	static func number(_ value: Any?) -> Int? {
+		(value as? Int) ?? (value as? String).flatMap { Int($0) }
+	}
+
+	/// A request over the network. A redirect to another host does not get the token, see ``SameHostRedirect``.
+	static func live(_ request: URLRequest) async throws -> Answer {
+		let (data, response) = try await URLSession.shared.data(for: request, delegate: SameHostRedirect())
+		let http = response as? HTTPURLResponse
+		return Answer(data: data, status: http?.statusCode ?? 0, hits: http?.value(forHTTPHeaderField: "X-Hits"),
+			maxHits: http?.value(forHTTPHeaderField: "X-Max-Hits"))
+	}
+}
+
+/// The count and the first issues of the Sentry filter, for its card in the menu, see ``SentryCard``. The menu updates
+/// them when it opens. Without ``Sentry/urlVariable`` or ``Sentry/tokenVariable``, the card names the missing variable.
+@MainActor
+final class SentryIssues: ObservableObject {
+	static let shared = SentryIssues(client: { try Sentry(environment: await Report.didi.loginEnvironment(Sentry.variables), get: Sentry.live) })
+	/// The menu updates the count when it opens and the count is older than this.
+	static let maxAge: TimeInterval = 60
+
+	enum State: Equatable {
+		/// The first update runs.
+		case loading
+		case list(Sentry.List)
+		case failure(String)
+	}
+
+	@Published private(set) var state = State.loading
+	/// The page of the issue list, for a click on the card.
+	@Published private(set) var page: URL?
+	private(set) var updated: Date?
+
+	private let client: () async throws -> Sentry
+	private let now: () -> Date
+	@Published private(set) var isRefreshing = false
+
+	init(client: @escaping () async throws -> Sentry, now: @escaping () -> Date = Date.init) {
+		self.client = client
+		self.now = now
+	}
+
+	func refreshIfStale() {
+		guard updated.map({ now().timeIntervalSince($0) > Self.maxAge }) ?? true else { return }
+		Task { await refresh() }
+	}
+
+	/// Reads the filter and the token again each time, for a new value in the login shell.
+	func refresh() async {
+		guard !isRefreshing else { return }
+		isRefreshing = true
+		defer { isRefreshing = false }
+		let new: State
+		do {
+			let sentry = try await client()
+			page = sentry.page
+			new = .list(try await sentry.issues())
+		} catch {
+			// Without a filter, the card has no page to open.
+			if case Sentry.Failure.noFilter = error { page = nil }
+			new = .failure((error as? Sentry.Failure)?.description ?? error.localizedDescription)
+		}
+		if state != new { state = new }
+		updated = now()
+	}
+}
+
+/// The card of the Sentry issues, between the Slack card and the session card: a header with the count of the issues
+/// of the filter, e.g. »12 issues«, and one ``SentryRow`` for each of the ``Sentry/shownIssues`` issues with the most
+/// events. A click on a row
+/// opens its issue in the browser. A click on another place of the card opens the issue list. With more issues, the
+/// last line names the count of the others. The card has ``lines(of:)`` lines below its header.
+struct SentryCard: View {
+	@ObservedObject var issues: SentryIssues
+	@ObservedObject var clock: MenuClock
+	/// Opens the issue list, or the page of one issue.
+	var open: (URL) -> Void = { _ in }
+
+	var body: some View {
+		VStack(spacing: 0) {
+			header
+			content
+		}
+		.menuCard()
+		.contentShape(Rectangle())
+		.onTapGesture {
+			if let page = issues.page { open(page) }
+		}
+	}
+
+	private var header: some View {
+		HStack(spacing: 4) {
+			Text("Sentry").cardTitle()
+			if case .list(let list) = issues.state {
+				Text(list.count.text)
+					.monospacedDigit()
+					.foregroundStyle(.secondary)
+			}
+			Spacer(minLength: 16)
+			if issues.isRefreshing {
+				ProgressView().controlSize(.mini)
+			} else if let updated = issues.updated {
+				Text("Updated \(SessionCard.elapsed(from: updated, to: max(updated, clock.now))) ago")
+					.monospacedDigit()
+					.foregroundStyle(.secondary)
+			}
+		}
+		.cardHeader()
+	}
+
+	@ViewBuilder
+	private var content: some View {
+		switch issues.state {
+		case .loading:
+			Text("Loading …").cardText()
+		case .failure(let reason):
+			FailureLabel(text: reason)
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.padding(.horizontal, 6)
+				.padding(.vertical, 4)
+		case .list(let list):
+			if list.issues.isEmpty { Text(Self.noIssues).cardText() }
+			ForEach(Array(list.issues.enumerated()), id: \.element.id) { index, issue in
+				if index > 0 { Divider().padding(.horizontal, 6) }
+				SentryRow(issue: issue) { open(issue.url) }
+			}
+			if let more = Self.moreText(of: list) {
+				Text(more)
+					.font(.system(size: NSFont.smallSystemFontSize))
+					.monospacedDigit()
+					.foregroundStyle(.secondary)
+					.frame(maxWidth: .infinity, alignment: .trailing)
+					.padding(.horizontal, 6)
+					.padding(.vertical, 2)
+			}
+		}
+	}
+
+	static let noIssues = "No issues"
+
+	/// The ID and the full title, e.g. »FRONTEND-1A: TypeError: x is undefined«.
+	static func tooltip(of issue: Sentry.Issue) -> String {
+		issue.shortID.isEmpty ? issue.title : "\(issue.shortID): \(issue.title)"
+	}
+
+	/// For example »1.2k events« or »1 event«.
+	static func eventsText(_ count: Int) -> String {
+		"\(short(count)) \(count == 1 ? "event" : "events")"
+	}
+
+	/// For example »3 users« or »1 user«.
+	static func usersText(_ count: Int) -> String {
+		"\(short(count)) \(count == 1 ? "user" : "users")"
+	}
+
+	/// A count in a few characters, e.g. »950«, »1.2k«, »35k« or »2.4M«.
+	static func short(_ count: Int) -> String {
+		for (unit, size) in [("M", 1_000_000.0), ("k", 1000.0)] where Double(count) >= size {
+			let value = Double(count) / size
+			let text = value >= 10 ? String(Int(value)) : String(format: "%.1f", (value * 10).rounded(.down) / 10)
+			return (text.hasSuffix(".0") ? String(text.dropLast(2)) : text) + unit
+		}
+		return String(count)
+	}
+
+	/// The last line of a card that does not show all issues, e.g. »7 more in Sentry ›«, else `nil`.
+	static func moreText(of list: Sentry.List) -> String? {
+		let rest = list.count.issues - list.issues.count
+		guard rest > 0, !list.issues.isEmpty else { return nil }
+		return "\(rest)\(list.count.isCut ? "+" : "") more in Sentry ›"
+	}
+
+	/// The count of the lines below the header. The menu makes a new item for another count, because an item keeps
+	/// its height.
+	static func lines(of state: SentryIssues.State) -> Int {
+		guard case .list(let list) = state else { return 1 }
+		return max(1, list.issues.count) + (moreText(of: list) == nil ? 0 : 1)
+	}
+}
+
+/// One issue in the Sentry card: a dot in the color of its level, its title, then its events and its users, each in a column of its own. The pointer highlights the row like the
+/// row of a session, see ``SwiftUICore/View/cardRow(isHighlighted:)``.
+struct SentryRow: View {
+	let issue: Sentry.Issue
+	/// Opens the page of the issue.
+	var open: () -> Void = {}
+	@State private var isHovered = false
+
+	var body: some View {
+		HStack(spacing: 8) {
+			Circle()
+				.fill(issue.level.color)
+				.frame(width: 6, height: 6)
+				.menuTooltip(issue.level.name)
+			Text(issue.title)
+				.cardRowTitle()
+				.menuTooltip(SentryCard.tooltip(of: issue))
+			Spacer(minLength: 0)
+			HStack(spacing: 8) {
+				column(issue.events.map(SentryCard.eventsText), widest: SentryCard.eventsText(Self.widestCount))
+				column(issue.users.map(SentryCard.usersText), widest: SentryCard.usersText(Self.widestCount))
+			}
+			.font(.system(size: NSFont.smallSystemFontSize))
+			.monospacedDigit()
+			.foregroundStyle(.secondary)
+			.menuTooltip("In the period of the filter", alignment: .trailing)
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.cardRow(isHighlighted: isHovered)
+		.contentShape(Rectangle())
+		.onTapGesture(perform: open)
+		.onHover { isHovered = $0 }
+	}
+
+	/// A count whose short text is as wide as a count can get, e.g. »999k«.
+	static let widestCount = 999_000
+
+	/// One count, at the right edge of a column that is as wide as `widest`. So the counts of all rows line up, also
+	/// for a row without the count.
+	private func column(_ text: String?, widest: String) -> some View {
+		Text(widest)
+			.lineLimit(1)
+			.fixedSize()
+			.hidden()
+			.overlay(alignment: .trailing) {
+				if let text { Text(text).lineLimit(1).fixedSize() }
+			}
+	}
+}

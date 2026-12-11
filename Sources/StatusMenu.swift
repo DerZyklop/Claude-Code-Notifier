@@ -74,6 +74,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	private var slackIsCut = false
 	/// The row of each report, see ``ReportMenu``.
 	private lazy var reportMenus = Report.all.map { ReportMenu(report: $0) }
+	/// The card with the issues of the Sentry filter, see ``SentryCard``.
+	private let sentrySection = MenuSection()
+	/// The count of the lines of the Sentry card in the menu, see ``SentryCard/lines(of:)``.
+	private var sentryLines: Int?
 	/// The Slack rows of the open menu and of the flyout that have silence choices, with their conversations.
 	private var slackRows: [(item: NSMenuItem, waiting: SlackWaiting)] = []
 	private lazy var spinner = Spinner(button: statusItem.button!)
@@ -127,6 +131,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		AccountUsageStore.shared.objectWillChange
 			.receive(on: DispatchQueue.main)
 			.sink { [weak self] _ in self?.syncUsageCard() }
+			.store(in: &subscriptions)
+		// The issues change the height of the Sentry card.
+		SentryIssues.shared.objectWillChange
+			.receive(on: DispatchQueue.main)
+			.sink { [weak self] _ in self?.syncSentry() }
 			.store(in: &subscriptions)
 		// The app colors the number and the still wave itself, see ``textColor(isDark:)`` and ``stillWaveColor(isDark:)``.
 		appearanceObservation = statusItem.button?.observe(\.effectiveAppearance) { [weak self] _, _ in
@@ -428,6 +437,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		addSessionCard(to: menu)
 		SlackReplies.shared.refreshIfStale()
 		addSlackCard(to: menu)
+		SentryIssues.shared.refreshIfStale()
+		sentrySection.add(to: menu)
+		sentryLines = nil
+		syncSentry()
 		addUsageCard(to: menu)
 
 		menu.addItem(.separator())
@@ -568,6 +581,22 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	/// ``ReportMenu/refresh(now:)``.
 	private func refreshReports() {
 		for row in reportMenus { row.refresh(now: clock.now) }
+	}
+
+	/// Makes the height of the Sentry card match its issues, also while the menu is open. The card gets a new item
+	/// only for another count of lines: an item keeps its height, and the card updates its texts itself.
+	private func syncSentry() {
+		guard sentrySection.anchor.menu != nil else { return }
+		let lines = SentryCard.lines(of: SentryIssues.shared.state)
+		guard lines != sentryLines else { return }
+		sentryLines = lines
+		sentrySection.replace(with: [cardItem(SentryCard(issues: .shared, clock: clock) { [weak self] in self?.openSentry($0) })])
+	}
+
+	/// Opens the issue list of the Sentry filter or one of its issues in the browser, and closes the menu.
+	private func openSentry(_ url: URL) {
+		menu.cancelTracking()
+		NSWorkspace.shared.open(url)
 	}
 
 	/// The usage limits of the accounts, see ``AccountUsageStore``. The card is one item with the account that VS Code

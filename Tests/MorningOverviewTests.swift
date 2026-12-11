@@ -322,7 +322,7 @@ extension ReportFixture {
 		defer { fixture.cleanUp() }
 		await fixture.report.update()
 		let run = try #require(fixture.claudeRun)
-		#expect(run.arguments[0...1] == ["-lc", "exec env -u BITBUCKET_API_TOKEN -u JIRA_API_TOKEN -u SLACK_USER_TOKEN \"$0\" \"$@\""])
+		#expect(run.arguments[0...1] == ["-lc", "exec env -u BITBUCKET_API_TOKEN -u JIRA_API_TOKEN -u SLACK_USER_TOKEN -u SENTRY_AUTH_TOKEN \"$0\" \"$@\""])
 		#expect(run.timeout == 15 * 60)
 		#expect(run.directory == fixture.folder)
 		let arguments = Array(run.arguments.dropFirst(3))

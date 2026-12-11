@@ -184,6 +184,27 @@ Claude prints the overview, and the app writes the file. The run never gets `BIT
 If a Bitbucket request fails, the run fails without writing an overview. This includes the request for the details of
 one PR. So missing PR data cannot look like a successful update.
 
+## Sentry issues
+
+Below the Slack card and above the session card, the »Sentry« card shows the issues of one filter of the Sentry issue
+list. Its header has the count of the issues, for example »12 issues«. The card lists the 5 issues with the most
+events in the period of the filter, each with its title, its events and its users in that period. A dot in
+front of the title is red for an error, yellow for a warning, and gray for the other levels. A click on an issue opens it in the browser.
+With more issues, the last line names the count of the others, for example »7 more in Sentry ›«. A click on another
+place of the card opens the issue list with the filter, in the same order. The app updates the card
+when the menu opens and its data is older than 1 minute. For this, the login shell must set these variables:
+
+- `SENTRY_ISSUES_URL`: the URL of the issue list with your filter, as the browser shows it. Put it in single quotes,
+  because it has `&` signs. The app uses the parameters `query`, `project`, `environment`, `statsPeriod`, `start`, `end`
+  and `utc`.
+- `SENTRY_AUTH_TOKEN`: a personal token of Sentry with the scope `event:read`. Create it in Sentry in »User Settings«,
+  »Personal Tokens«. A filter with `assigned:me` needs a personal token, because an organization token has no user.
+
+The app sends one GET request to the host of the URL. It reads the count from the header `X-Hits` and the issues from
+the body. The count of 5 is `shownIssues` in `Sources/Sentry.swift`. Sentry stops the
+count at 1000, and the header then shows »1000+ issues«. If a variable is not set or the request fails, the card names the reason. The run of
+Claude never gets `SENTRY_AUTH_TOKEN`.
+
 ## Usage of your accounts
 
 Right of the card of the Slack response time, a card shows the limits of your Claude accounts. The two cards are side
