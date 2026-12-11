@@ -376,7 +376,7 @@ its week, its median, its longest wait and the number of your responses. A week 
   more than 500 messages in 7 days, the app records only the waits of the days that it read in full.
 - **Remove:** delete `Sources/SlackResponseTime.swift`, `Sources/SlackResponseCard.swift`,
   `Tests/SlackResponseTimeTests.swift` and `Tests/SlackResponseCardTests.swift`. Then remove
-  `addSlackResponseCard(to:)` in `Sources/StatusMenu.swift`. In `Sources/SlackReplies.swift`, remove `responses`,
+  the `StatsPair` in `StatsItem` of `Sources/StatsPair.swift`, so that it shows only the usage card. In `Sources/SlackReplies.swift`, remove `responses`,
   `responseTimes`, `places`, `history`, `historyPause`, `filling`, `fillFailed`, `doneMarks`,
   `record(_:me:now:since:complete:)`, `waitRules`, `keep(_:)`, `times(of:known:calendar:)` and
   `fillHistory(_:me:now:)` with their tests in `Tests/SlackRepliesTests.swift`. Only they use the parameters `pages`,

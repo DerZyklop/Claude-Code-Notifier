@@ -1,7 +1,7 @@
 import Foundation
 
 // To remove the Slack response time: delete this file, `SlackResponseCard.swift` and their tests. Then remove
-// `addSlackResponseCard(to:)` with its call in `StatusMenu`. In `SlackReplies`, remove `responses`, `responseTimes`,
+// the `StatsPair` in `StatsItem`, so that it shows only the usage card. In `SlackReplies`, remove `responses`, `responseTimes`,
 // `places`, `history`, `historyPause`, `filling`, `fillFailed`, `doneMarks`, `record(_:me:now:since:complete:)`,
 // `waitRules`, `keep(_:)`, `times(of:known:calendar:)` and `fillHistory(_:me:now:)`. Only they use the
 // parameters `pages`, `pause` and `withChannels` and the result `complete` of `SlackReplies.search`, and `pause` with
