@@ -21,7 +21,8 @@ struct SlackSearchMessage: Equatable {
 	var permalink: String
 	/// The search for the threads with you found the message.
 	var isInYourThread = false
-	/// A message in a channel of ``SlackReplies/unreadChannels`` that the user did not read in Slack.
+	/// A post in a channel of the user that the user did not read in Slack, see ``SlackReplies/posts(_:me:users:since:calendar:)``
+	/// and ``SlackReplies/unread(in:_:me:users:since:calendar:keepsMarkAtOwnPost:known:)``.
 	var isUnread = false
 	/// A message in a channel of ``SlackReplies/alarmChannels``.
 	var isAlarm = false
@@ -52,6 +53,9 @@ struct SlackWaiting: Equatable {
 	/// An unread message in a channel of ``SlackReplies/mergeChannels``: the item reminds of nothing, see
 	/// ``SlackReplies/reminders``. Each merge is a conversation of its own.
 	var isMerge = false
+	/// An unread post in a channel of the user that is not yours, e.g. in #general: the item reminds of nothing, like a
+	/// merge.
+	var isPost = false
 	/// The emojis of the reactions of others on a message of yours, e.g. »👍 🎉«. The item is then no conversation:
 	/// `user` names the persons, `texts` has your message, and `time` and `ts` are of the newest reaction, see
 	/// ``SlackReplies/reactionItems(_:seen:)``.
@@ -59,9 +63,9 @@ struct SlackWaiting: Equatable {
 	/// The `ts` of the message, for an item whose `ts` is not of a message.
 	var messageTS: String?
 
-	/// A merge or a reaction: the item is only in the list, see ``SlackReplies/reminders``. It has the silence of each
+	/// A merge, a post or a reaction: the item is only in the list, see ``SlackReplies/reminders``. It has the silence of each
 	/// other item, see ``SlackReplies/silence(_:for:)``.
-	var isQuiet: Bool { isMerge || reaction != nil }
+	var isQuiet: Bool { isMerge || isPost || reaction != nil }
 }
 
 /// The Slack conversations that wait for your reply. The app searches the messages of the last ``days`` days every
@@ -71,8 +75,9 @@ struct SlackWaiting: Equatable {
 /// - A conversation: a thread, the messages of a DM outside threads, or a message in a channel with its thread.
 /// - A short message without »?«, e.g. »ok« or »merged«, needs no reply.
 /// - A reaction of yours answers the message and the older messages of its conversation, also an unread one.
-/// - A message in a channel of ``unreadChannels`` also waits until the user reads it in Slack, also a short one and
-///   one of a bot.
+/// - A post in a channel of the user also waits until the user reads it in Slack, also a short one and one of a bot.
+///   When the conversation is not yours, it waits only in the menu, like a merge, see ``reminders``. The channels of
+///   ``ignoredChannels`` have no such posts.
 /// - A message in a channel of ``alarmChannels`` waits in the same way, and it is as important as an important
 ///   session: its conversation comes first, and the red ring and the sound of an important session stay on, see
 ///   ``holdsRing``.
@@ -94,8 +99,9 @@ final class SlackReplies: ObservableObject {
 	static let maxAge: TimeInterval = 60
 	/// The most pages of each search, each with 100 messages.
 	nonisolated static let maxPages = 5
-	/// The names of the channels in which each message outside threads waits until the user reads it in Slack.
-	nonisolated static let unreadChannels: Set<String> = ["general"]
+	/// The names of the channels whose unread posts do not wait, see ``posts(_:me:users:since:calendar:)``. A mention
+	/// of you in them still waits.
+	nonisolated static let ignoredChannels: Set<String> = []
 	/// The names of the channels in which each unread message outside threads is an alarm, see ``holdsRing``.
 	nonisolated static let alarmChannels: Set<String> = ["feueralarm"]
 	/// The names of the channels in which each unread message outside threads is a merge, e.g. of the Bitbucket app.
@@ -459,8 +465,9 @@ final class SlackReplies: ObservableObject {
 
 	/// The messages of five searches: the threads with you, the mentions of you, your DMs, your own messages, and the
 	/// messages with a reaction of yours. The
-	/// searches overlap, so a message can come more than once. One more search for each channel of ``unreadChannels``,
-	/// ``alarmChannels`` and ``mergeChannels`` adds its unread messages, see ``unread(in:_:me:users:since:calendar:)``.
+	/// searches overlap, so a message can come more than once. One more search for each channel of ``alarmChannels``
+	/// and ``mergeChannels`` adds its unread messages, see ``unread(in:_:me:users:since:calendar:keepsMarkAtOwnPost:known:)``.
+	/// One more search adds the unread posts of the other channels of the user, see ``posts(_:me:users:since:calendar:)``.
 	/// - Parameter end: Only the messages before this time, or `nil` for all.
 	/// - Parameter pages: The most pages of each of the five searches.
 	/// - Parameter pause: The seconds before each search and between two pages of a search.
@@ -489,7 +496,7 @@ final class SlackReplies: ObservableObject {
 			}
 		}
 		guard withChannels else { return (messages, complete, marks) }
-		for name in unreadChannels.union(alarmChannels).union(mergeChannels).sorted() {
+		for name in alarmChannels.union(mergeChannels).sorted() {
 			let (isAlarm, isMerge) = (alarmChannels.contains(name), mergeChannels.contains(name))
 			// Only in a merge channel, a post of yours does not read the posts before it.
 			let unread = try await unread(in: name, slack, me: me, users: users, since: start, calendar: calendar,
@@ -502,7 +509,33 @@ final class SlackReplies: ObservableObject {
 				return message
 			}
 		}
+		messages += try await posts(slack, me: me, users: users, since: start, calendar: calendar)
 		return (messages, complete, marks)
+	}
+
+	/// The posts of others in the channels of the user that the user did not read in Slack: the ones after the read mark
+	/// of their channel. One search reads the newest ``maxPages`` pages of all channels, so an older post is missing
+	/// when the channels have more messages. The read mark covers no answers in threads, so they do not count. The
+	/// channels of ``alarmChannels`` and ``mergeChannels`` have searches of their own, and the ones of
+	/// ``ignoredChannels`` have no posts.
+	nonisolated static func posts(_ slack: Slack, me: String, users: [String: Slack.User], since start: Date, calendar: Calendar) async throws
+		-> [SlackSearchMessage] {
+		let channels = try await slack.memberChannels(types: "public_channel,private_channel")
+		let skipped = ignoredChannels.union(alarmChannels).union(mergeChannels)
+		let found = try await slack.search("", since: start, calendar: calendar, maxPages: maxPages).matches
+			.compactMap { message($0.match, time: $0.time, me: me, users: users) }
+			.filter { channels[$0.channelID] != nil && !skipped.contains(String($0.channel.dropFirst())) && $0.threadTS == nil && $0.userID != me }
+		var posts: [SlackSearchMessage] = []
+		// Only the channels with a post need their read mark.
+		for (channelID, messages) in Dictionary(grouping: found, by: \.channelID).sorted(by: { $0.key < $1.key }) {
+			guard let lastRead = try await slack.lastRead(channel: channelID).flatMap(Double.init) else { continue }
+			posts += messages.filter { (Double($0.ts) ?? 0) > lastRead }.map { message in
+				var message = message
+				message.isUnread = true
+				return message
+			}
+		}
+		return posts
 	}
 
 	/// The read mark of a channel that counts. Slack moves its mark `lastRead` to each post of yours, also when you
@@ -629,7 +662,8 @@ final class SlackReplies: ObservableObject {
 		let unique = deduped(messages)
 		let mine = unique.filter { $0.userID == me }
 		return Dictionary(grouping: unique, by: conversation(of:)).compactMap { conversation, messages -> SlackWaiting? in
-			guard isYours(messages, me: me) || messages.contains(where: \.isUnread) else { return nil }
+			guard Self.isYours(messages, me: me) || messages.contains(where: \.isUnread) else { return nil }
+			let isYours = Self.isYours(messages, me: me)
 			let open = messages.filter { message in
 				guard message.userID != me else { return false }
 				// A reaction of yours answers the message and the older ones of the conversation.
@@ -640,11 +674,12 @@ final class SlackReplies: ObservableObject {
 			return SlackWaiting(conversation: conversation, user: newest.user,
 				channel: newest.threadTS == nil ? newest.channel : "↪ \(newest.channel)", texts: open.map(\.text),
 				time: newest.time, ts: newest.ts, channelID: newest.channelID, threadTS: newest.threadTS, permalink: newest.permalink,
-				isAlarm: open.contains(where: \.isAlarm), isMerge: open.contains(where: \.isMerge))
+				isAlarm: open.contains(where: \.isAlarm), isMerge: open.contains(where: \.isMerge),
+				isPost: !isYours && !open.contains { $0.isAlarm || $0.isMerge })
 		}.sorted(by: comesBefore)
 	}
 
-	/// The order of the list: the alarms first, the merges and the reactions last, and in each group the newest first.
+	/// The order of the list: the alarms first, the merges, the posts and the reactions last, and in each group the newest first.
 	nonisolated static func comesBefore(_ first: SlackWaiting, _ second: SlackWaiting) -> Bool {
 		if first.isAlarm != second.isAlarm { return first.isAlarm }
 		return first.isQuiet != second.isQuiet ? second.isQuiet : first.time > second.time

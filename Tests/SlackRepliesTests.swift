@@ -108,6 +108,14 @@ private func waiting(_ messages: [SlackSearchMessage]) -> [SlackWaiting] {
 		#expect(waiting([unread]).isEmpty)
 	}
 
+	@Test func unreadPostIsAPostOnlyWhenTheConversationIsNotYours() {
+		var post = message(0, channel: "C1", text: "ok")
+		post.isUnread = true
+		#expect(waiting([post]).map(\.isPost) == [true])
+		post.mentionsYou = true
+		#expect(waiting([post]).map(\.isPost) == [false])
+	}
+
 	@Test func unreadMarkStaysForADuplicate() {
 		var unread = message(0, channel: "C1", text: "ok")
 		unread.isUnread = true
@@ -181,7 +189,7 @@ private func waiting(_ messages: [SlackSearchMessage]) -> [SlackWaiting] {
 }
 
 /// A Slack workspace for ``SlackReplies``: the user U1, Mui as U2, the DM matches of `to:me`, and the matches of
-/// `in:#general` with the read mark of the channel.
+/// the posts of all channels in `general`, with the read mark of the channels. The user is a member of #dev and #general.
 private func slackAnswer(to request: URLRequest, toMe: [[String: Any]], general: [[String: Any]] = [], alarm: [[String: Any]] = [],
 	merge: [[String: Any]] = [], reacted: [[String: Any]] = [], mineWithReaction: [[String: Any]] = [],
 	reactions: [[String: Any]]? = [], lastRead: String? = nil,
@@ -197,11 +205,13 @@ private func slackAnswer(to request: URLRequest, toMe: [[String: Any]], general:
 		["ok": true, "messages": ["matches": (query["query"] ?? "").hasPrefix("to:me") ? toMe
 			: (query["query"] ?? "").hasPrefix("hasmy:reaction") ? reacted
 			: (query["query"] ?? "").contains("has:reaction") ? mineWithReaction
-			: (query["query"] ?? "").hasPrefix("in:#general") ? general
+			: (query["query"] ?? "").hasPrefix("after:") ? general
 			: (query["query"] ?? "").hasPrefix("in:#feueralarm") ? alarm
 			: (query["query"] ?? "").hasPrefix("in:#bitbucket-merge-watch") ? merge : [], "paging": ["pages": 1]]]
 	case "/api/reactions.get":
 		reactions.map { ["ok": true, "message": ["reactions": $0]] } ?? ["ok": false, "error": "missing_scope"]
+	case "/api/users.conversations":
+		["ok": true, "channels": [["id": "C1", "name": "dev"], ["id": "C9", "name": "general"]]]
 	case "/api/conversations.info":
 		["ok": true, "channel": ["id": query["channel"] ?? ""].merging(lastRead.map { ["last_read": $0] } ?? [:]) { first, _ in first }]
 	default:
@@ -353,6 +363,10 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		// Not the read messages, the answer in a thread, or your own message.
 		#expect(replies.shown.map(\.ts) == [ts(2)])
 		#expect(replies.shown.first?.channel == "#general")
+		// A post reminds of nothing.
+		#expect(replies.shown.map(\.isPost) == [true])
+		#expect(replies.reminders.isEmpty)
+		#expect(!replies.holdsSound)
 
 		lastRead.update { $0 = ts(2) }
 		await replies.refresh()
@@ -362,6 +376,19 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		lastRead.update { $0 = nil }
 		await replies.refresh()
 		#expect(replies.shown.isEmpty)
+	}
+
+	@Test func onlyThePostsOfYourChannelsWaitAndAMentionInThemReminds() async {
+		let posts = [generalMatch(3, text: "Hi <@U1>, can you look at it?"), generalMatch(2).merging(["channel": ["id": "C5", "name": "random"]]) { _, new in new },
+			generalMatch(1).merging(["channel": ["id": "C1", "name": "dev"]]) { _, new in new }]
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [], general: posts, lastRead: ts(0), queries: Locked([])) }
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base.addingTimeInterval(3600) },
+			calendar: utcCalendar)
+		await replies.refresh()
+		// #random is no channel of the user.
+		#expect(replies.shown.map(\.channel) == ["#general", "#dev"])
+		#expect(replies.shown.map(\.isPost) == [false, true])
+		#expect(replies.reminders.map(\.channel) == ["#general"])
 	}
 
 	@Test func refreshSearchesAndHideLastsUntilANewMessage() async {
@@ -375,7 +402,7 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		#expect(replies.failure == nil)
 		#expect(replies.shown.map(\.user) == ["Mui"])
 		#expect(queries.update { $0 } == ["with:<@U1> is:thread after:2027-01-07", "<@U1> after:2027-01-07", "to:me after:2027-01-07",
-			"from:<@U1> after:2027-01-07", "hasmy:reaction after:2027-01-07", "in:#bitbucket-merge-watch after:2027-01-07", "in:#feueralarm after:2027-01-07", "in:#general after:2027-01-07",
+			"from:<@U1> after:2027-01-07", "hasmy:reaction after:2027-01-07", "in:#bitbucket-merge-watch after:2027-01-07", "in:#feueralarm after:2027-01-07", "after:2027-01-07",
 			"from:<@U1> has:reaction after:2027-01-07"])
 
 		replies.hide(replies.shown[0])

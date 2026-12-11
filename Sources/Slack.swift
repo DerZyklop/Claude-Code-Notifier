@@ -89,10 +89,12 @@ struct Slack {
 		return users
 	}
 
-	/// The channels, DMs and group DMs that the user is a member of: the name by ID. A DM has no name.
-	func memberChannels() async throws -> [String: String] {
+	/// The conversations of `types` that the user is a member of: the name by ID. A DM has no name.
+	/// - Parameter types: The kinds of conversations, as `users.conversations` names them. The default is all channels,
+	///   DMs and group DMs.
+	func memberChannels(types: String = "public_channel,private_channel,mpim,im") async throws -> [String: String] {
 		let channels = try await pages("users.conversations",
-			["types": "public_channel,private_channel,mpim,im", "exclude_archived": "true", "limit": "200"], key: "channels")
+			["types": types, "exclude_archived": "true", "limit": "200"], key: "channels")
 		return Dictionary(channels.compactMap { channel in (channel["id"] as? String).map { ($0, channel["name"] as? String ?? "") } },
 			uniquingKeysWith: { first, _ in first })
 	}

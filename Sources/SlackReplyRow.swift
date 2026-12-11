@@ -28,7 +28,7 @@ struct SlackReplyRow: View {
 					// The emoji of the reaction is the icon. A silent row shows it pale.
 					Text(emoji).opacity(silenceEnd == nil ? 1 : 0.5)
 				} else {
-					Image(systemName: item.isAlarm ? "flame.fill" : item.isMerge ? "arrow.triangle.merge" : item.reaction != nil ? "face.smiling" : silenceEnd == nil ? "bubble.left.fill" : "bubble.left")
+					Image(systemName: item.isAlarm ? "flame.fill" : item.isMerge ? "arrow.triangle.merge" : item.isPost ? "number" : item.reaction != nil ? "face.smiling" : silenceEnd == nil ? "bubble.left.fill" : "bubble.left")
 						.foregroundStyle(item.isAlarm ? AnyShapeStyle(.red) : item.isQuiet || silenceEnd != nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(nsColor: AttentionBubble.color)))
 				}
 			}

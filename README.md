@@ -250,7 +250,7 @@ accounts follow by their reset time, the soonest first.
 ## Slack replies
 
 At the top of the menu, the »Slack« card lists the conversations that wait for your reply. It looks like the session
-card. The card shows at most 3 conversations, the alarms first and the merges last. With more conversations, its last
+card. The card shows at most 3 conversations, the alarms first, and the merges, the channel posts and the reactions last. With more conversations, its last
 line is a gray hint, for example »7 more ›«. Hold the pointer over the card. Then the full list opens next to the
 menu, as for the session card. When the menu opens, it also decides whether the card has a hint. Until the menu
 closes, a card without a hint can show more than 3 conversations.
@@ -259,19 +259,21 @@ Each item names the person,
 the place and the age of the newest message. Below it, the item shows the start of that message. Hover over the item
 to see all messages since your last one. A click on the item opens the newest message in the Slack app. Without the
 Slack app, the click opens the message in the browser. The click also silences the conversation for 3 minutes, like a
-click on the row of a session. A click on a merge or on a reaction of a colleague silences nothing. The icon of an item is a filled orange bubble. While the conversation is silent, the icon is a
+click on the row of a session. A click on a merge, a channel post or a reaction of a colleague silences nothing. The icon of an item is a filled orange bubble. While the conversation is silent, the icon is a
 dark outline.
 
 - **Waits for you:** a conversation of yours in which a person wrote after your last message. A message of a bot does not count.
 - **Yours:** a DM or a group DM, a thread with a message of yours, or a message that mentions you.
 - **Reaction:** an emoji reaction of yours on a message answers it, and the older messages of its conversation. This
-  also holds for an unread message in #general, #feueralarm and #bitbucket-merge-watch.
+  also holds for an unread post in a channel, also in #feueralarm and #bitbucket-merge-watch.
 - **Answered:** a later message of yours in the same thread. Outside threads, a later message of yours anywhere in the DM
   counts too, and in a channel, a later message of yours outside threads.
 - **No reply needed:** a message with fewer than 15 characters and no »?«, for example »ok« or »merged«.
-- **#general:** each message of another person or a bot in #general also waits, until you read it in Slack. This
-  includes a short message. An answer in a thread does not count. The channels are `unreadChannels` in
-  `Sources/SlackReplies.swift`.
+- **Channels:** each post of another person or a bot in a channel of yours waits until you read it in Slack. This
+  includes a short message. An answer in a thread does not count. Its item comes last, with a gray »#« as its icon.
+  Like a merge, it has no light, no sound and no place in the bubble. A post that mentions you reminds you as usual.
+  The app reads the 500 newest messages of all channels, so an older unread post can be missing. To leave out a
+  channel, add its name to `ignoredChannels` in `Sources/SlackReplies.swift`.
 - **#feueralarm:** each unread message in #feueralarm is an alarm. It waits like a message in #general, and it is as
   important as an important session: its item comes first with a red flame, the red lights stay on, and the sound of an
   important session plays every 15 s. A click on the item turns them off for 3 minutes. When you read the message
@@ -302,8 +304,8 @@ dark outline.
   row of a session. While the pointer is on an item, the item shows the bell, and a click on the bell opens the submenu
   too. The items of the submenu silence only this conversation: for 3, 15 or 30 minutes, for 1 hour, until 09:00 on the
   next day, or until a new message comes. For a silent conversation, the submenu also names the end and has »End Silence«. A new message of
-  another person in the conversation ends each silence. A silence stays after a restart of the app. A merge and a
-  reaction of a colleague have the same bell and the same submenu. They play no sound and do not count in the bubble,
+  another person in the conversation ends each silence. A silence stays after a restart of the app. A merge, a channel
+  post and a reaction of a colleague have the same bell and the same submenu. They play no sound and do not count in the bubble,
   so their silence only moves them into the full list.
 - **Keys:** the arrow keys stop at each item. ← and → move the focus ring between the item and »Done«, and Return
   presses the one with the ring. In the full list, ← on the item closes the list. In a card with a hint, the keys work
