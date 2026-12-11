@@ -42,14 +42,11 @@ extension ReportFixture {
 	/// The account ID of the user on the fake Bitbucket.
 	nonisolated static let accountID = "557058:me"
 
-	/// - Parameters:
-	///   - frontendMerge: The merged pull request 20 changes a frontend file.
-	///   - mention: The pull request 30 got comments on the Tuesday of the tests, and Rui mentions the user in one of them.
-	nonisolated static func morningBody(of request: URLRequest, frontendMerge: Bool = false, mention: Bool = false) -> Data {
+	/// - Parameter mention: The pull request 30 got comments on the Tuesday of the tests, and Rui mentions the user in one of them.
+	nonisolated static func morningBody(of request: URLRequest, mention: Bool = false) -> Data {
 		if request.url!.host != Bitbucket.host { return jiraBody(of: request) }
 		let path = request.url!.path
 		if path == "/2.0/user" { return try! JSONSerialization.data(withJSONObject: ["account_id": accountID]) }
-		let isMerged = request.url!.query?.contains("MERGED") == true
 		// The pull requests that changed in the time of the mentions.
 		let isForMentions = request.url!.query?.contains("q=updated_on") == true
 		let values: [[String: Any]] = if isForMentions {
@@ -58,19 +55,6 @@ extension ReportFixture {
 			[mentionComment(1, by: "Pipeline", type: "app_user", at: "06:40"), mentionComment(2, by: "Rui", at: "06:30"),
 				["content": ["raw": "No mention", "html": "<p>No mention</p>"], "user": ["display_name": "Rui", "type": "user"],
 					"created_on": "2026-10-27T06:20:00.000000+00:00", "links": ["html": ["href": "https://bb/30#comment-3"]]]]
-		} else if isMerged {
-			[
-				["id": 20, "title": "Frontend fix", "author": ["display_name": "Rui"], "links": ["html": ["href": "https://bb/20"]],
-					"participants": [["user": ["display_name": "Nils"], "approved": false, "state": NSNull()]]],
-				["id": 21, "title": "Reviewed", "author": ["display_name": "Rui"],
-					"participants": [["user": ["display_name": "Nils"], "approved": false, "state": "changes_requested"]]],
-				["id": 22, "title": "Backend fix", "author": ["display_name": "Milad"]],
-				["id": 23, "title": "Mine", "author": ["display_name": "Nils"]],
-			]
-		} else if path.hasSuffix("/20/diffstat") {
-			[["new": ["path": "scheduler.logic/A.java"]], ["old": ["path": frontendMerge ? "scheduler.frontend.ng2/src/a.ts" : "a.ts"], "new": NSNull()]]
-		} else if path.hasSuffix("/22/diffstat") {
-			[["new": ["path": "scheduler.logic/B.java"], "old": ["path": "scheduler.logic/B.java"]]]
 		} else if path.hasSuffix("/tasks") {
 			[["content": ["raw": String(repeating: "t", count: 400)], "creator": ["display_name": "Rui"], "comment": ["id": 7], "state": "UNRESOLVED"],
 				["content": ["raw": "VT > review the screenshots"], "creator": ["display_name": "Pipeline"], "comment": ["id": 6], "state": "RESOLVED"]]
@@ -208,7 +192,7 @@ extension ReportFixture {
 		#expect(stats.contains("Started: 2026-10-27 07:00\nResult: Ready\nTotal: "))
 		// »Plans« depends on the plans folder of this machine.
 		#expect(fixture.report.steps.map(\.name).filter { $0 != "Plans" } == ["Git user name", "Local branches", "Git workspaces", "Remote branches",
-			"Bitbucket login", "Open pull requests", "Merges of other devs", "⌛ in the PR titles", "Sessions", "Jira", "Mentions", "Collect", "Claude run", "Render",
+			"Bitbucket login", "Open pull requests", "⌛ in the PR titles", "Sessions", "Jira", "Mentions", "Collect", "Claude run", "Render",
 			"Write file"])
 		for name in fixture.report.steps.map(\.name) { #expect(stats.contains("| \(name) | ")) }
 	}
@@ -300,7 +284,7 @@ extension ReportFixture {
 		await fixture.report.update()
 		let text = try String(contentsOf: fixture.fileURL, encoding: .utf8)
 		#expect(text.contains("Updated: 2026-10-27 07:00\n\(fixture.vsCodeLink)\n\n\(notes)\n## Daily\n\n- [ ] Mail\n    - [ ] Inbox\n- [ ] Slack\n\n## 0 × Their"))
-		#expect(try #require(fixture.claudeRun?.arguments[4]).contains("»My Notes«, »Daily«, »Mentions«, »Other Devs' Merges« and »Notifier App«"))
+		#expect(try #require(fixture.claudeRun?.arguments[4]).contains("»My Notes«, »Daily«, »Mentions« and »Notifier App«"))
 	}
 
 	@Test func secondUpdateKeepsTheTaskThatTheUserAdded() async throws {
@@ -315,30 +299,6 @@ extension ReportFixture {
 		await fixture.report.update()
 		let text = try String(contentsOf: fixture.fileURL, encoding: .utf8)
 		#expect(text.contains("- [ ] `M2` My own task\n    - [ ] `M2a` Its step\n"))
-	}
-
-	@Test func unreviewedFrontendMergesOfOthersGetASection() async throws {
-		let fixture = try ReportFixture(kind: .morningOverview, now: tuesdayMorning, claudeOutput: overviewText,
-			body: { ReportFixture.morningBody(of: $0, frontendMerge: true) })
-		defer { fixture.cleanUp() }
-		let old = "## Other Devs' Merges\n\n- [x] [`#5`](https://bb/5) Seen, by Rui\n- [ ] [`#6`](https://bb/6) Open, by Rui\n"
-			+ "- [ ] [`#20`](https://bb/20) Frontend fix, by Rui\n"
-		try "# Morning overview\n\nUpdated: 2026-10-26 07:00\n\n\(old)".write(to: fixture.fileURL, atomically: true, encoding: .utf8)
-		await fixture.report.update()
-		let text = try String(contentsOf: fixture.fileURL, encoding: .utf8)
-		#expect(text.contains("Nothing open.\n\n## Other Devs' Merges\n\n- [ ] [`#20`](https://bb/20) Frontend fix, by Rui\n"
-			+ "- [ ] [`#6`](https://bb/6) Open, by Rui\n"))
-		#expect(try fixture.input["Other Devs' Merges"] == nil)
-		let query = try #require(fixture.log.requests.first { $0.url!.query?.contains("q=state%3D%22MERGED") == true }?.url?.query)
-		#expect(query.range(of: #"q=state%3D%22MERGED%22%20AND%20updated_on%20%3E%202026-10-2\dT\d\d:00:00%2B00:00"#, options: .regularExpression) != nil)
-	}
-
-	@Test func aMergeIsReviewedAfterAnApprovalOrAChangeRequest() {
-		let reviewer = { (approved: Bool, state: Any) in ["participants": [["user": ["display_name": "Nils"], "approved": approved, "state": state]]] }
-		#expect(MorningOverview.isReviewed(reviewer(true, NSNull()), by: "Nils"))
-		#expect(MorningOverview.isReviewed(reviewer(false, "changes_requested"), by: "Nils"))
-		#expect(!MorningOverview.isReviewed(reviewer(false, NSNull()), by: "Nils"))
-		#expect(!MorningOverview.isReviewed(reviewer(true, NSNull()), by: "Rui"))
 	}
 
 	@Test func claudeGetsOnlyReadTools() async throws {
@@ -389,7 +349,7 @@ extension ReportFixture {
 		})
 		defer { fixture.cleanUp() }
 		await fixture.report.update()
-		#expect(fixture.log.requests.count == 20)
+		#expect(fixture.log.requests.count == 14)
 		#expect(fixture.report.failure == nil)
 		#expect(fixture.claudeRun != nil)
 	}
@@ -441,7 +401,7 @@ extension ReportFixture {
 		#expect(paths.first == "/pullrequests")
 		#expect(Set(paths[1...4]) == ["/pullrequests/12/tasks", "/pullrequests/12/comments", "/pullrequests/12/statuses",
 			"/pullrequests/12/diffstat"])
-		#expect(Array(paths[5...]) == ["/pullrequests", "/pullrequests/20/diffstat", "/pullrequests/22/diffstat"])
+		#expect(paths.count == 5)
 		let authorization = "Basic " + Data("me@example.com:token".utf8).base64EncodedString()
 		for request in requests {
 			#expect(request.httpMethod == "GET")

@@ -363,7 +363,7 @@ import Testing
 	/// The fake Bitbucket answers, with a head commit for the open pull requests 12 and 13.
 	nonisolated static func bodyWithHeads(of request: URLRequest) -> Data {
 		let data = ReportFixture.morningBody(of: request)
-		guard request.url!.path.hasSuffix("/pullrequests"), request.url!.query?.contains("MERGED") != true,
+		guard request.url!.path.hasSuffix("/pullrequests"),
 			var page = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let values = page["values"] as? [[String: Any]] else { return data }
 		let heads = [12: "aaaa1111bbbb", 13: "cccc2222dddd"]
 		page["values"] = values.map { value in

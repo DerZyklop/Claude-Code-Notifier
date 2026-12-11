@@ -126,9 +126,6 @@ each next action is a sub-item with a checkbox. A sub-item without a checkbox is
   - The open PRs on Bitbucket, with their newest comments. The repo comes from the remote `origin`. Claude does not
     get the tasks of a PR, and not the comments of a task with their replies. You see them in the PR, so no next action repeats
     them. The title line of the PR is the reminder.
-  - The PRs of other devs that were merged since the last overview, that change `scheduler.frontend.ng2/`, and that
-    I did not approve or send back. The app writes them into »Other Devs' Merges« near the end, without Claude. An
-    open task stays in the next overview. A ticked task leaves it.
   - The PR comments on Bitbucket that mention you, from 0:00 of yesterday on. If yesterday is no day of the schedule,
     the time starts at 0:00 of the last day of the schedule, for example of Friday on a Monday. After a
     holiday, for example, the newest overview of an earlier day can be older than that. Then the time starts at 0:00

@@ -81,9 +81,6 @@ enum MorningOverview {
 			changes = counted.changes
 			report.step("Open pull requests")
 			appData[blockedKey] = ids(of: pullRequests.filter { ($0["title"] as? String)?.contains(blockedMark) == true })
-			let since = old.flatMap { Report.updated(in: $0, calendar: system.calendar) } ?? days(mergeDays, before: system.now())
-			appData[otherMergesSection] = try await otherMerges(bitbucket, me: me, since: since)
-			report.step("Merges of other devs")
 		} catch {
 			throw bitbucketFailure(error)
 		}
@@ -205,12 +202,11 @@ enum MorningOverview {
 		appData[namedStatesKey] = namedStates
 		var unchanged: [String] = []
 		if let old {
-			let merged = Set((appData[otherMergesSection] as? [Merge] ?? []).map(\.id))
 			let named = lastNamedStates(report, old: old).map { last in
 				NamedFacts(now: namedStates, last: last, archivedTitles: sessions.archivedTitles, sprint: Set(jira["sprint"] as? [String] ?? []),
 					pullRequestBranches: Set(pullRequests.compactMap { sourceBranch(of: $0) }),
 					pullRequestTitles: pullRequests.compactMap { $0["title"] as? String },
-					changedPullRequests: changedPullRequests.union(closedPullRequests).union(merged)
+					changedPullRequests: changedPullRequests.union(closedPullRequests)
 						.union(ids(of: pullRequests).subtracting(unchangedPullRequests)), openPullRequests: ids(of: pullRequests),
 					tickets: jira["tickets"] as? [String: [String: Any]])
 			}
@@ -497,11 +493,9 @@ enum MorningOverview {
 			blocked: input.appData[blockedKey] as? Set<Int> ?? [], in: text)
 		text = withDeleteCommands(in: numbered(withTasksSorted(in: text)))
 		if let file = report.newFileURL { text = withVSCodeLink(to: file, in: text) }
-		let merges = input.appData[otherMergesSection] as? [Merge] ?? []
 		let mentions = mentionsSection(input.appData[mentionsSection] as? [Mention] ?? [], old: old, now: system.now(),
 			calendar: system.calendar)
 		return withKeptSections(from: old, keepingTicks: isSameDay, dailyTasks: system.dailyTasks, belowNotes: mentions ?? "", in: text)
-			+ (otherMergesSection(merges, old: old) ?? "")
 			+ (system.notifierPlansFolder.flatMap(notifierSection) ?? "")
 	}
 
@@ -527,7 +521,7 @@ enum MorningOverview {
 	/// and their headings no count.
 	static let keptSections = ["My Notes", "Daily"]
 	/// The sections that the app writes, not Claude. Their tasks get no ID and their headings get no count.
-	static let appSections = keptSections + [mentionsSection, otherMergesSection, "Notifier App"]
+	static let appSections = keptSections + [mentionsSection, "Notifier App"]
 
 	/// The text of each section in `overview`, by its title without a count, from its heading to the next heading.
 	static func sections(in overview: String) -> [String: String] {
@@ -872,22 +866,6 @@ enum MorningOverview {
 			parts[index] = lines.joined(separator: "\n")
 		}
 		return parts.joined(separator: "\n## ")
-	}
-
-	/// The section of the frontend merges of other devs that the user did not review.
-	static let otherMergesSection = "Other Devs' Merges"
-
-	/// The section with a task for each merge in `merges`, and the open tasks of the section in `old`, the new ones first.
-	/// A ticked task of `old` goes away. `nil` without a task.
-	static func otherMergesSection(_ merges: [Merge], old: String) -> String? {
-		let new = merges.map { "- [ ] [`#\($0.id)`](\($0.url)) \($0.title), by \($0.author)" }
-		let ids = Set(merges.map(\.id))
-		let kept = (sections(in: old)[otherMergesSection] ?? "").components(separatedBy: "\n").filter { line in
-			guard line.hasPrefix("- [ ] ") else { return false }
-			return matches(of: #"(?<=#)\d+"#, in: line).first.flatMap { Int($0) }.map { !ids.contains($0) } ?? true
-		}
-		let lines = new + kept
-		return lines.isEmpty ? nil : "\n## \(otherMergesSection)\n\n" + lines.map { $0 + "\n" }.joined()
 	}
 
 	/// The last section: a link to each plan of this app in `folder`, by name. Its `README.md` is no plan. `nil` without
@@ -2553,44 +2531,6 @@ enum MorningOverview {
 				+ time.string(from: mention.time) + (mention.text.isEmpty ? "" : ": " + mention.text) + "\n"
 		}
 		return lines.isEmpty && kept.isEmpty ? nil : "## \(mentionsSection)\n\n" + (lines + kept).joined() + "\n"
-	}
-
-	/// A merged pull request of another dev, for ``otherMergesSection(_:old:)``.
-	struct Merge {
-		var id: Int
-		var title: String
-		var author: String
-		var url: String
-	}
-
-	/// The days of merges that a run without an old overview reads.
-	static let mergeDays = 7
-	/// The folder of the frontend code. A merge that changes a file in it is frontend work.
-	static let frontendFolder = "scheduler.frontend.ng2/"
-
-	/// The pull requests of other devs that changed after `since`, are merged, change the frontend, and that the user
-	/// did not review. The newest come first.
-	private static func otherMerges(_ bitbucket: Bitbucket, me: String, since: Date) async throws -> [Merge] {
-		// With `q`, Bitbucket ignores a `state` parameter, so the state goes into `q`.
-		let pullRequests = try await bitbucket.values("/pullrequests", query: ["q": "state=\"MERGED\" AND updated_on > \(Bitbucket.queryTime(since))",
-			"sort": "-updated_on", "pagelen": "50"], fields: ["id", "title", "author.display_name", "participants.approved",
-			"participants.state", "participants.user.display_name", "links.html.href"], maxPages: 2)
-		var merges: [Merge] = []
-		for pullRequest in pullRequests.filter({ !Bitbucket.isAuthor(of: $0, me: me) && !isReviewed($0, by: me) }).prefix(detailLimit) {
-			guard let id = pullRequest["id"] as? Int else { continue }
-			let files = try await bitbucket.values("/pullrequests/\(id)/diffstat", query: ["pagelen": "500"], fields: ["new.path", "old.path"])
-			let paths = files.flatMap { file in ["new", "old"].compactMap { ((file[$0] as? [String: Any])?["path"] as? String) } }
-			guard paths.contains(where: { $0.hasPrefix(frontendFolder) }) else { continue }
-			merges.append(Merge(id: id, title: pullRequest["title"] as? String ?? "",
-				author: (pullRequest["author"] as? [String: Any])?["display_name"] as? String ?? "",
-				url: ((pullRequest["links"] as? [String: Any])?["html"] as? [String: Any])?["href"] as? String ?? ""))
-		}
-		return merges
-	}
-
-	/// The user approved the pull request or asked for changes.
-	static func isReviewed(_ pullRequest: [String: Any], by me: String) -> Bool {
-		participants(of: pullRequest).contains { userName(of: $0) == me && ($0["approved"] as? Bool == true || $0["state"] is String) }
 	}
 
 	/// The user approved the pull request.
