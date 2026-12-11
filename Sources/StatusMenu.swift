@@ -116,7 +116,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	/// open yet puts a purple dot left of the wave. Without work, the wave stands
 	/// still in a muted menu bar color, and a setup problem breaks it in the middle. A running report moves the wave in purple. Sessions that ask you get the bubble, so that a forgotten prompt does not hide the work in other sessions.
 	/// Slack messages that wait for your reply light the Slack signal, repeat their sound, and count in the bubble
-	/// without a ring, see ``SlackReplies``. An alarm of Slack holds the red ring like an important session, see
+	/// without a ring, see ``SlackReplies``. A silenced conversation does not light the signal. An alarm of Slack holds the red ring like an important session, see
 	/// ``SlackReplies/holdsRing``. A silenced conversation does not repeat the sound and does not count in the bubble.
 	/// A merge has no light, no sound and no place in the bubble, see ``SlackReplies/reminders``.
 	/// The simulation of the setup window adds its signals to the icon and the lights, see ``LightSimulation``. In silent
@@ -129,8 +129,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		let simulation = LightSimulation.shared
 		var asking = hasProblem ? 0 : sessions.filter { $0.state == .asksYou }.count
 		if simulation.waiting { asking = max(asking, 1) }
-		let slackWaiting = SlackReplies.shared.reminders.count
-		let slackCount = max(slackWaiting, simulation.slack ? 1 : 0)
 		let slackInBubble = max(SlackReplies.shared.unsilenced.count, simulation.slack ? 1 : 0)
 		let waiting = asking + (SettingsKey.isOn(SettingsKey.slackInBubble) ? slackInBubble : 0)
 		let runningReports = Report.all.filter(\.isRunning).count
@@ -161,7 +159,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		let letters = hasProblem ? [:] : Dictionary(uniqueKeysWithValues: store.letters.compactMap { id, letter in
 			store.sessions[id].map { (letter, $0) }
 		})
-		Lights.show(waves: waves, isWaiting: asking > 0, hasUnread: hasUnread, hasSlack: slackCount > 0, sessions: letters,
+		// A silenced conversation does not light the Slack signal.
+		Lights.show(waves: waves, isWaiting: asking > 0, hasUnread: hasUnread,
+			hasSlack: slackInBubble > 0, sessions: letters,
 			holdsRing: holdsRing)
 		// The simulation plays no sound.
 		attention.hold(holdsRing ? .important : !isSilent && SlackReplies.shared.holdsSound ? .slack : nil)

@@ -274,7 +274,7 @@ dark outline.
 - **Reminder:** while a conversation waits, the app reminds you in three ways. You set them in the »Slack« section of
   the »Outputs« tab in the setup window. The reminder stays on until you reply or click »Done«.
   - **Lights:** an orange mark on the keyboard and the blink(1). It uses the areas of »Waiting« until you choose
-    other ones.
+    other ones. A silent conversation does not light it.
   - **Sound:** a sound every 15 seconds, like the one of an important session. It is off until you choose one. An
     important session that waits plays its own sound instead. The sound follows the »Sound« setting, silent mode and
     the Focus of macOS. If each waiting conversation is silent, no sound plays.
