@@ -37,7 +37,7 @@ struct SlackReplyRow: View {
 					.truncationMode(.tail)
 			}
 			// The menu gets no wider for a long text.
-			.frame(maxWidth: 300, alignment: .leading)
+			.frame(maxWidth: cardRowTitleWidth, alignment: .leading)
 			.menuTooltip(item.texts.joined(separator: "\n\n").cut(to: 1000))
 			Spacer(minLength: 8)
 			if let silence { SilenceBell(kind: .slack, end: silenceEnd, now: clock.now, isButton: isHovered, toggle: silence) }
@@ -45,12 +45,7 @@ struct SlackReplyRow: View {
 				.controlSize(.small)
 				.keyFocusRing(focus.buttonID == Self.doneID)
 		}
-		.padding(.horizontal, 6)
-		.padding(.vertical, 3)
-		.background(
-			RoundedRectangle(cornerRadius: 5, style: .continuous)
-				.fill(Color.primary.opacity(isHovered || focus.buttonID == Self.openID ? 0.07 : 0))
-		)
+		.cardRow(isHighlighted: isHovered || focus.buttonID == Self.openID)
 		.onHover { isHovered = $0 }
 	}
 

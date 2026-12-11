@@ -241,13 +241,10 @@ struct SessionCard: View {
 			} else {
 				stateIcon(session)
 			}
+			// The name gets its room before the wave, and is the only part of the row that gets shorter.
 			Text(session.name)
-				.lineLimit(1)
-				.truncationMode(.tail)
 				.help(session.project)
-				.ownWidth(upTo: 300)
-				// The name gets its room before the wave, and is the only part of the row that gets shorter.
-				.layoutPriority(1)
+				.cardRowTitle()
 			wave(color: session.shownState == .working ? Spinner.color : nil)
 			if !session.agents.isEmpty { agentCount(session.agents.count) }
 			SilenceBell(kind: .session, end: model.silenceEnds[session.id], now: clock.now, isButton: isHovered && isHighlighted) {
@@ -265,12 +262,7 @@ struct SessionCard: View {
 				.allowsHitTesting(showsImportant)
 				.accessibilityHidden(!showsImportant)
 		}
-		.padding(.horizontal, 6)
-		.padding(.vertical, 3)
-		.background(
-			RoundedRectangle(cornerRadius: 5, style: .continuous)
-				.fill(Color.primary.opacity(isHighlighted ? 0.07 : 0))
-		)
+		.cardRow(isHighlighted: isHighlighted)
 	}
 
 	/// Silent mode in the header, with the time until it ends. Silent mode without a time shows no time.
@@ -464,6 +456,9 @@ extension SessionState {
 	}
 }
 
+/// The most width of the title of a row of a card, see ``SwiftUICore/View/cardRowTitle()``.
+let cardRowTitleWidth: CGFloat = 300
+
 /// Gives its view the width that the view asks for, but at most `maxWidth` and at most the width that the row offers.
 private struct OwnWidth: Layout {
 	let maxWidth: CGFloat
@@ -503,6 +498,27 @@ extension View {
 			.padding(.bottom, isLast ? 4 : 0)
 			.font(.system(size: NSFont.systemFontSize))
 			.frame(minWidth: 300)
+	}
+
+	/// The title of a row of a card, e.g. the name of a session or the title of a Sentry issue: one line, cut at the
+	/// end. It is ``cardRowTitleWidth`` wide at most, so that the menu gets no wider for a long title. It gets its
+	/// room before the other parts of the row. Only this code decides how a card cuts a title.
+	func cardRowTitle() -> some View {
+		lineLimit(1)
+			.truncationMode(.tail)
+			.ownWidth(upTo: cardRowTitleWidth)
+			.layoutPriority(1)
+	}
+
+	/// A row of a card that takes a click, e.g. a session, a Slack conversation or a Sentry issue: its space, and its
+	/// highlight for the pointer or the arrow keys. Only this code decides the look of the highlight.
+	func cardRow(isHighlighted: Bool) -> some View {
+		padding(.horizontal, 6)
+			.padding(.vertical, 3)
+			.background(
+				RoundedRectangle(cornerRadius: 5, style: .continuous)
+					.fill(Color.primary.opacity(isHighlighted ? 0.07 : 0))
+			)
 	}
 
 	/// The header line of a card: small, with the title of the card on the left.
