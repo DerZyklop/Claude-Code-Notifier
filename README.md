@@ -222,7 +222,7 @@ Each item names the person,
 the place and the age of the newest message. Below it, the item shows the start of that message. Hover over the item
 to see all messages since your last one. A click on the item opens the newest message in the Slack app. Without the
 Slack app, the click opens the message in the browser. The click also silences the conversation for 3 minutes, like a
-click on the row of a session. The icon of an item is a filled orange bubble. While the conversation is silent, the icon is a
+click on the row of a session. A click on a merge or on a reaction of a colleague silences nothing. The icon of an item is a filled orange bubble. While the conversation is silent, the icon is a
 dark outline.
 
 - **Waits for you:** a conversation of yours in which a person wrote after your last message. A message of a bot does not count.
@@ -241,12 +241,14 @@ dark outline.
   in Slack or click »Done«, they end. The channels are `alarmChannels` in `Sources/SlackReplies.swift`.
 - **#bitbucket-merge-watch:** each unread message in #bitbucket-merge-watch is a merge. Its item comes last, with gray
   merge arrows as its icon. The item names the merge, for example »@Mui merged pull request #12«, and below it the
-  title and the branches of the pull request. A merge is only in the list: it has no light, no sound, no place in the
-  bubble and no silence. When you read the message in Slack or click »Done«, the item goes. The channels are
+  title and the branches of the pull request. A merge is only in the list: it has no light, no sound and no place in the
+  bubble. You can silence it like each other item, see »Silence«. Each merge has its own silence, so a new merge
+  shows in the card while an older one is silent. When you read the message in Slack or click »Done«, the item goes. The channels are
   `mergeChannels` in `Sources/SlackReplies.swift`.
 - **Reaction of a colleague:** a reaction of another person on a message of yours is an item too, for example
   »Mui 👍 · #dev · 5m«. Below it, the item shows your message. Its icon is a gray face. The item is only in the list,
-  like a merge: it has no light, no sound, no place in the bubble and no silence. The app reads the reactions of your
+  like a merge: it has no light, no sound and no place in the bubble. You can silence it too. A new reaction on the
+  same message ends the silence. A removed reaction does not. The app reads the reactions of your
   20 newest messages with a reaction. Slack names no time for a reaction, so the age counts from the update that saw
   it first. The first update shows no reactions, because all of them are old. An emoji of your workspace shows as
   its name, for example »:party-parrot:«. Without the scope `reactions:read`, the list has no reactions.
@@ -259,7 +261,9 @@ dark outline.
   row of a session. While the pointer is on an item, the item shows the bell, and a click on the bell opens the submenu
   too. The items of the submenu silence only this conversation: for 3, 15 or 30 minutes, for 1 hour, until 09:00 on the
   next day, or until a new message comes. For a silent conversation, the submenu also names the end and has »End Silence«. A new message of
-  another person in the conversation ends each silence. A silence stays after a restart of the app.
+  another person in the conversation ends each silence. A silence stays after a restart of the app. A merge and a
+  reaction of a colleague have the same bell and the same submenu. They play no sound and do not count in the bubble,
+  so their silence only moves them into the full list.
 - **Keys:** the arrow keys stop at each item. ← and → move the focus ring between the item and »Done«, and Return
   presses the one with the ring. In the full list, ← on the item closes the list. In a card with a hint, the keys work
   only in the full list, and only the bell opens the silence choices.

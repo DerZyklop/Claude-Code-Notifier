@@ -15,7 +15,7 @@ struct SlackReaction: Equatable {
 
 /// The reactions of others on your messages, as items of the Slack card. An item is only in the list: it has no
 /// light, no sound and no place in the bubble, see ``SlackWaiting/isQuiet``. »Done« removes it until a new reaction
-/// comes on the same message.
+/// comes on the same message, and a new reaction also ends its silence.
 extension SlackReplies {
 	/// The app reads the reactions of this many of your messages, the newest first.
 	nonisolated static let maxReactionMessages = 20

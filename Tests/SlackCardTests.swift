@@ -97,6 +97,25 @@ import Testing
 		#expect(SlackCard.short(few) { _ in true }.map(\.content) == [.header, .text(SlackCard.allSilent, full: nil), .more(3)])
 	}
 
+	@Test func aSilentMergeOrReactionIsOnlyInTheFullList() {
+		var reaction = waiting("reaction")
+		reaction.reaction = "👍"
+		let (a, b, c, merge) = (waiting("a"), waiting("b"), waiting("c"), waiting("merge", isMerge: true))
+		// The silent merge does not count to the limit: the three other rows stay, and the hint counts the merge.
+		let four = SlackCard.parts(shown: [a, b, c, merge], failure: nil)
+		#expect(SlackCard.short(four) { $0.isMerge }.map(\.content) == [.header, .row(a), .row(b), .row(c), .more(1)])
+		// A merge that is not silent moves up into the place of a silent one.
+		let other = waiting("merge-2", isMerge: true)
+		let merges = SlackCard.parts(shown: [a, b, merge, other], failure: nil)
+		#expect(SlackCard.short(merges) { $0.conversation == "merge" }.map(\.content) == [.header, .row(a), .row(b), .row(other), .more(1)])
+		// A silent reaction leaves a card with few rows too.
+		let few = SlackCard.parts(shown: [a, merge, reaction], failure: nil)
+		#expect(SlackCard.short(few) { $0.reaction != nil }.map(\.content) == [.header, .row(a), .row(merge), .more(1)])
+		// Only silent merges and reactions: the text that nobody waits stays.
+		let quiet = SlackCard.parts(shown: [merge, reaction], failure: nil)
+		#expect(SlackCard.short(quiet) { _ in true }.map(\.content) == [.header, .text(SlackCard.nobodyWaits, full: nil), .more(2)])
+	}
+
 	@Test func theShortCardIsAsHighAsItsParts() {
 		let replies = replies()
 		let clock = MenuClock()

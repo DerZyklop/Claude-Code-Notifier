@@ -59,8 +59,9 @@ enum SlackCard {
 	}
 
 	/// `parts` as the short card: the first `max` conversations that are not silent, and the hint with the count of
-	/// the others. A silent conversation is only in the full list. A card without a row and without a text has the text
-	/// ``allSilent``. Parts without a silent conversation and with `max` rows or fewer stay as they are.
+	/// the others. A silent conversation is only in the full list, also a silent merge or reaction, see
+	/// ``SlackReplies/leavesShortCard(_:)``. A card without a
+	/// row and without a text has the text ``allSilent``. Parts without a silent conversation and with `max` rows or fewer stay as they are.
 	static func short(_ parts: [Part], max: Int = MenuSplit.maxSlack, isSilent: (SlackWaiting) -> Bool) -> [Part] {
 		let silent = parts.filter { part in
 			if case .row(let waiting) = part.content { isSilent(waiting) } else { false }
@@ -130,9 +131,8 @@ struct SlackCardPart: View {
 				.frame(maxWidth: .infinity, alignment: .leading)
 				.cardHeader()
 		case .row(let waiting):
-			// A merge and a reaction remind of nothing, so they have no silence and no bell.
 			SlackReplyRow(item: waiting, title: SlackReplies.title(of: waiting, now: clock.now), focus: focus, replies: replies,
-				clock: clock, done: { done(waiting) }, silence: waiting.isQuiet ? nil : { silence(waiting) })
+				clock: clock, done: { done(waiting) }, silence: { silence(waiting) })
 		case .text(let text, let full):
 			Text(text)
 				.lineLimit(1)

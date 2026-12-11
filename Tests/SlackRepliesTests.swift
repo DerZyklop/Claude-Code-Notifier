@@ -394,6 +394,152 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		#expect(replies.silences.isEmpty)
 	}
 
+	@Test func eachMergeHasItsOwnSilenceAndStaysQuiet() async throws {
+		let merges = Locked([mergeMatch(5), mergeMatch(6)])
+		let time = Locked(base.addingTimeInterval(3600))
+		let slack = Slack(token: "t") {
+			slackAnswer(to: $0, toMe: [dmMatch(1)], merge: merges.update { $0 }, lastRead: ts(0), queries: Locked([]))
+		}
+		let defaults = MemoryDefaults()
+		let replies = SlackReplies(client: { slack }, defaults: defaults, now: { time.update { $0 } }, calendar: utcCalendar)
+		await replies.refresh()
+		// Each merge is a conversation of its own.
+		#expect(replies.shown.map(\.conversation) == ["D1", "C7/\(ts(6))", "C7/\(ts(5))"])
+		let old = try #require(replies.shown.last)
+		replies.silence(old, for: 3600)
+		#expect(replies.shown.map { replies.silenceEnd(of: $0) != nil } == [false, false, true])
+		// The silence of a merge changes no sound and no count of the bubble.
+		#expect(replies.reminders.map(\.channel) == ["DM"])
+		#expect(replies.unsilenced.map(\.channel) == ["DM"])
+		#expect(replies.holdsSound)
+		#expect(!replies.holdsRing)
+
+		// A new merge is a new item. It is not silent, and the old merge stays silent.
+		merges.update { $0.insert(mergeMatch(7), at: 0) }
+		await replies.refresh()
+		#expect(replies.shown.map(\.ts) == [ts(1), ts(7), ts(6), ts(5)])
+		#expect(replies.shown.map { replies.silenceEnd(of: $0) != nil } == [false, false, false, true])
+		let short = SlackCard.short(SlackCard.parts(shown: replies.shown, failure: nil)) { replies.leavesShortCard($0) }
+		#expect(short.map(\.content) == [.header, .row(replies.shown[0]), .row(replies.shown[1]), .row(replies.shown[2]), .more(1)])
+		// With less than 3 minutes left, the silent merge stays in the short card.
+		time.update { $0 += 3600 - 179 }
+		#expect(!replies.leavesShortCard(old))
+		#expect(replies.silenceEnd(of: old) != nil)
+		time.update { $0 -= 3600 - 179 }
+
+		// The silence stays after a restart of the app.
+		let restarted = SlackReplies(client: { slack }, defaults: defaults, now: { time.update { $0 } }, calendar: utcCalendar)
+		await restarted.refresh()
+		#expect(restarted.shown.map { restarted.silenceEnd(of: $0) != nil } == [false, false, false, true])
+		#expect(restarted.unsilenced.map(\.channel) == ["DM"])
+
+		// It ends at its end.
+		time.update { $0 += 3600 }
+		#expect(replies.silenceEnd(of: old) == nil)
+	}
+
+	@Test func aSilentReactionStaysSilentUntilANewReaction() async throws {
+		let reactions = Locked<[[String: Any]]?>([])
+		let time = Locked(base.addingTimeInterval(3600))
+		let slack = Slack(token: "t") {
+			slackAnswer(to: $0, toMe: [dmMatch(0)], mineWithReaction: [mineMatch(1), mineMatch(2)], reactions: reactions.update { $0 },
+				queries: Locked([]))
+		}
+		let defaults = MemoryDefaults()
+		let replies = SlackReplies(client: { slack }, defaults: defaults, now: { time.update { $0 } }, calendar: utcCalendar)
+		await replies.refresh()
+		reactions.update { $0 = [["name": "tada", "users": ["U2"]]] }
+		time.update { $0 += 60 }
+		await replies.refresh()
+		// One item for each message with reactions.
+		let items = replies.shown.filter { $0.reaction != nil }
+		#expect(Set(items.map(\.conversation)) == ["reaction/C1/\(ts(1))", "reaction/C1/\(ts(2))"])
+		replies.silence(items[0], for: 3600)
+		#expect(replies.silenceEnd(of: items[0]) != nil)
+		#expect(replies.silenceEnd(of: items[1]) == nil)
+		// The silence of a reaction changes no sound and no count of the bubble.
+		#expect(replies.unsilenced.map(\.channel) == ["DM"])
+		#expect(replies.holdsSound)
+
+		// The mark is the time at which the app saw the reaction first. It stays the same at the next update.
+		time.update { $0 += 60 }
+		await replies.refresh()
+		#expect(replies.shown.first { $0.conversation == items[0].conversation } == items[0])
+		#expect(replies.silenceEnd(of: items[0]) != nil)
+
+		// And after a restart of the app.
+		let restarted = SlackReplies(client: { slack }, defaults: defaults, now: { time.update { $0 } }, calendar: utcCalendar)
+		await restarted.refresh()
+		#expect(restarted.silenceEnd(of: items[0]) != nil)
+		#expect(restarted.silenceEnd(of: items[1]) == nil)
+		#expect(restarted.unsilenced.map(\.channel) == ["DM"])
+
+		// A new reaction on the message ends the silence, like a new message in a conversation.
+		reactions.update { $0 = [["name": "tada", "users": ["U2", "U3"]]] }
+		time.update { $0 += 60 }
+		await replies.refresh()
+		let newer = try #require(replies.shown.first { $0.conversation == items[0].conversation })
+		#expect(newer.ts != items[0].ts)
+		#expect(replies.silenceEnd(of: newer) == nil)
+		#expect(replies.silences.isEmpty)
+	}
+
+	@Test func aRemovedReactionKeepsTheSilenceOfAReaction() async throws {
+		let reactions = Locked<[[String: Any]]?>([])
+		let time = Locked(base.addingTimeInterval(3600))
+		let slack = Slack(token: "t") {
+			slackAnswer(to: $0, toMe: [dmMatch(0)], mineWithReaction: [mineMatch(1)], reactions: reactions.update { $0 }, queries: Locked([]))
+		}
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { time.update { $0 } }, calendar: utcCalendar)
+		await replies.refresh()
+		reactions.update { $0 = [["name": "+1", "users": ["U2"]]] }
+		time.update { $0 += 60 }
+		await replies.refresh()
+		reactions.update { $0 = [["name": "+1", "users": ["U2"]], ["name": "tada", "users": ["U3"]]] }
+		time.update { $0 += 60 }
+		await replies.refresh()
+		let item = try #require(replies.shown.first { $0.reaction != nil })
+		replies.silence(item, for: .infinity)
+
+		// The newest reaction goes away: the item gets the older time of the other reaction, and stays silent.
+		reactions.update { $0 = [["name": "+1", "users": ["U2"]]] }
+		time.update { $0 += 60 }
+		await replies.refresh()
+		let older = try #require(replies.shown.first { $0.reaction != nil })
+		#expect(older.conversation == item.conversation)
+		#expect(older.time < item.time)
+		#expect(replies.silenceEnd(of: older) != nil)
+		#expect(replies.silences.count == 1)
+
+		// A new reaction still ends the silence.
+		reactions.update { $0 = [["name": "+1", "users": ["U2", "U4"]]] }
+		time.update { $0 += 60 }
+		await replies.refresh()
+		let newer = try #require(replies.shown.first { $0.reaction != nil })
+		#expect(replies.silenceEnd(of: newer) == nil)
+		#expect(replies.silences.isEmpty)
+	}
+
+	@Test func aClickSilencesOnlyAConversationThatReminds() async throws {
+		let reactions = Locked<[[String: Any]]?>([])
+		let slack = Slack(token: "t") {
+			slackAnswer(to: $0, toMe: [dmMatch(1)], merge: [mergeMatch(5)], mineWithReaction: [mineMatch(2)],
+				reactions: reactions.update { $0 }, lastRead: ts(0), queries: Locked([]))
+		}
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base.addingTimeInterval(3600) },
+			calendar: utcCalendar)
+		await replies.refresh()
+		reactions.update { $0 = [["name": "tada", "users": ["U2"]]] }
+		await replies.refresh()
+		#expect(replies.shown.map(\.isQuiet).sorted { !$0 && $1 } == [false, true, true])
+		// A merge and a reaction never ring, so the click leaves them in the short card.
+		for item in replies.shown where item.isQuiet { replies.silenceForOpen(item) }
+		#expect(replies.silences.isEmpty)
+		let dm = try #require(replies.shown.first { !$0.isQuiet })
+		replies.silenceForOpen(dm)
+		#expect(replies.silenceEnd(of: dm) == base.addingTimeInterval(3600 + SessionStore.silenceDuration))
+	}
+
 	@Test func silenceStaysWhenTheAppRestarts() async {
 		let time = Locked(base.addingTimeInterval(3600))
 		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [dmMatch(0)], queries: Locked([])) }

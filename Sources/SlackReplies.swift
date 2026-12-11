@@ -50,7 +50,7 @@ struct SlackWaiting: Equatable {
 	/// An unread message in a channel of ``SlackReplies/alarmChannels`` waits in it.
 	var isAlarm = false
 	/// An unread message in a channel of ``SlackReplies/mergeChannels``: the item reminds of nothing, see
-	/// ``SlackReplies/reminders``.
+	/// ``SlackReplies/reminders``. Each merge is a conversation of its own.
 	var isMerge = false
 	/// The emojis of the reactions of others on a message of yours, e.g. »👍 🎉«. The item is then no conversation:
 	/// `user` names the persons, `texts` has your message, and `time` and `ts` are of the newest reaction, see
@@ -59,7 +59,8 @@ struct SlackWaiting: Equatable {
 	/// The `ts` of the message, for an item whose `ts` is not of a message.
 	var messageTS: String?
 
-	/// A merge or a reaction: the item is only in the list, see ``SlackReplies/reminders``.
+	/// A merge or a reaction: the item is only in the list, see ``SlackReplies/reminders``. It has the silence of each
+	/// other item, see ``SlackReplies/silence(_:for:)``.
 	var isQuiet: Bool { isMerge || reaction != nil }
 }
 
@@ -80,7 +81,8 @@ struct SlackWaiting: Equatable {
 /// - A reaction of another person on a message of yours is an item too, only in the menu like a merge, see
 ///   ``reactions(_:me:users:since:calendar:)``.
 /// The menu bar shows the waiting conversations with a light, a sound and the bubble, see ``StatusMenu``. A silenced
-/// conversation plays no sound and does not count in the bubble for a time, see ``silence(_:for:)``.
+/// conversation plays no sound and does not count in the bubble for a time, see ``silence(_:for:)``. A merge and a
+/// reaction have a silence too: it only moves them out of the short card, see ``SlackCard/short(_:max:isSilent:)``.
 @MainActor
 final class SlackReplies: ObservableObject {
 	static let shared = SlackReplies(client: { try await Report.didi.slack() })
@@ -185,7 +187,7 @@ final class SlackReplies: ObservableObject {
 			}
 			waiting = items.sorted(by: Self.comesBefore)
 			// A silence ends with a new message in its conversation, and with your reply.
-			let ongoing = silences.filter { key, silence in waiting.contains { $0.conversation == key && $0.ts == silence.mark } }
+			let ongoing = silences.filter { key, silence in waiting.contains { $0.conversation == key && Self.holds(silence, for: $0) } }
 			if ongoing.count != silences.count { silences = ongoing }
 			failure = nil
 			updated = now
@@ -222,7 +224,9 @@ final class SlackReplies: ObservableObject {
 	}
 
 	/// The silenced conversations, by their key, see ``silence(_:for:)``. The mark of a silence is the `ts` of the newest
-	/// message of its conversation. They stay when the app restarts.
+	/// message of its conversation. A merge has the key and the `ts` of its own message, so each merge has its own
+	/// silence. A reaction item has the key of your message, and the time of its newest reaction as the mark, so a new
+	/// reaction on the message ends its silence, and a removed reaction does not. They stay when the app restarts.
 	@Published private(set) var silences: [String: Silence<String>] = [:] {
 		didSet { SilenceStorage.store(silences, as: SettingsKey.slackSilences, in: defaults) }
 	}
@@ -233,6 +237,12 @@ final class SlackReplies: ObservableObject {
 	func silence(_ item: SlackWaiting, for duration: TimeInterval = SessionStore.silenceDuration) {
 		silences[item.conversation] = Silence(mark: item.ts, for: duration, from: now())
 		endSilenceInTime(item.conversation)
+	}
+
+	/// Silences the conversation for a short time when the user opens it from the menu, so that it does not ring again.
+	/// A merge and a reaction never ring, so a click does not silence them: they keep their place in the short card.
+	func silenceForOpen(_ item: SlackWaiting) {
+		if !item.isQuiet { silence(item) }
 	}
 
 	/// Ends the silence of the conversation at its end, while no new silence replaces it.
@@ -252,8 +262,15 @@ final class SlackReplies: ObservableObject {
 
 	/// The end of the silence of the conversation, or `nil` when it is not silent.
 	func silenceEnd(of item: SlackWaiting) -> Date? {
-		guard let silence = silences[item.conversation], silence.mark == item.ts, silence.end > now() else { return nil }
+		guard let silence = silences[item.conversation], Self.holds(silence, for: item), silence.end > now() else { return nil }
 		return silence.end
+	}
+
+	/// Whether the silence still holds for the item: the item has nothing newer than the mark. An older `ts` holds it
+	/// too, e.g. when a person removes the newest reaction or deletes the newest message.
+	private nonisolated static func holds(_ silence: Silence<String>, for item: SlackWaiting) -> Bool {
+		guard let ts = Double(item.ts), let mark = Double(silence.mark) else { return item.ts == silence.mark }
+		return ts <= mark
 	}
 
 	/// Whether the silence of the conversation moves it out of the short card: it lasts ``MenuSplit/shortSilence`` or
@@ -269,7 +286,7 @@ final class SlackReplies: ObservableObject {
 	}
 
 	/// The shown conversations without the merges and the reactions: the light, the sound and the bubble are only for
-	/// them.
+	/// them. A merge or a reaction is never one of them, with or without a silence.
 	var reminders: [SlackWaiting] {
 		shown.filter { !$0.isQuiet }
 	}
@@ -285,7 +302,7 @@ final class SlackReplies: ObservableObject {
 		unsilenced.contains(where: \.isAlarm)
 	}
 
-	/// The shown conversations that are not silenced, without the merges: the bubble of the menu bar counts them, see
+	/// The shown conversations that are not silenced, without the merges and the reactions: the bubble of the menu bar counts them, see
 	/// ``StatusMenu``.
 	var unsilenced: [SlackWaiting] {
 		reminders.filter { silenceEnd(of: $0) == nil }

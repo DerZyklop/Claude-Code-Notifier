@@ -608,9 +608,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
 	/// One item for each part of a Slack card, see ``SlackCardPart``. The arrow keys stop only at the rows. A click
 	/// on a row opens the newest message, silences the conversation for a time and closes the menu, like a click on the
-	/// row of a session. A right-click on a row and a press on its bell open its silence choices, see ``SilenceMenu``. A
-	/// merge reminds of nothing, so it has no silence. »Done« hides the conversation until a new message comes, and the
-	/// menu stays open.
+	/// row of a session. A right-click on a row and a press on its bell open its silence choices, see ``SilenceMenu``.
+	/// »Done« hides the conversation until a new message comes, and the menu stays open.
 	/// - Parameter inFlyout: The ← key on a row then closes the flyout, see ``MenuButtonsItem/leavesLeft``.
 	private func slackItems(for parts: [SlackCard.Part], inFlyout: Bool) -> [NSMenuItem] {
 		parts.enumerated().map { index, part in
@@ -634,22 +633,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			}
 			buttons.leavesLeft = inFlyout
 			// A ⌃-click reaches the view. The menu keeps a right-click for itself, see ``SilenceMenu/watchRightButton()``.
-			if !waiting.isQuiet {
-				buttons.rightClick = { [weak self, weak buttons] _ in
-					if let buttons { self?.silenceMenu.toggle(on: buttons.item) }
-				}
-				slackRows.append((buttons.item, waiting))
+			buttons.rightClick = { [weak self, weak buttons] _ in
+				if let buttons { self?.silenceMenu.toggle(on: buttons.item) }
 			}
+			slackRows.append((buttons.item, waiting))
 			highlights.buttons.append(buttons)
 			return buttons.item
 		}
 	}
 
 	/// Opens the newest message of the conversation in Slack and closes the menu. A conversation that reminds you
-	/// gets silent for a time.
+	/// gets silent for a time, see ``SlackReplies/silenceForOpen(_:)``.
 	private func openSlack(_ waiting: SlackWaiting) {
 		menu.cancelTracking()
-		if !waiting.isQuiet { SlackReplies.shared.silence(waiting) }
+		SlackReplies.shared.silenceForOpen(waiting)
 		SlackReplies.shared.open(waiting)
 	}
 

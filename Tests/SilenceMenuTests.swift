@@ -597,23 +597,59 @@ private struct BellRow {
 }
 
 @MainActor @Suite struct RowBellTests {
-	private func waiting(isMerge: Bool) -> SlackWaiting {
+	private func waiting(isMerge: Bool = false, reaction: String? = nil) -> SlackWaiting {
 		SlackWaiting(conversation: "a", user: "Mui", channel: "DM", texts: [String(repeating: "Can you look at the PR? ", count: 8)],
-			time: Date(timeIntervalSince1970: 1_000_000), ts: "1.0", channelID: "C1", threadTS: nil, permalink: "p", isMerge: isMerge)
+			time: Date(timeIntervalSince1970: 1_000_000), ts: "1.0", channelID: "C1", threadTS: nil, permalink: "p", isMerge: isMerge,
+			reaction: reaction)
+	}
+
+	/// Slack without a token. The tests ask it for no messages.
+	private func replies() -> SlackReplies {
+		SlackReplies(client: { throw CancellationError() }, defaults: MemoryDefaults(), openURL: { _ in }, hasApp: { false })
 	}
 
 	/// The width of the row of `waiting` in the Slack card.
-	private func width(of waiting: SlackWaiting) -> CGFloat {
-		// Slack without a token. The test asks it for no messages.
-		let replies = SlackReplies(client: { throw CancellationError() }, defaults: MemoryDefaults(), openURL: { _ in }, hasApp: { false })
-		return NSHostingView(rootView: SlackCardPart(part: .init(content: .row(waiting)), isFirst: false, replies: replies, clock: MenuClock(),
+	private func width(of waiting: SlackWaiting, in replies: SlackReplies) -> CGFloat {
+		NSHostingView(rootView: SlackCardPart(part: .init(content: .row(waiting)), isFirst: false, replies: replies, clock: MenuClock(),
 			focus: MenuButtonFocus())).fittingSize.width
 	}
 
-	@Test func onlyASlackRowWithSilenceChoicesHasThePlaceOfTheBell() {
-		let bell = NSHostingView(rootView: SilenceBell(kind: .slack, end: nil, now: Date(), isButton: false) {}).fittingSize.width
-		// A merge has no silence, so its row has no bell. The bell has the space of the row before it.
-		#expect(abs(width(of: waiting(isMerge: false)) - width(of: waiting(isMerge: true)) - bell - 8) < 0.5)
+	@Test func eachSlackRowHasThePlaceOfTheBell() {
+		let replies = replies()
+		// The texts fill the row, so each row is as wide as the row of a conversation.
+		let plain = width(of: waiting(), in: replies)
+		#expect(abs(width(of: waiting(isMerge: true), in: replies) - plain) < 0.5)
+		#expect(abs(width(of: waiting(reaction: "👍"), in: replies) - plain) < 0.5)
+	}
+
+	@Test func aSilentMergeAndASilentReactionShowTheTimeAtTheBell() {
+		for item in [waiting(isMerge: true), waiting(reaction: "👍")] {
+			let replies = replies()
+			let plain = width(of: item, in: replies)
+			replies.silence(item, for: 600)
+			// The time until the end of the silence is next to the bell.
+			#expect(width(of: item, in: replies) > plain + 10)
+		}
+	}
+
+	@Test func aMergeAndAReactionHaveTheSilenceChoices() throws {
+		for item in [waiting(isMerge: true), waiting(reaction: "👍")] {
+			let replies = replies()
+			let row = NSMenuItem()
+			let silenceMenu = SilenceMenu()
+			silenceMenu.add(SilenceMenu.Rows(items: { [row] }, target: { _ in replies.silenceTarget(for: item) }))
+			silenceMenu.toggle(on: row)
+			let choices = try #require(row.submenu)
+			#expect(choices.items.map(\.title) == ["Silence This Conversation", "For 3 Minutes", "For 15 Minutes", "For 30 Minutes",
+				"For 1 Hour", "Tomorrow at 09:00", "Until a New Message Comes"])
+			silenceMenu.choose(try #require(choices.items.first { $0.title == "For 15 Minutes" }))
+			#expect(replies.silenceEnd(of: item) != nil)
+			silenceMenu.openChoices()
+			silenceMenu.toggle(on: row)
+			silenceMenu.toggle(on: row)
+			silenceMenu.choose(try #require(row.submenu?.items.first { $0.title == "End Silence" }))
+			#expect(replies.silenceEnd(of: item) == nil)
+		}
 	}
 
 	@Test func aSessionRowKeepsItsSizeWithTheBell() throws {
