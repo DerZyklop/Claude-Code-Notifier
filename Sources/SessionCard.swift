@@ -182,10 +182,7 @@ struct SessionCard: View {
 			if SilentMode.isOn(at: clock.now) { silentMode }
 			Spacer(minLength: 16)
 			if let problem = setup.problem {
-				Image(systemName: "exclamationmark.triangle.fill")
-					.foregroundStyle(.orange)
-				Text(problem)
-					.foregroundStyle(.orange)
+				FailureLabel(text: problem)
 			} else {
 				Circle().fill(.green).frame(width: 6, height: 6)
 				Text("Listening on 127.0.0.1:\(String(eventPort))")

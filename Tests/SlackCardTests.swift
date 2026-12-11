@@ -49,11 +49,11 @@ import Testing
 		let failure = String(repeating: "x", count: 90)
 		#expect(SlackCard.parts(shown: [], failure: failure) == [
 			.init(content: .header),
-			.init(content: .text(String(repeating: "x", count: 80) + "…", full: failure), isLast: true),
+			.init(content: .failure(failure), isLast: true),
 		])
 		// The failure is below the rows.
 		let a = waiting("a")
-		#expect(SlackCard.parts(shown: [a], failure: "No network").map(\.content) == [.header, .row(a), .text("No network", full: "No network")])
+		#expect(SlackCard.parts(shown: [a], failure: "No network").map(\.content) == [.header, .row(a), .failure("No network")])
 	}
 
 	@Test func theFlyoutHasOnlyTheRows() {

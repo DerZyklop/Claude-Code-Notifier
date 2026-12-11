@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The Slack conversations that wait for your reply, in the menu: a bordered card like ``SessionCard``, with a header
 /// and one ``SlackReplyRow`` for each conversation. The alarms come first and the merges last, see
-/// ``SlackReplies/shown``. A gray text says that nobody waits, and a gray line below the rows names a failure of
-/// Slack. The card is a stack of menu items, one for each ``Part``, so that the arrow keys reach each conversation.
+/// ``SlackReplies/shown``. A gray text says that nobody waits, and a line below the rows names a failure of
+/// Slack, see ``FailureLabel``. The card is a stack of menu items, one for each ``Part``, so that the arrow keys reach each conversation.
 /// A card with more conversations than ``MenuSplit/maxSlack``, or with a silent conversation, is one view with the
 /// first rows that are not silent and a hint, see ``ShortSlackCard``. The full list is then in a submenu, see
 /// ``FlyoutCard``.
@@ -19,6 +19,8 @@ enum SlackCard {
 			case row(SlackWaiting)
 			/// A gray text. `full` is the text of its tooltip, for a text that the card cuts.
 			case text(String, full: String?)
+			/// The reason why the last update of Slack failed.
+			case failure(String)
 			/// The hint of a cut card: the count of the conversations that the card does not show.
 			case more(Int)
 		}
@@ -51,7 +53,7 @@ enum SlackCard {
 		let hasReminders = shown.contains { !$0.isQuiet }
 		if rowsOnly ? shown.isEmpty : !hasReminders && failure == nil { parts.append(Part(content: .text(nobodyWaits, full: nil))) }
 		for (index, waiting) in shown.enumerated() { parts.append(Part(content: .row(waiting), hasDivider: index > 0)) }
-		if !rowsOnly, let failure { parts.append(Part(content: .text(failure.cut(to: 80), full: failure))) }
+		if !rowsOnly, let failure { parts.append(Part(content: .failure(failure))) }
 		parts[parts.count - 1].isLast = true
 		return parts
 	}
@@ -137,6 +139,12 @@ struct SlackCardPart: View {
 				// An empty text shows no tooltip.
 				.menuTooltip(full ?? "")
 				.cardText()
+		case .failure(let reason):
+			FailureLabel(text: reason)
+				.font(.system(size: NSFont.smallSystemFontSize))
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.padding(.horizontal, 6)
+				.padding(.vertical, 4)
 		case .more(let count):
 			MoreHint(count: count, isHighlighted: isMoreHighlighted)
 		}

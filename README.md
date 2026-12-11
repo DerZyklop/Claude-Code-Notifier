@@ -250,7 +250,7 @@ dark outline.
   its name, for example »:party-parrot:«. Without the scope `reactions:read`, the list has no reactions.
 - **Done:** the button on the right removes the item, and the menu and the full list stay open. If another person
   writes a new message in the conversation, the item comes back.
-- **Failure:** If the search in Slack fails, a gray line in the card, below the conversations, names the reason. Its
+- **Failure:** If the search in Slack fails, an orange line with a warning sign in the card, below the conversations, names the reason. Its
   tooltip has the full text.
 - **Silence:** a silent conversation is only in the full list, behind the hint »N more ›« of the card. A card with only silent conversations says »No conversations to show«. A silent conversation plays no sound and does not count in the bubble. Its item shows a bell with a line
   through it and the time until the silence ends. A right-click or a ⌃-click on an item opens the same submenu as the

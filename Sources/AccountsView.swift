@@ -168,7 +168,7 @@ struct AccountsView: View {
 
 			if login.directory != nil { loginBox }
 			if let failure = login.failure {
-				Text(failure).foregroundStyle(.red)
+				FailureLabel(text: failure, wraps: true)
 			}
 			if let notice = login.notice {
 				Text(notice).foregroundStyle(.secondary)

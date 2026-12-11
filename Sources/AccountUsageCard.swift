@@ -86,9 +86,7 @@ struct AccountUsageCard: View {
 	@ViewBuilder
 	private func status(_ entry: AccountUsageEntry) -> some View {
 		if let failure = entry.failure {
-			Label(entry.usage == nil ? failure : "Old data", systemImage: "exclamationmark.triangle.fill")
-				.foregroundStyle(.orange)
-				.menuTooltip(failure, alignment: .trailing)
+			FailureLabel(text: entry.usage == nil ? failure : "Old data", full: failure, alignment: .trailing)
 		} else if entry.usage == nil {
 			Text("Loading …").foregroundStyle(.secondary)
 		}

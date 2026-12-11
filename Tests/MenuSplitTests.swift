@@ -151,7 +151,7 @@ import Testing
 		#expect(short.first?.content == .header)
 		#expect(conversations(short) == ["reply-0", "reply-1", "reply-2"])
 		// The failure is above the hint.
-		#expect(short.suffix(2).map(\.content) == [.text("No network", full: "No network"), .more(2)])
+		#expect(short.suffix(2).map(\.content) == [.failure("No network"), .more(2)])
 		#expect(short.map(\.isLast) == [false, false, false, false, false, true])
 		let fits = SlackCard.parts(shown: Array(shown.prefix(3)), failure: nil)
 		#expect(MenuSplit.rest(of: fits, max: MenuSplit.maxSlack) == 0)
