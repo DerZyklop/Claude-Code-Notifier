@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A Slack conversation that waits for your reply, as a row of the Slack card, see ``SlackCard``: who, where and how long ago, the start of the newest
-/// message below it, and »Done« on the right. An alarm has a red flame as its icon, see ``SlackReplies/alarmChannels``, a merge has gray merge arrows, see ``SlackReplies/mergeChannels``, and a reaction on a message of yours has a gray face. Else the icon is a filled orange bubble, and an outline while the conversation is silent. A click on the row opens the message in Slack, see ``SlackCardPart``. The tooltip of the texts
+/// message below it, and »Done« on the right. An alarm has a red flame as its icon, see ``SlackReplies/alarmChannels``, a merge has gray merge arrows, see ``SlackReplies/mergeChannels``, and a reaction on a message of yours has its emoji, or a gray face for an emoji of the workspace. Else the icon is a filled orange bubble, and an outline while the conversation is silent. A click on the row opens the message in Slack, see ``SlackCardPart``. The tooltip of the texts
 /// shows all messages since your last one. A silent conversation shows a bell with the time until its silence ends,
 /// like a silent session. On hover, the bell opens the silence choices of the conversation, see ``SilenceBell``. A
 /// merge and a reaction have the bell too. See ``SlackReplies``.
@@ -23,10 +23,17 @@ struct SlackReplyRow: View {
 	var body: some View {
 		let silenceEnd = replies.silenceEnd(of: item)
 		HStack(spacing: 8) {
-			Image(systemName: item.isAlarm ? "flame.fill" : item.isMerge ? "arrow.triangle.merge" : item.reaction != nil ? "face.smiling" : silenceEnd == nil ? "bubble.left.fill" : "bubble.left")
-				.foregroundStyle(item.isAlarm ? AnyShapeStyle(.red) : item.isQuiet || silenceEnd != nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(nsColor: AttentionBubble.color)))
-				// As wide as the icon of a session row, so that the titles of both cards line up.
-				.frame(width: 22)
+			Group {
+				if let emoji = item.reactionIcon {
+					// The emoji of the reaction is the icon. A silent row shows it pale.
+					Text(emoji).opacity(silenceEnd == nil ? 1 : 0.5)
+				} else {
+					Image(systemName: item.isAlarm ? "flame.fill" : item.isMerge ? "arrow.triangle.merge" : item.reaction != nil ? "face.smiling" : silenceEnd == nil ? "bubble.left.fill" : "bubble.left")
+						.foregroundStyle(item.isAlarm ? AnyShapeStyle(.red) : item.isQuiet || silenceEnd != nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(nsColor: AttentionBubble.color)))
+				}
+			}
+			// As wide as the icon of a session row, so that the titles of both cards line up.
+			.frame(width: 22)
 			VStack(alignment: .leading, spacing: 1) {
 				Text(title)
 					.lineLimit(1)

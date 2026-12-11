@@ -75,6 +75,22 @@ extension SlackReplies {
 	}
 }
 
+extension SlackWaiting {
+	/// The first emoji of the reactions that is a real emoji, for the icon of the row. `nil` without one, e.g. with
+	/// only emojis of the workspace: they are names, see ``Slack/emoji(named:)``.
+	var reactionIcon: String? {
+		reaction?.split(separator: " ").first { !$0.hasPrefix(":") }.map(String.init)
+	}
+
+	/// The emojis of the reactions without ``reactionIcon``, for the title. `nil` without one.
+	var titleReactions: String? {
+		guard let reaction else { return nil }
+		var emojis = reaction.split(separator: " ").map(String.init)
+		if let icon = reactionIcon, let index = emojis.firstIndex(of: icon) { emojis.remove(at: index) }
+		return emojis.isEmpty ? nil : emojis.joined(separator: " ")
+	}
+}
+
 extension Slack {
 	/// The usual emojis of a reaction by their name in Slack.
 	static let emojis: [String: String] = [

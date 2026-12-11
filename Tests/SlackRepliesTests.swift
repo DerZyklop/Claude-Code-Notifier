@@ -616,7 +616,8 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		now.update { $0 = base.addingTimeInterval(4000) }
 		await replies.refresh()
 		let item = replies.shown.first
-		#expect(item.map { SlackReplies.title(of: $0, now: base.addingTimeInterval(4000 + 7200)) } == "Mui 👍 · #dev · 2h")
+		#expect(item.map { SlackReplies.title(of: $0, now: base.addingTimeInterval(4000 + 7200)) } == "Mui · #dev · 2h")
+		#expect(item?.reactionIcon == "👍")
 		#expect(item?.texts == ["The fix is on dev now."])
 		#expect(item.flatMap { SlackReplies.appURL(of: $0, team: "T1") }?.absoluteString == "slack://channel?team=T1&id=C1&message=\(ts(1))")
 		// The item is only in the list.
@@ -633,6 +634,13 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		await replies.refresh()
 		#expect(replies.shown.map(\.user) == ["Mui, U3"])
 		#expect(replies.shown.map(\.reaction) == ["👍 :party-parrot:"])
+		// The real emoji is the icon, and the emoji of the workspace stays in the title.
+		#expect(replies.shown.map(\.reactionIcon) == ["👍"])
+		#expect(replies.shown.map(\.titleReactions) == [":party-parrot:"])
+		var custom = replies.shown[0]
+		custom.reaction = ":party-parrot:"
+		#expect(custom.reactionIcon == nil)
+		#expect(custom.titleReactions == ":party-parrot:")
 	}
 
 	@Test func reactionsOfTheFirstReadAreOldAndAMissingScopeIsNoFailure() async {

@@ -246,7 +246,9 @@ dark outline.
   shows in the card while an older one is silent. When you read the message in Slack or click »Done«, the item goes. The channels are
   `mergeChannels` in `Sources/SlackReplies.swift`.
 - **Reaction of a colleague:** a reaction of another person on a message of yours is an item too, for example
-  »Mui 👍 · #dev · 5m«. Below it, the item shows your message. Its icon is a gray face. The item is only in the list,
+  »Mui · #dev · 5m«. Below it, the item shows your message. Its icon is the emoji of the reaction, for example 👍.
+  More emojis come after the name. An emoji of your workspace has no picture in the app: it stays a name after the
+  person, and without a real emoji the icon is a gray face. The item is only in the list,
   like a merge: it has no light, no sound and no place in the bubble. You can silence it too. A new reaction on the
   same message ends the silence. A removed reaction does not. The app reads the reactions of your
   20 newest messages with a reaction. Slack names no time for a reaction, so the age counts from the update that saw

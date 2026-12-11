@@ -464,11 +464,12 @@ final class SlackReplies: ObservableObject {
 
 	/// The title of the menu item: who, where and how long ago, e.g. »Mui · DM · 2h«. A merge has the first line of its
 	/// message in place of who and where, e.g. »@Mui merged pull request #12 · 2h«. A reaction has its emojis after
-	/// the persons, e.g. »Mui 👍 · #dev · 2h«.
+	/// the persons, e.g. »Mui 👍 · #dev · 2h«, but without the one that is the icon of the row, see
+	/// ``SlackWaiting/reactionIcon``.
 	static func title(of item: SlackWaiting, now: Date) -> String {
 		let age = SessionCard.elapsed(from: item.time, to: now, largestUnitOnly: true)
 		if item.isMerge, let first = lines(of: item).first { return "\(first) · \(age)" }
-		return "\(item.user)\(item.reaction.map { " " + $0 } ?? "") · \(item.channel) · \(age)"
+		return "\(item.user)\(item.titleReactions.map { " " + $0 } ?? "") · \(item.channel) · \(age)"
 	}
 
 	/// The line below the title: the newest message in one line. A merge has its first line in the title.
