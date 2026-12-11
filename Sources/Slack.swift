@@ -6,6 +6,8 @@ struct Slack {
 	/// Messages shorter than this, e.g. »ok« or »thanks«, say nothing special.
 	static let minimumLength = 15
 	static let textLimit = 300
+	/// The most extra tries for a page of a search with a pause, see ``search(_:since:calendar:maxPages:pause:)``.
+	static let searchRetries = 3
 
 	let token: String
 	let get: (URLRequest) async throws -> (Data, Int)
@@ -134,9 +136,12 @@ struct Slack {
 	}
 
 	/// The matches of the search `query` from `start` on, newest first, each with its time.
+	/// - Parameter end: Only the matches before this time, or `nil` for all.
 	/// - Parameter maxPages: Each page has 100 matches.
+	/// - Parameter pause: The seconds to wait before each next page, for a search with many pages. With a pause, a page
+	///   that Slack refuses with »too many requests« gets ``searchRetries`` more tries, each after 10 pauses.
 	/// - Returns: The matches, and whether more pages were left.
-	func search(_ query: String, since start: Date, calendar: Calendar, maxPages: Int) async throws
+	func search(_ query: String, since start: Date, until end: Date? = nil, calendar: Calendar, maxPages: Int, pause: TimeInterval = 0) async throws
 		-> (matches: [(match: [String: Any], time: Date)], isCut: Bool) {
 		// `after:` names a day and leaves that day out, so the search starts a day early and the time filter cuts.
 		let dayFormatter = DateFormatter()
@@ -145,11 +150,22 @@ struct Slack {
 		dayFormatter.timeZone = calendar.timeZone
 		dayFormatter.dateFormat = "yyyy-MM-dd"
 		let dayBefore = calendar.date(byAdding: .day, value: -1, to: start)!
-		let fullQuery = [query, "after:\(dayFormatter.string(from: dayBefore))"].filter { !$0.isEmpty }.joined(separator: " ")
+		// `before:` leaves its day out too.
+		let before = end.flatMap { calendar.date(byAdding: .day, value: 1, to: $0) }.map { "before:\(dayFormatter.string(from: $0))" } ?? ""
+		let fullQuery = [query, "after:\(dayFormatter.string(from: dayBefore))", before].filter { !$0.isEmpty }.joined(separator: " ")
 		var found: [(match: [String: Any], time: Date)] = []
 		for page in 1...maxPages {
-			let json = try await call("search.messages", ["query": fullQuery, "sort": "timestamp", "sort_dir": "desc", "count": "100",
-				"page": "\(page)"])
+			if page > 1, pause > 0 { try await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000)) }
+			var json: [String: Any] = [:]
+			for attempt in 0...Self.searchRetries {
+				do {
+					json = try await call("search.messages", ["query": fullQuery, "sort": "timestamp", "sort_dir": "desc", "count": "100",
+						"page": "\(page)"])
+					break
+				} catch Failure.status(429) where pause > 0 && attempt < Self.searchRetries {
+					try await Task.sleep(nanoseconds: UInt64(pause * 10 * 1_000_000_000))
+				}
+			}
 			let result = json["messages"] as? [String: Any]
 			let matches = result?["matches"] as? [[String: Any]] ?? []
 			var reachedStart = false
@@ -159,6 +175,7 @@ struct Slack {
 					reachedStart = true
 					continue
 				}
+				if let end, time >= end { continue }
 				found.append((match, time))
 			}
 			let pages = (result?["paging"] as? [String: Any])?["pages"] as? Int ?? 1

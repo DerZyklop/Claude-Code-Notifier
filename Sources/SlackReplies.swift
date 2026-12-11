@@ -83,15 +83,17 @@ struct SlackWaiting: Equatable {
 /// The menu bar shows the waiting conversations with a light, a sound and the bubble, see ``StatusMenu``. A silenced
 /// conversation plays no sound and does not count in the bubble for a time, see ``silence(_:for:)``. A merge and a
 /// reaction have a silence too: it only moves them out of the short card, see ``SlackCard/short(_:max:isSilent:)``.
+/// Each update also records how long the persons waited for your responses, see ``SlackResponseTime``.
 @MainActor
 final class SlackReplies: ObservableObject {
-	static let shared = SlackReplies(client: { try await Report.didi.slack() })
-	static let days = 7
+	static let shared = SlackReplies(client: { try await Report.didi.slack() },
+		history: Report.System.live.supportFolder.appendingPathComponent(SlackResponseTime.historyName))
+	nonisolated static let days = 7
 	static let interval: TimeInterval = 5 * 60
 	/// The menu updates the list when it opens and the list is older than this.
 	static let maxAge: TimeInterval = 60
 	/// The most pages of each search, each with 100 messages.
-	static let maxPages = 5
+	nonisolated static let maxPages = 5
 	/// The names of the channels in which each message outside threads waits until the user reads it in Slack.
 	nonisolated static let unreadChannels: Set<String> = ["general"]
 	/// The names of the channels in which each unread message outside threads is an alarm, see ``holdsRing``.
@@ -100,6 +102,8 @@ final class SlackReplies: ObservableObject {
 	nonisolated static let mergeChannels: Set<String> = ["bitbucket-merge-watch"]
 	/// The `ts` of the newest message that the user hid, by conversation, see ``hide(_:)``.
 	static let hiddenKey = "hiddenSlackReplies"
+	/// The read mark of each channel of ``mergeChannels``, by its name, see ``readMark(lastRead:mine:known:)``.
+	static let readMarksKey = "slackReadMarks"
 
 	/// Whether the login shell has a Slack token. Without one, the menu has no Slack card.
 	@Published private(set) var hasToken = false
@@ -107,12 +111,27 @@ final class SlackReplies: ObservableObject {
 	@Published private(set) var waiting: [SlackWaiting] = []
 	/// The reason why the last update failed.
 	@Published private(set) var failure: String?
+	/// The waits of persons for you that ended, of all days that the app recorded, see ``SlackResponseTime``.
+	@Published private(set) var responses: [SlackResponseTime.Response] = []
+	/// The core seconds of the waits of ``responses`` by their weeks and their months in ``calendar``, for the chart.
+	/// The store computes them only when the waits change.
+	private(set) var responseTimes = SlackResponseTime.Times()
+	/// The place of each wait in the chart, so that the store computes it one time.
+	private var places: [SlackResponseTime.Response: SlackResponseTime.Place] = [:]
+	/// The task that gives the history its start, while it runs, see ``fillHistory(_:me:now:)``.
+	private(set) var filling: Task<Void, Never>?
+	/// The time of the last start of the history that failed.
+	private var fillFailed: Date?
 	private(set) var updated: Date?
 
 	private let client: () async throws -> Slack
+	/// The file that keeps ``responses``, or `nil` to keep them only until the app quits.
+	private let history: URL?
+	private let historyPause: TimeInterval
 	private let defaults: UserDefaults
 	private let now: () -> Date
-	private let calendar: Calendar
+	/// The calendar of the core hours, and of the weeks and the months in ``responseTimes``.
+	let calendar: Calendar
 	private let openURL: (URL) -> Void
 	private let hasApp: () -> Bool
 	private var slack: Slack?
@@ -123,13 +142,21 @@ final class SlackReplies: ObservableObject {
 	private var isRefreshing = false
 	private var timer: Timer?
 
-	init(client: @escaping () async throws -> Slack, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
-		calendar: Calendar = .current, openURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
+	init(client: @escaping () async throws -> Slack, history: URL? = nil, historyPause: TimeInterval = SlackResponseTime.historyPause,
+		defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init, calendar: Calendar = .current,
+		openURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
 		hasApp: @escaping () -> Bool = { NSWorkspace.shared.urlForApplication(toOpen: URL(string: "slack://open")!) != nil }) {
 		self.client = client
+		self.history = history
+		self.historyPause = historyPause
 		self.defaults = defaults
 		self.now = now
 		self.calendar = calendar
+		let stored = history.map(SlackResponseTime.read) ?? []
+		// Without its file, the history starts again.
+		if let history, !FileManager.default.fileExists(atPath: history.path) { defaults.removeObject(forKey: SlackResponseTime.filledKey) }
+		responses = stored
+		(places, responseTimes) = Self.times(of: stored, known: [:], calendar: calendar)
 		self.openURL = openURL
 		self.hasApp = hasApp
 		silences = SilenceStorage.load(SettingsKey.slackSilences, from: defaults, at: now())
@@ -174,7 +201,9 @@ final class SlackReplies: ObservableObject {
 			// The names change seldom, so a day is fine.
 			if users.map({ now.timeIntervalSince($0.date) > 86_400 }) ?? true { users = (try await slack.users(), now) }
 			let start = now.addingTimeInterval(-Double(Self.days) * 86_400)
-			let messages = try await Self.search(slack, me: me, users: users?.list ?? [:], since: start, calendar: calendar)
+			let (messages, complete, readMarks) = try await Self.search(slack, me: me, users: users?.list ?? [:], since: start, calendar: calendar,
+				readMarks: defaults.dictionary(forKey: Self.readMarksKey) as? [String: Double] ?? [:])
+			defaults.set(readMarks, forKey: Self.readMarksKey)
 			var items = Self.waiting(messages, me: me)
 			if let reactions = try await Self.reactions(slack, me: me, users: users?.list ?? [:], since: start, calendar: calendar) {
 				let known = defaults.dictionary(forKey: Self.seenReactionsKey) as? [String: Double]
@@ -185,6 +214,7 @@ final class SlackReplies: ObservableObject {
 				if known == nil { for item in found { hidden[item.conversation] = item.ts } }
 				items += found
 			}
+			record(messages, me: me, now: now, since: start, complete: complete)
 			waiting = items.sorted(by: Self.comesBefore)
 			// A silence ends with a new message in its conversation, and with your reply.
 			let ongoing = silences.filter { key, silence in waiting.contains { $0.conversation == key && Self.holds(silence, for: $0) } }
@@ -192,6 +222,13 @@ final class SlackReplies: ObservableObject {
 			failure = nil
 			updated = now
 			hidden = hidden.filter { (Double($0.value) ?? 0) >= start.timeIntervalSince1970 }
+			if history != nil, filling == nil, defaults.object(forKey: SlackResponseTime.filledKey) as? Int ?? 0 < SlackResponseTime.historyDays,
+				fillFailed.map({ now.timeIntervalSince($0) >= SlackResponseTime.historyRetry }) ?? true {
+				filling = Task { [weak self] in
+					await self?.fillHistory(slack, me: me, now: now)
+					self?.filling = nil
+				}
+			}
 		} catch Slack.Failure.noToken {
 			slack = nil
 			hasToken = false
@@ -211,6 +248,100 @@ final class SlackReplies: ObservableObject {
 		set { defaults.set(newValue, forKey: Self.hiddenKey) }
 	}
 
+	/// The `ts` of each message that the user hid, by conversation, for ``SlackResponseTime``. ``hidden`` has only the
+	/// newest one of a conversation.
+	private var doneMarks: [String: [String]] {
+		get { defaults.dictionary(forKey: SlackResponseTime.doneKey) as? [String: [String]] ?? [:] }
+		set { defaults.set(newValue, forKey: SlackResponseTime.doneKey) }
+	}
+
+	/// Adds the waits that ended in `messages`, the messages from `start` on, to ``responses`` and to the file of the
+	/// history. It also keeps the time at which the app saw each reaction of yours first. Before `complete`, a search had
+	/// more messages than it read, so the waits from before that time stay as they are.
+	private func record(_ messages: [SlackSearchMessage], me: String, now: Date, since start: Date, complete: Date) {
+		let lastRead = (defaults.object(forKey: SlackResponseTime.readKey) as? Double).map(Date.init(timeIntervalSince1970:))
+		let known = defaults.dictionary(forKey: SlackResponseTime.seenKey) as? [String: Double] ?? [:]
+		let seen = SlackResponseTime.reactionTimes(of: messages, known: known, lastRead: lastRead, now: now, since: start, calendar: calendar)
+		let after = SlackResponseTime.reactionLimits(of: messages, known: defaults.dictionary(forKey: SlackResponseTime.afterKey) as? [String: Double] ?? [:],
+			seen: known, lastRead: lastRead, now: now, since: start)
+		defaults.set(seen, forKey: SlackResponseTime.seenKey)
+		defaults.set(after, forKey: SlackResponseTime.afterKey)
+		defaults.set(now.timeIntervalSince1970, forKey: SlackResponseTime.readKey)
+		// The marks stay as long as the start of the history reads back.
+		let oldest = now.timeIntervalSince1970 - Double(SlackResponseTime.historyDays) * 86_400
+		doneMarks = doneMarks.mapValues { $0.filter { (Double($0) ?? 0) >= oldest } }.filter { !$0.value.isEmpty }
+		let rules = waitRules
+		let found = SlackResponseTime.responses(messages.filter { $0.time >= complete }, me: me, reactionTimes: seen, reactedAfter: rules.reactedAfter,
+			done: rules.done, yours: rules.yours, calendar: calendar)
+		keep(SlackResponseTime.merged(stored: responses, found: found, since: complete))
+	}
+
+	/// What the rules of the waits need from the store: the limits of the reactions of the user, the marks of »Done«,
+	/// and the conversations of the recorded waits.
+	private var waitRules: (reactedAfter: [String: Double], done: [String: [String]], yours: Set<String>) {
+		(defaults.dictionary(forKey: SlackResponseTime.afterKey) as? [String: Double] ?? [:], doneMarks.merging(hidden.mapValues { [$0] }) { $0 + $1 },
+			Set(responses.map { SlackResponseTime.conversation(ofKey: $0.key) }))
+	}
+
+	/// Makes `waits` the waits of ``responses`` and of the file of the history.
+	private func keep(_ waits: [SlackResponseTime.Response]) {
+		guard waits != responses else { return }
+		(places, responseTimes) = Self.times(of: waits, known: places, calendar: calendar)
+		responses = waits
+		if let history { SlackResponseTime.write(waits, to: history) }
+	}
+
+	/// The places of `waits` in the chart and their times. A wait of `known` keeps its place.
+	private nonisolated static func times(of waits: [SlackResponseTime.Response], known: [SlackResponseTime.Response: SlackResponseTime.Place],
+		calendar: Calendar) -> (places: [SlackResponseTime.Response: SlackResponseTime.Place], times: SlackResponseTime.Times) {
+		var places: [SlackResponseTime.Response: SlackResponseTime.Place] = [:]
+		var times = SlackResponseTime.Times()
+		for wait in waits {
+			guard let place = known[wait] ?? SlackResponseTime.place(of: wait, calendar: calendar) else { continue }
+			places[wait] = place
+			times.add(place)
+		}
+		return (places, times)
+	}
+
+	/// Gives the history its start, one time: the waits of the last ``SlackResponseTime/historyDays`` days. The store
+	/// reads them in parts, the newest first, see ``SlackResponseTime/slices(before:days:length:)``, and keeps the waits
+	/// after each part. The searches have many pages, so they take some minutes, see
+	/// ``SlackResponseTime/historyPause``. The updates go on in this time. A reaction from before the first update has
+	/// no time, so in these days only your replies end a wait. A message that the user hid with »Done« still starts a
+	/// wait when the store does not have its mark. A failure keeps the parts that the store read, and an update tries
+	/// again after ``SlackResponseTime/historyRetry``. A store without a file has no such start. When the user deletes
+	/// the file, the next start of the app gives the history its start again.
+	private func fillHistory(_ slack: Slack, me: String, now: Date) async {
+		let start = now.addingTimeInterval(-Double(SlackResponseTime.historyDays) * 86_400)
+		var messages: [SlackSearchMessage] = []
+		var complete = start
+		for (index, slice) in SlackResponseTime.slices(before: now).enumerated() {
+			guard let found = try? await Self.search(slack, me: me, users: users?.list ?? [:], since: slice.start, until: index == 0 ? nil : slice.end,
+				calendar: calendar, pages: SlackResponseTime.historyPages, pause: historyPause, withChannels: false) else {
+				fillFailed = self.now()
+				return
+			}
+			messages += found.messages
+			// Each part is complete down to its start, so the newest parts are complete from the last part on.
+			complete = found.complete
+			let (read, limit, rules, calendar) = (messages, complete, waitRules, calendar)
+			let known = defaults.dictionary(forKey: SlackResponseTime.seenKey) as? [String: Double] ?? [:]
+			// Many messages take time, so the rules run off the main thread.
+			let waits = await Task.detached {
+				let seen = SlackResponseTime.reactionTimes(of: read, known: known, lastRead: nil, now: now, since: start, calendar: calendar)
+				return SlackResponseTime.responses(read.filter { $0.time >= limit }, me: me, reactionTimes: seen, reactedAfter: rules.reactedAfter,
+					done: rules.done, yours: rules.yours, calendar: calendar)
+			}.value
+			keep(SlackResponseTime.filled(stored: responses, found: waits))
+			// After a search with more pages than the store read, the older parts have a gap before them.
+			if found.complete > slice.start { break }
+		}
+		// The file marks the start, also without a wait: without the file, the next start of the app reads the days again.
+		if let history, !FileManager.default.fileExists(atPath: history.path) { SlackResponseTime.write(responses, to: history) }
+		defaults.set(SlackResponseTime.historyDays, forKey: SlackResponseTime.filledKey)
+	}
+
 	/// The waiting conversations without the hidden ones.
 	var shown: [SlackWaiting] {
 		let hidden = hidden
@@ -221,6 +352,7 @@ final class SlackReplies: ObservableObject {
 	func hide(_ item: SlackWaiting) {
 		objectWillChange.send()
 		hidden[item.conversation] = item.ts
+		doneMarks[item.conversation, default: []].append(item.ts)
 	}
 
 	/// The silenced conversations, by their key, see ``silence(_:for:)``. The mark of a silence is the `ts` of the newest
@@ -329,45 +461,79 @@ final class SlackReplies: ObservableObject {
 	/// messages with a reaction of yours. The
 	/// searches overlap, so a message can come more than once. One more search for each channel of ``unreadChannels``,
 	/// ``alarmChannels`` and ``mergeChannels`` adds its unread messages, see ``unread(in:_:me:users:since:calendar:)``.
-	nonisolated static func search(_ slack: Slack, me: String, users: [String: Slack.User], since start: Date, calendar: Calendar)
-		async throws -> [SlackSearchMessage] {
+	/// - Parameter end: Only the messages before this time, or `nil` for all.
+	/// - Parameter pages: The most pages of each of the five searches.
+	/// - Parameter pause: The seconds before each search and between two pages of a search.
+	/// - Parameter withChannels: `false` leaves out the searches for the channels.
+	/// - Parameter readMarks: The read marks of the last search, by the name of the channel, see
+	///   ``readMark(lastRead:mine:known:)``.
+	/// - Returns: The messages, and the time from which on they are complete: `start`, or the time of the oldest match
+	///   of a search that had more pages than `pages`. Also the read marks of the channels of ``mergeChannels`` now.
+	nonisolated static func search(_ slack: Slack, me: String, users: [String: Slack.User], since start: Date, until end: Date? = nil, calendar: Calendar,
+		pages: Int = maxPages, pause: TimeInterval = 0, withChannels: Bool = true, readMarks: [String: Double] = [:]) async throws
+		-> (messages: [SlackSearchMessage], complete: Date, readMarks: [String: Double]) {
 		var messages: [SlackSearchMessage] = []
+		var complete = start
+		var marks: [String: Double] = [:]
 		for query in ["with:<@\(me)> is:thread", "<@\(me)>", "to:me", "from:<@\(me)>", "hasmy:reaction"] {
 			let isInYourThread = query.hasPrefix("with:")
 			let hasYourReaction = query.hasPrefix("hasmy:")
-			for found in try await slack.search(query, since: start, calendar: calendar, maxPages: maxPages).matches {
+			if pause > 0 { try await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000)) }
+			let found = try await slack.search(query, since: start, until: end, calendar: calendar, maxPages: pages, pause: pause)
+			if found.isCut, let oldest = found.matches.map(\.time).min() { complete = max(complete, oldest) }
+			for found in found.matches {
 				if var message = message(found.match, time: found.time, me: me, users: users, isInYourThread: isInYourThread) {
 					message.hasYourReaction = hasYourReaction
 					messages.append(message)
 				}
 			}
 		}
+		guard withChannels else { return (messages, complete, marks) }
 		for name in unreadChannels.union(alarmChannels).union(mergeChannels).sorted() {
 			let (isAlarm, isMerge) = (alarmChannels.contains(name), mergeChannels.contains(name))
-			messages += try await unread(in: name, slack, me: me, users: users, since: start, calendar: calendar).map { message in
+			// Only in a merge channel, a post of yours does not read the posts before it.
+			let unread = try await unread(in: name, slack, me: me, users: users, since: start, calendar: calendar,
+				keepsMarkAtOwnPost: isMerge, known: readMarks[name])
+			if isMerge, let mark = unread.mark { marks[name] = mark }
+			messages += unread.messages.map { message in
 				var message = message
 				message.isAlarm = isAlarm
 				message.isMerge = isMerge
 				return message
 			}
 		}
-		return messages
+		return (messages, complete, marks)
+	}
+
+	/// The read mark of a channel that counts. Slack moves its mark `lastRead` to each post of yours, also when you
+	/// did not read the posts before it, e.g. for a post that an app writes in your name. So a mark at one of the
+	/// posts `mine` does not count, and `known`, the mark before it, stays.
+	nonisolated static func readMark(lastRead: Double, mine: [Double], known: Double?) -> Double {
+		guard mine.contains(lastRead), let known, known < lastRead else { return lastRead }
+		return known
 	}
 
 	/// The messages of others in the channel `name` that the user did not read in Slack: the ones after the read mark of
 	/// the channel. The read mark covers no answers in threads, so they do not count.
+	/// - Parameters:
+	///   - keepsMarkAtOwnPost: A read mark at a post of yours does not count, see ``readMark(lastRead:mine:known:)``.
+	///   - known: The read mark of the last search.
+	/// - Returns: The messages, and the read mark that counts now, or `nil` when Slack names none.
 	nonisolated static func unread(in name: String, _ slack: Slack, me: String, users: [String: Slack.User], since start: Date,
-		calendar: Calendar) async throws -> [SlackSearchMessage] {
-		let found = try await slack.search("in:#\(name)", since: start, calendar: calendar, maxPages: maxPages).matches
+		calendar: Calendar, keepsMarkAtOwnPost: Bool = false, known: Double? = nil) async throws -> (messages: [SlackSearchMessage], mark: Double?) {
+		let all = try await slack.search("in:#\(name)", since: start, calendar: calendar, maxPages: maxPages).matches
 			.compactMap { message($0.match, time: $0.time, me: me, users: users) }
-			.filter { $0.channel == "#" + name && $0.threadTS == nil && $0.userID != me }
-		guard let channelID = found.first?.channelID, let lastRead = try await slack.lastRead(channel: channelID).flatMap(Double.init)
-		else { return [] }
-		return found.filter { (Double($0.ts) ?? 0) > lastRead }.map { message in
+			.filter { $0.channel == "#" + name && $0.threadTS == nil }
+		let found = all.filter { $0.userID != me }
+		guard let channelID = all.first?.channelID, let lastRead = try await slack.lastRead(channel: channelID).flatMap(Double.init)
+		else { return ([], nil) }
+		let mine = all.filter { $0.userID == me }.compactMap { Double($0.ts) }
+		let mark = keepsMarkAtOwnPost ? readMark(lastRead: lastRead, mine: mine, known: known) : lastRead
+		return (found.filter { (Double($0.ts) ?? 0) > mark }.map { message in
 			var message = message
 			message.isUnread = true
 			return message
-		}
+		}, mark)
 	}
 
 	/// A match of a search as a message, or `nil` for a match without a user, e.g. of an app.
@@ -417,12 +583,16 @@ final class SlackReplies: ObservableObject {
 		return message.threadTS == nil && (message.isDM || reply.threadTS == nil)
 	}
 
-	/// The conversations of `messages` that wait for the user `me`: the alarms first, the merges last, and in each group
-	/// the newest first.
-	nonisolated static func waiting(_ messages: [SlackSearchMessage], me: String) -> [SlackWaiting] {
+	/// The key of `message` in its channel, e.g. for the time of a reaction on it.
+	nonisolated static func key(of message: SlackSearchMessage) -> String {
+		message.channelID + "/" + message.ts
+	}
+
+	/// Each message one time: the searches overlap. A message keeps each mark that one of its duplicates has.
+	nonisolated static func deduped(_ messages: [SlackSearchMessage]) -> [SlackSearchMessage] {
 		var unique: [String: SlackSearchMessage] = [:]
 		for message in messages {
-			let key = message.channelID + "/" + message.ts
+			let key = key(of: message)
 			if let old = unique[key] {
 				unique[key]?.isInYourThread = old.isInYourThread || message.isInYourThread
 				unique[key]?.isUnread = old.isUnread || message.isUnread
@@ -433,15 +603,38 @@ final class SlackReplies: ObservableObject {
 				unique[key] = message
 			}
 		}
-		let mine = unique.values.filter { $0.userID == me }
-		return Dictionary(grouping: unique.values, by: conversation(of:)).compactMap { conversation, messages -> SlackWaiting? in
-			guard messages.contains(where: { $0.isDM || $0.userID == me || $0.isInYourThread || $0.mentionsYou || $0.isUnread })
-			else { return nil }
+		return Array(unique.values)
+	}
+
+	/// Whether the conversation with `messages` is yours: a DM or a group DM, a thread with a message of you, or a
+	/// conversation that mentions you.
+	nonisolated static func isYours(_ messages: [SlackSearchMessage], me: String) -> Bool {
+		messages.contains { $0.isDM || $0.userID == me || $0.isInYourThread || $0.mentionsYou }
+	}
+
+	/// The messages of the conversation `messages` with a reaction of yours that answers `message`: the message itself
+	/// and the newer ones.
+	nonisolated static func reacted(after message: SlackSearchMessage, in messages: [SlackSearchMessage]) -> [SlackSearchMessage] {
+		messages.filter { $0.hasYourReaction && $0.time >= message.time }
+	}
+
+	/// Whether `message` is a message of a person that asks you for a reply, see ``needsReply(_:)``.
+	nonisolated static func asksYou(_ message: SlackSearchMessage, me: String) -> Bool {
+		message.userID != me && !message.isBot && needsReply(message.text)
+	}
+
+	/// The conversations of `messages` that wait for the user `me`: the alarms first, the merges last, and in each group
+	/// the newest first.
+	nonisolated static func waiting(_ messages: [SlackSearchMessage], me: String) -> [SlackWaiting] {
+		let unique = deduped(messages)
+		let mine = unique.filter { $0.userID == me }
+		return Dictionary(grouping: unique, by: conversation(of:)).compactMap { conversation, messages -> SlackWaiting? in
+			guard isYours(messages, me: me) || messages.contains(where: \.isUnread) else { return nil }
 			let open = messages.filter { message in
 				guard message.userID != me else { return false }
 				// A reaction of yours answers the message and the older ones of the conversation.
-				if messages.contains(where: { $0.hasYourReaction && $0.time >= message.time }) { return false }
-				return message.isUnread || !message.isBot && needsReply(message.text) && !mine.contains { answers($0, message) }
+				if !reacted(after: message, in: messages).isEmpty { return false }
+				return message.isUnread || asksYou(message, me: me) && !mine.contains { answers($0, message) }
 			}.sorted { $0.time < $1.time }
 			guard let newest = open.last else { return nil }
 			return SlackWaiting(conversation: conversation, user: newest.user,

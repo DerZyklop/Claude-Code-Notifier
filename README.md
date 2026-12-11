@@ -244,7 +244,9 @@ dark outline.
   important as an important session: its item comes first with a red flame, the red lights stay on, and the sound of an
   important session plays every 15 s. A click on the item turns them off for 3 minutes. When you read the message
   in Slack or click »Done«, they end. The channels are `alarmChannels` in `Sources/SlackReplies.swift`.
-- **#bitbucket-merge-watch:** each unread message in #bitbucket-merge-watch is a merge. Its item comes last, with gray
+- **#bitbucket-merge-watch:** each unread message in #bitbucket-merge-watch is a merge. A post of yours in this channel
+  does not read the merges before it: Slack moves its read mark to your post, but the app keeps the mark from before.
+  The merges go when you read a later post of another person in Slack, or with »Done«. Its item comes last, with gray
   merge arrows as its icon. The item names the merge, for example »@Mui merged pull request #12«, and below it the
   title and the branches of the pull request. A merge is only in the list: it has no light, no sound and no place in the
   bubble. You can silence it like each other item, see »Silence«. Each merge has its own silence, so a new merge
@@ -376,6 +378,11 @@ web pages.
 - `~/Library/Preferences/local.claude-code-notifier.app.plist` holds the settings that differ from the default.
 - macOS keeps the notification permission, the login item and an empty Metal cache folder.
 - The app writes no logs and no caches. Its only files are the morning overviews and `stats.md` in the folder of the setting, and DiDi in the project folder.
+- `~/Library/Application Support/local.claude-code-notifier.app/slack-response-times.json` holds the waits of the
+  Slack response time, see above. The settings file holds the times of your Slack reactions of the last 7 days, in
+  `seenOwnSlackReactions`, `ownSlackReactionsAfter` and `ownSlackReactionsRead`. It also holds the messages that you
+  removed with »Done« in the last 730 days, in `slackResponseDoneMarks`, and the days that the start of the history
+  read, in `slackResponseHistoryFilled`.
 - `~/Library/Application Support/local.claude-code-notifier.app/morning-overview/` holds the last overview that the app
   wrote. It also holds these files of the last run. `pull-request-heads.json` has the newest commit of each open PR,
   and `pull-request-states.json` has the state of each open PR. `outdated-files.json` has the outdated plans and

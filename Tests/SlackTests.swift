@@ -33,6 +33,49 @@ private func match(_ ts: TimeInterval, user: String = "U2", channel: [String: An
 private let start = Date(timeIntervalSince1970: 1_792_494_000)
 
 @Suite struct SlackTests {
+	@Test func aSearchWithAPauseTriesARefusedPageAgain() async throws {
+		let refusals = Locked(2)
+		let slack = Slack(token: "t") { request in
+			let isSecondPage = request.url?.query?.contains("page=2") == true
+			if isSecondPage, refusals.update({ count in defer { count -= 1 }; return count > 0 }) { return (Data(), 429) }
+			return slackAnswer(to: request, matches: [match(start.timeIntervalSince1970 + 60)], pages: 2)
+		}
+		let found = try await slack.search("x", since: start, calendar: utcCalendar, maxPages: 5, pause: 0.001)
+		#expect(found.matches.count == 2)
+		#expect(!found.isCut)
+
+		// Without a pause, the search fails at once.
+		refusals.update { $0 = 1 }
+		await #expect {
+			try await slack.search("x", since: start, calendar: utcCalendar, maxPages: 5)
+		} throws: { ($0 as? Slack.Failure)?.description == "Slack answered with HTTP 429: too many requests." }
+	}
+
+	@Test func aSearchWithAnEndLeavesOutTheMatchesFromTheEndOn() async throws {
+		let requests = Locked<[URLRequest]>([])
+		let offsets: [TimeInterval] = [259_260, 172_800, 172_740, 60, -60]
+		let times: [TimeInterval] = offsets.map { start.timeIntervalSince1970 + $0 }
+		let slack = Slack(token: "t") { request in
+			requests.update { $0.append(request) }
+			return slackAnswer(to: request, matches: times.map { match($0) })
+		}
+		let end = start.addingTimeInterval(2 * 86_400)
+		let found = try await slack.search("x", since: start, until: end, calendar: utcCalendar, maxPages: 5)
+		let expected: [Date] = [end.addingTimeInterval(-60), start.addingTimeInterval(60)]
+		#expect(found.matches.map { $0.time } == expected)
+		#expect(!found.isCut)
+		// The sprint of the tests starts on 2026-10-20. `after:` and `before:` leave their own day out.
+		let query = URLComponents(url: try #require(requests.update { $0.first?.url }), resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "query" }
+		#expect(query?.value == "x after:2026-10-19 before:2026-10-23")
+	}
+
+	@Test func aSearchGivesUpWhenSlackRefusesAPageTooOften() async {
+		let slack = Slack(token: "t") { _ in (Data(), 429) }
+		await #expect(throws: Slack.Failure.self) {
+			try await slack.search("x", since: start, calendar: utcCalendar, maxPages: 5, pause: 0.001)
+		}
+	}
+
 	@Test func callSendsTheTokenInTheHeaderAndThrowsOnAnError() async {
 		let requests = Locked<[URLRequest]>([])
 		let slack = Slack(token: "xoxp-1") { request in

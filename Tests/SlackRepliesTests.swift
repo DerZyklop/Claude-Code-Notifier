@@ -282,6 +282,40 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		#expect(replies.shown.isEmpty)
 	}
 
+	@Test func aPostOfYoursInAMergeChannelReadsNoMerge() async {
+		let lastRead = Locked<String?>(ts(0))
+		let merges = Locked([mergeMatch(5)])
+		let slack = Slack(token: "t") {
+			slackAnswer(to: $0, toMe: [], merge: merges.update { $0 }, lastRead: lastRead.update { $0 }, queries: Locked([]))
+		}
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base.addingTimeInterval(3600) },
+			calendar: utcCalendar)
+		await replies.refresh()
+		#expect(replies.shown.map(\.ts) == [ts(5)])
+
+		// Slack moves the read mark to a post of yours. The merge before it stays.
+		merges.update { $0.insert(mergeMatch(6).merging(["user": me]) { _, new in new }, at: 0) }
+		lastRead.update { $0 = ts(6) }
+		await replies.refresh()
+		#expect(replies.shown.map(\.ts) == [ts(5)])
+		// A merge after your post is unread too.
+		merges.update { $0.insert(mergeMatch(7), at: 0) }
+		await replies.refresh()
+		#expect(replies.shown.map(\.ts) == [ts(7), ts(5)])
+
+		// You read the channel in Slack: the mark is at a post of another person.
+		lastRead.update { $0 = ts(7) }
+		await replies.refresh()
+		#expect(replies.shown.isEmpty)
+	}
+
+	@Test func readMarkAtAPostOfYoursDoesNotCount() {
+		#expect(SlackReplies.readMark(lastRead: 6, mine: [6], known: 2) == 2)
+		#expect(SlackReplies.readMark(lastRead: 6, mine: [3], known: 2) == 6)
+		// Without a mark before the post, the mark of Slack counts.
+		#expect(SlackReplies.readMark(lastRead: 6, mine: [6], known: nil) == 6)
+	}
+
 	@Test func unreadAlarmComesFirstAndHoldsTheRingUntilSilencedOrHidden() async {
 		let lastRead = Locked<String?>(ts(0))
 		let slack = Slack(token: "t") {
@@ -659,6 +693,278 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		await replies.refresh()
 		#expect(replies.shown.map(\.reaction) == [nil])
 		#expect(replies.waiting.map(\.reaction) == [nil, "🎉"])
+	}
+
+	/// ``base`` is a Friday at 08:00, so minute 180 is 11:00, in the core hours of ``SlackResponseTime``.
+	@Test func yourReplyEndsAWaitAndTheFileKeepsIt() async throws {
+		let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SlackRepliesTests-\(UUID().uuidString)")
+		defer { try? FileManager.default.removeItem(at: folder) }
+		let file = folder.appendingPathComponent(SlackResponseTime.historyName)
+		var reply = dmMatch(200)
+		reply["user"] = "U1"
+		let toMe = Locked([dmMatch(180)])
+		let time = Locked(base.addingTimeInterval(185 * 60))
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: toMe.update { $0 }, queries: Locked([])) }
+		let replies = SlackReplies(client: { slack }, history: file, historyPause: 0, defaults: MemoryDefaults(), now: { time.update { $0 } },
+			calendar: utcCalendar)
+		await replies.refresh()
+		await replies.filling?.value
+		// The message still waits. The file marks that the history has its start.
+		#expect(replies.responses.isEmpty)
+		#expect(try Data(contentsOf: file) == Data("[]".utf8))
+
+		toMe.update { $0.insert(reply, at: 0) }
+		time.update { $0 = base.addingTimeInterval(205 * 60) }
+		await replies.refresh()
+		let wait = SlackResponseTime.Response(key: "D1/\(ts(200))", start: base.addingTimeInterval(180 * 60), end: base.addingTimeInterval(200 * 60),
+			isReaction: false)
+		#expect(replies.responses == [wait])
+		#expect(replies.shown.isEmpty)
+
+		// The history stays after a restart of the app, also before the first update and when Slack names the messages no more.
+		let restarted = SlackReplies(client: { slack }, history: file, historyPause: 0, defaults: MemoryDefaults(), now: { time.update { $0 } },
+			calendar: utcCalendar)
+		#expect(restarted.responses == [wait])
+		toMe.update { $0 = [] }
+		time.update { $0 = base.addingTimeInterval(30 * 86_400) }
+		await restarted.refresh()
+		await restarted.filling?.value
+		#expect(restarted.responses == [wait])
+		#expect(restarted.responseTimes.all == [20 * 60])
+	}
+
+	/// 30 days and 100 days before ``base`` are Wednesdays.
+	@Test func aNewHistoryStartsWithTheWaitsOfTheLastMonths() async throws {
+		let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SlackRepliesTests-\(UUID().uuidString)")
+		defer { try? FileManager.default.removeItem(at: folder) }
+		let file = folder.appendingPathComponent(SlackResponseTime.historyName)
+		let month = 30.0 * 1440
+		let hundred = 100.0 * 1440
+		var (reply, oldReply, olderReply, tooOldReply) = (dmMatch(200), dmMatch(200 - month), dmMatch(200 - hundred), dmMatch(200 - 25 * month))
+		reply["user"] = "U1"
+		oldReply["user"] = "U1"
+		olderReply["user"] = "U1"
+		tooOldReply["user"] = "U1"
+		let toMe = [reply, dmMatch(180), oldReply, dmMatch(180 - month), olderReply, dmMatch(180 - hundred), tooOldReply, dmMatch(180 - 25 * month)]
+		let queries = Locked<[String]>([])
+		let defaults = MemoryDefaults()
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: toMe, queries: queries) }
+		let replies = SlackReplies(client: { slack }, history: file, historyPause: 0, defaults: defaults,
+			now: { base.addingTimeInterval(205 * 60) }, calendar: utcCalendar)
+		#expect(replies.filling == nil)
+		await replies.refresh()
+		// The update itself reads only the last days.
+		let new = SlackResponseTime.Response(key: "D1/\(ts(200))", start: base.addingTimeInterval(180 * 60), end: base.addingTimeInterval(200 * 60),
+			isReaction: false)
+		#expect(replies.responses == [new])
+		let regular = queries.update { $0.count }
+
+		await replies.filling?.value
+		let old = SlackResponseTime.Response(key: "D1/\(ts(200 - month))", start: base.addingTimeInterval((180 - month) * 60),
+			end: base.addingTimeInterval((200 - month) * 60), isReaction: false)
+		let older = SlackResponseTime.Response(key: "D1/\(ts(200 - hundred))", start: base.addingTimeInterval((180 - hundred) * 60),
+			end: base.addingTimeInterval((200 - hundred) * 60), isReaction: false)
+		#expect(replies.responses == [older, old, new])
+		#expect(SlackResponseTime.read(file) == [older, old, new])
+		#expect(replies.filling == nil)
+		#expect(defaults.object(forKey: SlackResponseTime.filledKey) as? Int == 730)
+		// The start of the history has only the five searches of the conversations, for each of 12 parts of the 730 days.
+		let filled = queries.update { Array($0.dropFirst(regular)) }
+		#expect(filled.count == 60)
+		#expect(filled[..<5].allSatisfy { $0.hasSuffix(" after:2026-11-14") })
+		#expect(filled[5..<10].allSatisfy { $0.hasSuffix(" after:2026-09-14 before:2026-11-16") })
+		#expect(filled[10..<15].allSatisfy { $0.hasSuffix(" after:2026-07-15 before:2026-09-16") })
+		// The last part is shorter, so that all parts are the 730 days.
+		#expect(filled[55...].allSatisfy { $0.hasSuffix(" after:2025-01-14 before:2025-03-16") })
+
+		// The start comes one time, and the next update keeps its waits.
+		await replies.refresh()
+		await replies.filling?.value
+		#expect(queries.update { $0.count } == 2 * regular + 60)
+		#expect(replies.responses == [older, old, new])
+	}
+
+	@Test func aHistoryWithAShorterStartReadsTheDaysAgain() async throws {
+		let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SlackRepliesTests-\(UUID().uuidString)")
+		defer { try? FileManager.default.removeItem(at: folder) }
+		let file = folder.appendingPathComponent(SlackResponseTime.historyName)
+		let hundred = 100.0 * 1440
+		var olderReply = dmMatch(200 - hundred)
+		olderReply["user"] = "U1"
+		let stored = SlackResponseTime.Response(key: "D1/1", start: base.addingTimeInterval(-40 * 86_400 + 180 * 60),
+			end: base.addingTimeInterval(-40 * 86_400 + 190 * 60), isReaction: false)
+		SlackResponseTime.write([stored], to: file)
+		let defaults = MemoryDefaults()
+		defaults.set(90, forKey: SlackResponseTime.filledKey)
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [olderReply, dmMatch(180 - hundred)], queries: Locked([])) }
+		let replies = SlackReplies(client: { slack }, history: file, historyPause: 0, defaults: defaults, now: { base.addingTimeInterval(205 * 60) },
+			calendar: utcCalendar)
+		await replies.refresh()
+		await replies.filling?.value
+		// The stored wait stays, also when Slack does not name its messages.
+		#expect(replies.responses.map(\.key) == ["D1/\(ts(200 - hundred))", "D1/1"])
+		#expect(defaults.object(forKey: SlackResponseTime.filledKey) as? Int == 730)
+	}
+
+	@Test func aStoreWithoutAFileHasNoStartOfTheHistory() async {
+		let queries = Locked<[String]>([])
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [dmMatch(180)], queries: queries) }
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base.addingTimeInterval(185 * 60) }, calendar: utcCalendar)
+		await replies.refresh()
+		#expect(replies.filling == nil)
+		let regular = queries.update { $0.count }
+		await replies.refresh()
+		#expect(queries.update { $0.count } == 2 * regular)
+	}
+
+	@Test func aFailedStartOfTheHistoryComesAgainAfterAnHour() async throws {
+		let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SlackRepliesTests-\(UUID().uuidString)")
+		defer { try? FileManager.default.removeItem(at: folder) }
+		let month = 30.0 * 1440
+		var oldReply = dmMatch(200 - month)
+		oldReply["user"] = "U1"
+		let fails = Locked(true)
+		let slack = Slack(token: "t") { request in
+			// Only the searches of the start of the history reach back into 2026.
+			if fails.update({ $0 }), request.url?.absoluteString.removingPercentEncoding?.contains("after:2026-") == true { return (Data(), 500) }
+			return slackAnswer(to: request, toMe: [oldReply, dmMatch(180 - month)], queries: Locked([]))
+		}
+		let defaults = MemoryDefaults()
+		let time = Locked(base.addingTimeInterval(205 * 60))
+		let replies = SlackReplies(client: { slack }, history: folder.appendingPathComponent(SlackResponseTime.historyName), historyPause: 0,
+			defaults: defaults, now: { time.update { $0 } }, calendar: utcCalendar)
+		await replies.refresh()
+		await replies.filling?.value
+		#expect(replies.responses.isEmpty)
+		#expect(replies.failure == nil)
+		#expect(defaults.object(forKey: SlackResponseTime.filledKey) == nil)
+
+		// The next update does not try again.
+		fails.update { $0 = false }
+		time.update { $0 = base.addingTimeInterval(210 * 60) }
+		await replies.refresh()
+		#expect(replies.filling == nil)
+		#expect(replies.responses.isEmpty)
+
+		time.update { $0 = base.addingTimeInterval(270 * 60) }
+		await replies.refresh()
+		await replies.filling?.value
+		#expect(replies.responses.map(\.key) == ["D1/\(ts(200 - month))"])
+		#expect(defaults.object(forKey: SlackResponseTime.filledKey) as? Int == 730)
+
+		// The user deletes the file: the next start of the app reads the days again.
+		let file = folder.appendingPathComponent(SlackResponseTime.historyName)
+		let kept = SlackReplies(client: { slack }, history: file, historyPause: 0, defaults: defaults, now: { base.addingTimeInterval(205 * 60) },
+			calendar: utcCalendar)
+		#expect(defaults.object(forKey: SlackResponseTime.filledKey) as? Int == 730)
+		#expect(kept.responses.count == 1)
+		try FileManager.default.removeItem(at: file)
+		let again = SlackReplies(client: { slack }, history: file, historyPause: 0, defaults: defaults, now: { base.addingTimeInterval(205 * 60) },
+			calendar: utcCalendar)
+		#expect(defaults.object(forKey: SlackResponseTime.filledKey) == nil)
+		await again.refresh()
+		await again.filling?.value
+		#expect(again.responses.map(\.key) == ["D1/\(ts(200 - month))"])
+	}
+
+	@Test func aSecondDoneInAConversationKeepsTheFirstHiddenWaitOut() async {
+		var reply = dmMatch(260)
+		reply["user"] = "U1"
+		let toMe = Locked([dmMatch(180)])
+		let time = Locked(base.addingTimeInterval(185 * 60))
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: toMe.update { $0 }, queries: Locked([])) }
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { time.update { $0 } }, calendar: utcCalendar)
+		await replies.refresh()
+		replies.hide(replies.shown[0])
+
+		// A new message gets a reply.
+		toMe.update { $0 = [reply, dmMatch(240), dmMatch(180)] }
+		time.update { $0 = base.addingTimeInterval(265 * 60) }
+		await replies.refresh()
+		let wait = SlackResponseTime.Response(key: "D1/\(ts(260))", start: base.addingTimeInterval(240 * 60), end: base.addingTimeInterval(260 * 60),
+			isReaction: false)
+		#expect(replies.responses == [wait])
+
+		// One more message, and »Done« again.
+		toMe.update { $0.insert(dmMatch(300), at: 0) }
+		time.update { $0 = base.addingTimeInterval(305 * 60) }
+		await replies.refresh()
+		replies.hide(replies.shown[0])
+		time.update { $0 = base.addingTimeInterval(310 * 60) }
+		await replies.refresh()
+		#expect(replies.responses == [wait])
+	}
+
+	@Test func theDoneMarksStayAsLongAsTheStartOfTheHistoryReadsBack() async {
+		let toMe = Locked([dmMatch(180)])
+		let time = Locked(base.addingTimeInterval(185 * 60))
+		let defaults = MemoryDefaults()
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: toMe.update { $0 }, queries: Locked([])) }
+		let replies = SlackReplies(client: { slack }, defaults: defaults, now: { time.update { $0 } }, calendar: utcCalendar)
+		await replies.refresh()
+		replies.hide(replies.shown[0])
+		let marks = { defaults.dictionary(forKey: SlackResponseTime.doneKey) as? [String: [String]] }
+		#expect(marks() == ["D1": [ts(180)]])
+
+		toMe.update { $0 = [] }
+		time.update { $0 = base.addingTimeInterval(700 * 86_400) }
+		await replies.refresh()
+		#expect(marks() == ["D1": [ts(180)]])
+		time.update { $0 = base.addingTimeInterval(731 * 86_400) }
+		await replies.refresh()
+		#expect(marks() == [:])
+	}
+
+	@Test func aSearchWithMorePagesThanItReadsIsCompleteOnlyFromItsOldestMatchOn() async throws {
+		// The DMs have 9 pages with one message each, the newest first. The other searches have one page.
+		let slack = Slack(token: "t") { request in
+			let components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
+			let query = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+			let page = Int(query["page"] ?? "1") ?? 1
+			let isDMs = (query["query"] ?? "").hasPrefix("to:me")
+			let json: [String: Any] = ["ok": true, "messages": ["matches": isDMs ? [dmMatch(200 - 10 * Double(page))] : [],
+				"paging": ["pages": isDMs ? 9 : 1]]]
+			return (try! JSONSerialization.data(withJSONObject: json), 200)
+		}
+		let start = base.addingTimeInterval(-7 * 86_400)
+		let cut = try await SlackReplies.search(slack, me: me, users: [:], since: start, calendar: utcCalendar, pages: 5, withChannels: false)
+		#expect(cut.messages.count == 5)
+		#expect(cut.complete == base.addingTimeInterval(150 * 60))
+		let full = try await SlackReplies.search(slack, me: me, users: [:], since: start, calendar: utcCalendar, pages: 9, withChannels: false)
+		#expect(full.messages.count == 9)
+		#expect(full.complete == start)
+	}
+
+	@Test func yourReactionEndsAWaitAtTheUpdateThatSeesItFirst() async {
+		let reacted = Locked<[[String: Any]]>([])
+		let time = Locked(base.addingTimeInterval(185 * 60))
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [dmMatch(180)], reacted: reacted.update { $0 }, queries: Locked([])) }
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { time.update { $0 } }, calendar: utcCalendar)
+		await replies.refresh()
+		#expect(replies.responses.isEmpty)
+
+		reacted.update { $0 = [dmMatch(180)] }
+		time.update { $0 = base.addingTimeInterval(189 * 60) }
+		await replies.refresh()
+		let wait = SlackResponseTime.Response(key: "D1/\(ts(189))", start: base.addingTimeInterval(180 * 60), end: base.addingTimeInterval(189 * 60),
+			isReaction: true)
+		#expect(replies.responses == [wait])
+
+		// The reaction keeps its time at the next update.
+		time.update { $0 = base.addingTimeInterval(194 * 60) }
+		await replies.refresh()
+		#expect(replies.responses == [wait])
+	}
+
+	@Test func aReactionOfTheFirstUpdateHasNoTimeAndGivesNoWait() async {
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [dmMatch(180)], reacted: [dmMatch(180)], queries: Locked([])) }
+		let time = Locked(base.addingTimeInterval(185 * 60))
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { time.update { $0 } }, calendar: utcCalendar)
+		await replies.refresh()
+		time.update { $0 = base.addingTimeInterval(190 * 60) }
+		await replies.refresh()
+		#expect(replies.responses.isEmpty)
+		#expect(replies.shown.isEmpty)
 	}
 
 	@Test func appURLOpensTheThread() {
