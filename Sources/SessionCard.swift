@@ -192,7 +192,7 @@ struct SessionCard: View {
 
 	private var header: some View {
 		HStack(spacing: 4) {
-			Text("Sessions").cardTitle()
+			Text("Claude Sessions").cardTitle()
 			if SilentMode.isOn(at: clock.now) { silentMode }
 			Spacer(minLength: 16)
 			if let problem = setup.problem {

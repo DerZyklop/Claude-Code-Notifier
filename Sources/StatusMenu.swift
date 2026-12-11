@@ -4,8 +4,8 @@ import ServiceManagement
 import SwiftUI
 
 /// The menu bar item and its menu. AppKit instead of a SwiftUI `MenuBarExtra`, because only an `NSMenuItem` can hold
-/// a custom view like ``SessionCard``. From the top, the menu has the session card, the Slack card, the usage card, one
-/// row for each report, and the items of the app. A card with more rows than its limit, or with a silent row, is one item with a part
+/// a custom view like ``SessionCard``. From the top, the menu has the Slack card, the Sentry card, the session card, the card of the Slack
+/// response time, the usage card, one row for each report, and the items of the app. A card with more rows than its limit, or with a silent row, is one item with a part
 /// of its rows, and the full list opens next to the menu, see ``MenuSplit`` and ``FlyoutCard``. The usage card shows only the account of VS Code, with all accounts in its full list. The arrow keys stop only at
 /// the enabled items: the sessions, the Slack rows, a card with a full list, the rows of the reports and the items
 /// with an action.
@@ -419,8 +419,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		Report.all.filter(\.isRunning).map { ($0.kind.title, $0.runStarted) }
 	}
 
-	/// Builds the menu, from the top: the session card with the status of the app, the Slack card, the usage card, one
-	/// row for each report, and the app itself. The setup window holds the settings of the outputs. A flyout gets its
+	/// Builds the menu, from the top: the Slack card, the Sentry card, the session card with the status of the app, the card of the Slack
+	/// response time, the usage card, one row for each report, and the app itself. The setup window holds the settings of the outputs. A flyout gets its
 	/// items here too, so it needs no update of its own.
 	func menuNeedsUpdate(_ menu: NSMenu) {
 		guard menu === self.menu else { return }
@@ -434,13 +434,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			menu.addItem(action("⚠︎ \(problem) – Open Setup …", #selector(showSetup)))
 		}
 		clock.tick()
-		addSessionCard(to: menu)
 		SlackReplies.shared.refreshIfStale()
 		addSlackCard(to: menu)
 		SentryIssues.shared.refreshIfStale()
 		sentrySection.add(to: menu)
 		sentryLines = nil
 		syncSentry()
+		addSessionCard(to: menu)
 		addUsageCard(to: menu)
 
 		menu.addItem(.separator())

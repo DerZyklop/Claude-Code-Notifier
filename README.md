@@ -249,7 +249,7 @@ accounts follow by their reset time, the soonest first.
 
 ## Slack replies
 
-Below the session card, the »Slack« card lists the conversations that wait for your reply. It looks like the session
+At the top of the menu, the »Slack« card lists the conversations that wait for your reply. It looks like the session
 card. The card shows at most 3 conversations, the alarms first and the merges last. With more conversations, its last
 line is a gray hint, for example »7 more ›«. Hold the pointer over the card. Then the full list opens next to the
 menu, as for the session card. When the menu opens, it also decides whether the card has a hint. Until the menu

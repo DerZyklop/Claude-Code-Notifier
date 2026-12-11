@@ -34,6 +34,16 @@ private struct SectionFixture {
 		#expect(fixture.titles == ["Above", "d", "e", "f", "Below"])
 	}
 
+	/// The card of the Slack response time and the usage card are below the section of the Slack card, see ``StatusMenu``.
+	@Test func theItemsBelowASectionKeepTheirOrderWhenTheSectionChanges() {
+		let fixture = SectionFixture()
+		fixture.menu.addItem(fixture.item("Last"))
+		for count in [3, 1, 0, 2] {
+			fixture.section.replace(with: (0..<count).map { fixture.item("row \($0)") })
+			#expect(fixture.titles == ["Above"] + (0..<count).map { "row \($0)" } + ["Below", "Last"])
+		}
+	}
+
 	@Test func anEmptySectionKeepsItsPlace() {
 		let fixture = SectionFixture()
 		#expect(fixture.titles == ["Above", "Below"])
