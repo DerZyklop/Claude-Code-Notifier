@@ -193,7 +193,7 @@ final class HookSetup: ObservableObject {
 }
 
 enum SetupTab: Hashable {
-	case hooks, outputs, schedules, accounts
+	case hooks, outputs, slack, schedules, accounts
 }
 
 /// The tab that the setup window shows.
@@ -293,6 +293,9 @@ struct SetupView: View {
 			OutputsView()
 				.tabItem { Text("Outputs") }
 				.tag(SetupTab.outputs)
+			SlackFiltersView()
+				.tabItem { Text("Slack") }
+				.tag(SetupTab.slack)
 			SchedulesView()
 				.tabItem { Text("Schedules") }
 				.tag(SetupTab.schedules)

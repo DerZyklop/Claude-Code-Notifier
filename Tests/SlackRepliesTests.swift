@@ -391,6 +391,32 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		#expect(replies.reminders.map(\.channel) == ["#general"])
 	}
 
+	@Test func filtersHideThePostsOfAChannelButNoMentionOfYou() async {
+		let posts = [generalMatch(3, text: "Hi <@U1>, can you look at it?"), generalMatch(2), generalMatch(1, text: "<!here> lunch")]
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [], general: posts, lastRead: ts(0), queries: Locked([])) }
+		let defaults = MemoryDefaults()
+		let replies = SlackReplies(client: { slack }, defaults: defaults, now: { base.addingTimeInterval(3600) }, calendar: utcCalendar)
+		await replies.refresh()
+		#expect(replies.shown.map(\.ts) == [ts(3), ts(2), ts(1)])
+
+		// A new filter applies without a new search.
+		SlackFilters(modes: ["general": .mentions]).store(in: defaults)
+		replies.filtersChanged()
+		#expect(replies.shown.map(\.ts) == [ts(3), ts(1)])
+
+		SlackFilters(modes: ["general": .off]).store(in: defaults)
+		await replies.refresh()
+		#expect(replies.shown.map(\.ts) == [ts(3)])
+		#expect(replies.reminders.map(\.ts) == [ts(3)])
+	}
+
+	@Test func loadChannelsReadsTheNamesOfYourChannels() async {
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [], queries: Locked([])) }
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base }, calendar: utcCalendar)
+		await replies.loadChannels()
+		#expect(replies.channels == ["dev", "general"])
+	}
+
 	@Test func refreshSearchesAndHideLastsUntilANewMessage() async {
 		let toMe = Locked([dmMatch(0)])
 		let queries = Locked<[String]>([])

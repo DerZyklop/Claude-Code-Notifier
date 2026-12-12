@@ -282,8 +282,15 @@ dark outline.
 - **Channels:** each post of another person or a bot in a channel of yours waits until you read it in Slack. This
   includes a short message. An answer in a thread does not count. Its item comes last, with a gray »#« as its icon.
   Like a merge, it has no light, no sound and no place in the bubble. A post that mentions you reminds you as usual.
-  The app reads the 500 newest messages of all channels, so an older unread post can be missing. To leave out a
-  channel, add its name to `ignoredChannels` in `Sources/SlackReplies.swift`.
+  The app reads the 500 newest messages of all channels, so an older unread post can be missing.
+- **Filters:** the »Slack« tab in the setup window sets which unread channel messages show. When the tab opens,
+  it reads your channels from Slack. A DM, a thread of yours and a mention of you always wait.
+  - **Channels:** each channel has a mode. »All Posts« is the default. »Only Mentions« keeps the posts that mention
+    you, @here, @channel or @everyone. »Off« hides all unread messages of the channel, also in #feueralarm and
+    #bitbucket-merge-watch.
+  - **Hide Posts of Bots and Apps:** hides the posts of bots and apps. An alarm and a merge stay.
+  - **Blocked Texts:** a post or a merge that contains one of the texts does not show. The case does not count. An
+    alarm stays.
 - **#feueralarm:** each unread message in #feueralarm is an alarm. It waits like a message in #general, and it is as
   important as an important session. Its item comes first, with a red bubble with an exclamation mark. The red lights
   stay on, and the sound of an important session plays every 15 s. A click on the item turns them off for 3 minutes. When you read the message

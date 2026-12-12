@@ -51,6 +51,16 @@ final class SettingsStore: ObservableObject {
 		})
 	}
 
+	/// The filters of the Slack channels. A change applies to the Slack card at once.
+	var slackFilters: SlackFilters {
+		get { SlackFilters.load(from: defaults) }
+		set {
+			objectWillChange.send()
+			newValue.store(in: defaults)
+			SlackReplies.shared.filtersChanged()
+		}
+	}
+
 	/// A text setting. An empty text removes the setting.
 	func text(_ key: String) -> Binding<String> {
 		Binding(get: { self.defaults.object(forKey: key) as? String ?? "" }, set: { value in

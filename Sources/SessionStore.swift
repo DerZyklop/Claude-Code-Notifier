@@ -49,6 +49,12 @@ enum SettingsKey {
 	static let slackSilences = "slackSilences"
 	/// The silent Sentry issues, see ``SentryIssues/silences``.
 	static let sentrySilences = "sentrySilences"
+	/// The mode of each Slack channel, by its name, see ``SlackFilters/modes``.
+	static let slackChannelModes = "slackChannelModes"
+	/// Hides the posts of bots and apps in the Slack channels, see ``SlackFilters/hidesBots``.
+	static let slackHidesBots = "slackHidesBots"
+	/// The texts that hide a post in a Slack channel, see ``SlackFilters/blockedTexts``.
+	static let slackBlockedTexts = "slackBlockedTexts"
 	/// The value of each setting while the user has not changed it. Only other values are stored.
 	static let defaultValues = [muted: false, playsSound: true, updatesMorningOverview: true, updatesDiDi: true,
 		mutesSoundWithLights: false, usesBlink1: true, blinksAtEnd: true, usesKeyboard: true, showsSessionsOnKeyboard: true, showsUsageOnKeyboard: true,

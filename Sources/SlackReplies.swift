@@ -30,6 +30,8 @@ struct SlackSearchMessage: Equatable {
 	var isMerge = false
 	/// The message has a reaction of the user.
 	var hasYourReaction = false
+	/// The message mentions all persons of its channel: »@here«, »@channel« or »@everyone«.
+	var mentionsAll = false
 }
 
 /// A conversation in Slack that waits for your reply: its messages of others after your last message.
@@ -76,8 +78,8 @@ struct SlackWaiting: Equatable {
 /// - A short message without »?«, e.g. »ok« or »merged«, needs no reply.
 /// - A reaction of yours answers the message and the older messages of its conversation, also an unread one.
 /// - A post in a channel of the user also waits until the user reads it in Slack, also a short one and one of a bot.
-///   When the conversation is not yours, it waits only in the menu, like a merge, see ``reminders``. The channels of
-///   ``ignoredChannels`` have no such posts.
+///   When the conversation is not yours, it waits only in the menu, like a merge, see ``reminders``. The filters of the user
+///   hide some of these posts, see ``SlackFilters``.
 /// - A message in a channel of ``alarmChannels`` waits in the same way, and it is as important as an important
 ///   session: its conversation comes first, and the red ring and the sound of an important session stay on, see
 ///   ``holdsRing``.
@@ -99,9 +101,6 @@ final class SlackReplies: ObservableObject {
 	static let maxAge: TimeInterval = 60
 	/// The most pages of each search, each with 100 messages.
 	nonisolated static let maxPages = 5
-	/// The names of the channels whose unread posts do not wait, see ``posts(_:me:users:since:calendar:)``. A mention
-	/// of you in them still waits.
-	nonisolated static let ignoredChannels: Set<String> = []
 	/// The names of the channels in which each unread message outside threads is an alarm, see ``holdsRing``.
 	nonisolated static let alarmChannels: Set<String> = ["feueralarm"]
 	/// The names of the channels in which each unread message outside threads is a merge, e.g. of the Bitbucket app.
@@ -117,6 +116,10 @@ final class SlackReplies: ObservableObject {
 	@Published private(set) var waiting: [SlackWaiting] = []
 	/// The reason why the last update failed.
 	@Published private(set) var failure: String?
+	/// The names of the channels of the user, without »#«, for the filters, see ``loadChannels()``.
+	@Published private(set) var channels: [String] = []
+	/// What the last update read, so that a new filter applies without a search, see ``filtersChanged()``.
+	private var source: (messages: [SlackSearchMessage], reactions: [SlackWaiting], me: String)?
 	/// The waits of persons for you that ended, of all days that the app recorded, see ``SlackResponseTime``.
 	@Published private(set) var responses: [SlackResponseTime.Response] = []
 	/// The core seconds of the waits of ``responses`` by their weeks and their months in ``calendar``, for the chart.
@@ -211,7 +214,8 @@ final class SlackReplies: ObservableObject {
 			let (messages, complete, readMarks) = try await Self.search(slack, me: me, users: users?.list ?? [:], since: start, calendar: calendar,
 				readMarks: defaults.dictionary(forKey: Self.readMarksKey) as? [String: Double] ?? [:])
 			defaults.set(readMarks, forKey: Self.readMarksKey)
-			var items = Self.waiting(messages, me: me)
+			var items = Self.waiting(SlackFilters.load(from: defaults).applied(to: messages), me: me)
+			source = (messages, [], me)
 			if let reactions = try await Self.reactions(slack, me: me, users: users?.list ?? [:], since: start, calendar: calendar) {
 				let known = defaults.dictionary(forKey: Self.seenReactionsKey) as? [String: Double]
 				let seen = Self.seenTimes(of: reactions, known: known, now: now, since: start)
@@ -220,6 +224,7 @@ final class SlackReplies: ObservableObject {
 				// The reactions of the first read are old, so the list starts without them.
 				if known == nil { for item in found { hidden[item.conversation] = item.ts } }
 				items += found
+				source?.reactions = found
 			}
 			record(messages, me: me, now: now, since: start, complete: complete)
 			waiting = items.sorted(by: Self.comesBefore)
@@ -239,6 +244,7 @@ final class SlackReplies: ObservableObject {
 		} catch Slack.Failure.noToken {
 			slack = nil
 			hasToken = false
+			source = nil
 			waiting = []
 			failure = nil
 			updated = now()
@@ -347,6 +353,21 @@ final class SlackReplies: ObservableObject {
 		// The file marks the start, also without a wait: without the file, the next start of the app reads the days again.
 		if let history, !FileManager.default.fileExists(atPath: history.path) { SlackResponseTime.write(responses, to: history) }
 		defaults.set(SlackResponseTime.historyDays, forKey: SlackResponseTime.filledKey)
+	}
+
+	/// Applies the filters of the user to the messages of the last update, without a new search.
+	func filtersChanged() {
+		guard let source else { return }
+		waiting = (Self.waiting(SlackFilters.load(from: defaults).applied(to: source.messages), me: source.me) + source.reactions)
+			.sorted(by: Self.comesBefore)
+	}
+
+	/// Reads the names of the channels of the user from Slack. After a failure, the old names stay.
+	func loadChannels() async {
+		var slack = self.slack
+		if slack == nil { slack = try? await client() }
+		guard let slack, let found = try? await slack.memberChannels(types: "public_channel,private_channel") else { return }
+		channels = found.values.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
 	}
 
 	/// The waiting conversations without the hidden ones.
@@ -530,12 +551,11 @@ final class SlackReplies: ObservableObject {
 	/// The posts of others in the channels of the user that the user did not read in Slack: the ones after the read mark
 	/// of their channel. One search reads the newest ``maxPages`` pages of all channels, so an older post is missing
 	/// when the channels have more messages. The read mark covers no answers in threads, so they do not count. The
-	/// channels of ``alarmChannels`` and ``mergeChannels`` have searches of their own, and the ones of
-	/// ``ignoredChannels`` have no posts.
+	/// channels of ``alarmChannels`` and ``mergeChannels`` have searches of their own.
 	nonisolated static func posts(_ slack: Slack, me: String, users: [String: Slack.User], since start: Date, calendar: Calendar) async throws
 		-> [SlackSearchMessage] {
 		let channels = try await slack.memberChannels(types: "public_channel,private_channel")
-		let skipped = ignoredChannels.union(alarmChannels).union(mergeChannels)
+		let skipped = alarmChannels.union(mergeChannels)
 		let found = try await slack.search("", since: start, calendar: calendar, maxPages: maxPages).matches
 			.compactMap { message($0.match, time: $0.time, me: me, users: users) }
 			.filter { channels[$0.channelID] != nil && !skipped.contains(String($0.channel.dropFirst())) && $0.threadTS == nil && $0.userID != me }
@@ -600,7 +620,8 @@ final class SlackReplies: ObservableObject {
 			userID: userID, user: users[userID]?.name ?? match["username"] as? String ?? userID,
 			isBot: match["bot_id"] is String || users[userID]?.isBot == true, ts: ts, time: time, threadTS: threadTS,
 			text: Slack.readable(text, users: users).trimmingCharacters(in: .whitespacesAndNewlines),
-			mentionsYou: ownText.contains("<@\(me)>") || ownText.contains("<@\(me)|"), permalink: permalink, isInYourThread: isInYourThread)
+			mentionsYou: ownText.contains("<@\(me)>") || ownText.contains("<@\(me)|"), permalink: permalink, isInYourThread: isInYourThread,
+			mentionsAll: ["<!here", "<!channel", "<!everyone"].contains { ownText.contains($0) })
 	}
 
 	/// The text of the attachments of a match, for a message of an app without a text of its own: for each attachment
