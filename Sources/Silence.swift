@@ -50,7 +50,7 @@ enum SilenceStorage {
 	}
 }
 
-/// The texts of the silence of a session or of a Slack conversation.
+/// The texts of the silence of a session, of a Slack conversation or of a Sentry issue.
 struct SilenceKind: Equatable {
 	/// The headline of the choices.
 	let headline: String
@@ -63,12 +63,15 @@ struct SilenceKind: Equatable {
 		endlessText: "Silent until its state changes")
 	static let slack = SilenceKind(headline: "Silence This Conversation", endlessChoice: "Until a New Message Comes",
 		endlessText: "Silent until a new message comes")
+	static let sentry = SilenceKind(headline: "Silence This Issue", endlessChoice: "Until It Has New Events",
+		endlessText: "Silent until it has new events")
 
 	/// The silence choices with a time, in seconds from `now`, with their titles. The menu of silent mode has the same
 	/// ones, see ``StatusMenu``.
 	static func timedChoices(now: Date = Date(), calendar: Calendar = .current) -> [(title: String, seconds: TimeInterval)] {
 		[("For 3 Minutes", SessionStore.silenceDuration), ("For 15 Minutes", 900), ("For 30 Minutes", 1800), ("For 1 Hour", 3600),
-			("Tomorrow at 09:00", tomorrowMorning(after: now, calendar: calendar).timeIntervalSince(now))]
+			("Tomorrow at 09:00", tomorrowMorning(after: now, calendar: calendar).timeIntervalSince(now)),
+			("Next Monday at 09:00", nextMondayMorning(after: now, calendar: calendar).timeIntervalSince(now))]
 	}
 
 	/// 09:00 on the day after `now`.
@@ -77,15 +80,27 @@ struct SilenceKind: Equatable {
 		return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow.addingTimeInterval(9 * 3600)
 	}
 
+	/// 09:00 on the first Monday after the day of `now`. On a Monday, this is 7 days later.
+	static func nextMondayMorning(after now: Date, calendar: Calendar = .current) -> Date {
+		let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(86400)
+		return calendar.nextDate(after: tomorrow, matching: DateComponents(hour: 9, minute: 0, second: 0, weekday: 2),
+			matchingPolicy: .nextTime) ?? tomorrowMorning(after: now, calendar: calendar)
+	}
+
 	/// The silence choices, with their times in seconds from `now`. The last one has an infinite time.
 	func choices(now: Date = Date(), calendar: Calendar = .current) -> [(title: String, seconds: TimeInterval)] {
 		Self.timedChoices(now: now, calendar: calendar) + [(endlessChoice, .infinity)]
 	}
 
-	/// The time of `end`, e.g. »09:30«. An end on the next day has »tomorrow at« before its time.
+	/// The time of `end`, e.g. »09:30«. An end on the next day has »tomorrow at« before its time. A later end has its
+	/// weekday, e.g. »Monday at 09:00«.
 	static func time(of end: Date, calendar: Calendar = .current) -> String {
 		let time = end.formatted(date: .omitted, time: .shortened)
-		return calendar.isDateInTomorrow(end) ? "tomorrow at \(time)" : time
+		if calendar.isDateInToday(end) { return time }
+		if calendar.isDateInTomorrow(end) { return "tomorrow at \(time)" }
+		var english = Calendar(identifier: .gregorian)
+		english.locale = Locale(identifier: "en_US")
+		return "\(english.weekdaySymbols[calendar.component(.weekday, from: end) - 1]) at \(time)"
 	}
 
 	/// The end of a silence.
@@ -103,7 +118,7 @@ struct SilenceKind: Equatable {
 	}
 }
 
-/// What the user silences on a row of the menu: a session or a Slack conversation.
+/// What the user silences on a row of the menu: a session, a Slack conversation or a Sentry issue.
 struct SilenceTarget {
 	let kind: SilenceKind
 	/// The end of its silence now, or `nil` when it is not silent.
@@ -221,6 +236,12 @@ final class SilenceMenu: NSObject, NSMenuDelegate {
 	private var closed: (item: NSMenuItem, rowID: String?, time: TimeInterval)?
 	/// A press on a bell this many seconds or less after the menu closed the choices of its row only closes them.
 	static let closeTime: TimeInterval = 0.3
+	/// The time between two reads of the left mouse button, in seconds, see ``afterRelease(_:)``.
+	static let releasePoll: TimeInterval = 0.02
+	/// Waits for the release of the press on a bell, see ``afterRelease(_:)``.
+	private var pendingOpen: Timer?
+	/// Waits for the release of the press that closed the choices, see ``menuDidClose(_:)``.
+	private var pendingRemove: Timer?
 	/// Watches the right mouse button while the menu is open, see ``watchRightButton()``.
 	private var rightButtonTimer: Timer?
 
@@ -302,6 +323,8 @@ final class SilenceMenu: NSObject, NSMenuDelegate {
 			return remove()
 		}
 		closed = nil
+		pendingOpen?.invalidate()
+		pendingOpen = nil
 		BellLog.write("toggle row=\(rowID ?? "-") wasOpen=\(isOpen) hadPlace=\(place != nil) enabled=\(item.isEnabled) highlighted=\(item.menu?.highlightedItem === item) submenu=\(item.submenu?.title ?? "none")")
 		// The item that has the choices keeps them until it gets the new ones. Else the menu opens its other submenu,
 		// e.g. the flyout of a card, for a moment.
@@ -315,11 +338,41 @@ final class SilenceMenu: NSObject, NSMenuDelegate {
 		// The menu opens the new submenu of an item itself while it shows another submenu of the item. A → key at that
 		// time can close the choices again. So such an item gets the key only when the menu did not open the choices.
 		let hadSubmenu = item.submenu != nil
+		let open: @MainActor () -> Void = { [weak self] in self?.open(submenu, on: item, rowID: rowID, attach: attach, sendsKey: !hadSubmenu) }
+		// The menu closes choices again at the release of the press that opened them, when it opened them itself. So
+		// the item of a pressed bell gets them after the release.
+		guard NSApp?.isRunning == true, hadSubmenu, NSEvent.pressedMouseButtons & 1 != 0 else { return open() }
+		BellLog.write("waits for the release")
+		pendingOpen = afterRelease(open)
+	}
+
+	/// Runs `action` when the left mouse button is up and the menu has the release. An open menu gives the release to
+	/// no event monitor. So a timer reads the button, and the action comes one ``releasePoll`` after the button is up.
+	/// - Returns: The timer. The action does not come when the timer is invalid.
+	private func afterRelease(_ action: @escaping @MainActor () -> Void) -> Timer {
+		var isUp = false
+		let timer = Timer(timeInterval: Self.releasePoll, repeats: true) { timer in
+			MainActor.assumeIsolated {
+				guard NSEvent.pressedMouseButtons & 1 == 0 else { return isUp = false }
+				guard isUp else { return isUp = true }
+				timer.invalidate()
+				action()
+			}
+		}
+		// The `common` modes include the one the run loop uses while a menu is open.
+		RunLoop.main.add(timer, forMode: .common)
+		return timer
+	}
+
+	/// Gives `item` the choices `submenu` and makes the menu open them.
+	/// - Parameter sendsKey: Whether a → key opens the choices at once. The menu opens them itself for an item that
+	///   shows another submenu.
+	private func open(_ submenu: NSMenu, on item: NSMenuItem, rowID: String?, attach: @escaping @MainActor (NSMenu?) -> Void, sendsKey: Bool) {
 		place = Place(item: item, rowID: rowID, menu: submenu, attach: attach)
 		attach(submenu)
 		// Only the app that runs has a menu open.
 		guard NSApp?.isRunning == true else { return }
-		if !hadSubmenu { Self.postRightArrow() }
+		if sendsKey { Self.postRightArrow() }
 		// The menu does not always open the choices for the first → key: an item that gets a submenu can lose the
 		// highlight until the pointer moves. So a pointer move and the key come again, until ``openTimeout``.
 		let unopened = ObjectIdentifier(submenu)
@@ -411,6 +464,10 @@ final class SilenceMenu: NSObject, NSMenuDelegate {
 	/// item has then. So open choices close, and the menu stays open. `cancelTracking()` on the choices closes the full
 	/// menu, not only the choices.
 	func remove() {
+		pendingOpen?.invalidate()
+		pendingOpen = nil
+		pendingRemove?.invalidate()
+		pendingRemove = nil
 		guard let place else { return }
 		self.place = nil
 		place.attach(nil)
@@ -431,12 +488,18 @@ final class SilenceMenu: NSObject, NSMenuDelegate {
 		BellLog.write("choices closed, event=\(event.map { "\($0.type.rawValue)" } ?? "none") key=\(event?.type == .keyDown ? Int(event?.keyCode ?? 0) : -1)")
 		if place.isOpen { closed = (place.item, place.rowID, ProcessInfo.processInfo.systemUptime) }
 		let closed = ObjectIdentifier(menu)
-		let timer = Timer(timeInterval: 0, repeats: false) { [weak self] _ in
-			MainActor.assumeIsolated {
-				guard let self, (self.place?.menu).map(ObjectIdentifier.init) == closed else { return }
-				self.remove()
-			}
+		let removeClosed: @MainActor () -> Void = { [weak self] in
+			guard let self, (self.place?.menu).map(ObjectIdentifier.init) == closed else { return }
+			self.remove()
 		}
+		// A press on the row closes the choices, and the row does not get the press. The release on an item without
+		// a submenu chooses the item, and the full menu closes. So the item keeps the choices until the release.
+		if event?.type == .leftMouseDown, NSApp?.isRunning == true {
+			pendingRemove?.invalidate()
+			pendingRemove = afterRelease(removeClosed)
+			return
+		}
+		let timer = Timer(timeInterval: 0, repeats: false) { _ in MainActor.assumeIsolated { removeClosed() } }
 		RunLoop.main.add(timer, forMode: .common)
 	}
 }
