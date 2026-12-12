@@ -105,6 +105,13 @@ import Testing
 		}
 		let (silent, _) = try Self.sentry { _ in Sentry.Answer(status: 200) }
 		await #expect { try await silent.issues() } throws: { ($0 as? Sentry.Failure)?.description == "Sentry gave no count." }
+		let (broken, _) = try Self.sentry { _ in Sentry.Answer(data: Data(#"[{"id": "1"}]"#.utf8), status: 200) }
+		await #expect(throws: Sentry.Failure.self) { try await broken.issues() }
+	}
+
+	@Test func anEmptyListWithoutACountHasNoIssues() async throws {
+		let (empty, _) = try Self.sentry { _ in Sentry.Answer(data: Data("[]".utf8), status: 200) }
+		#expect(try await empty.issues() == Sentry.List(count: Sentry.Count(issues: 0)))
 	}
 
 	@Test func aShortNetworkErrorGetsASecondTry() async throws {
@@ -257,12 +264,16 @@ import Testing
 		#expect(SentryCard.moreText(of: Self.list(0, shown: 0)) == nil)
 	}
 
-	@Test func theCardHasOneLineForEachIssueAndForTheRest() {
-		#expect(SentryCard.lines(of: .loading) == 1)
-		#expect(SentryCard.lines(of: .failure("x")) == 1)
-		#expect(SentryCard.lines(of: .list(Self.list(0, shown: 0))) == 1)
-		#expect(SentryCard.lines(of: .list(Self.list(3, shown: 3))) == 3)
-		#expect(SentryCard.lines(of: .list(Self.list(12, shown: 5))) == 6)
+	@Test func theCardHasOnePartForEachIssueAndForTheRest() {
+		typealias Part = SentryCard.Part
+		#expect(SentryCard.parts(of: .loading) == [Part(content: .header), Part(content: .text("Loading …"), isLast: true)])
+		#expect(SentryCard.parts(of: .failure("x")) == [Part(content: .header), Part(content: .failure("x"), isLast: true)])
+		#expect(SentryCard.parts(of: .list(Self.list(0, shown: 0))).last == Part(content: .text(SentryCard.noIssues), isLast: true))
+		let list = Self.list(12, shown: 2)
+		#expect(SentryCard.parts(of: .list(list)) == [
+			Part(content: .header), Part(content: .row(list.issues[0])), Part(content: .row(list.issues[1]), hasDivider: true),
+			Part(content: .more("10 more in Sentry ›"), isLast: true),
+		])
 	}
 
 	@Test func aRowNamesTheEventsAndTheUsers() {

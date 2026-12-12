@@ -26,4 +26,10 @@ import Testing
 		#expect(RefreshButton.label(updated: updated, now: now, showsLabel: false) == nil)
 		#expect(RefreshButton.tooltip(updated: updated, now: now, showsLabel: false) == "Updated 3m ago. Click to update now.")
 	}
+
+	@Test func theArrowStartsAtTheAngleOfTheStillArrowAndTurnsOncePerSecond() {
+		#expect(RefreshButton.angle(from: now, to: now) == 0)
+		#expect(RefreshButton.angle(from: now, to: now.addingTimeInterval(0.25)) == 90)
+		#expect(RefreshButton.angle(from: now, to: now.addingTimeInterval(1.5)) == 180)
+	}
 }

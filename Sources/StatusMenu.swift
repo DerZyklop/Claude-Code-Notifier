@@ -36,7 +36,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	}
 	/// All sessions, in the flyout of the session card.
 	private lazy var allSessions = SessionCardItems(store: .shared, setup: .shared, clock: clock, silenceMenu: silenceMenu,
-		open: { [weak self] in self?.open($0) }, hasHeader: false)
+		open: { [weak self] in self?.open($0) }, hasHeader: false, isBoxed: false)
 	/// The parts of the short Slack card.
 	private let shortSlack = SlackCardModel()
 	/// The Slack card of a menu with more conversations than ``MenuSplit/maxSlack``: its first rows, and all
@@ -76,10 +76,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	private lazy var reportMenus = Report.all.map { ReportMenu(report: $0) }
 	/// The card with the issues of the Sentry filter, see ``SentryCard``.
 	private let sentrySection = MenuSection()
-	/// The count of the lines of the Sentry card in the menu, see ``SentryCard/lines(of:)``.
-	private var sentryLines: Int?
-	/// The item of the Sentry card in the menu.
-	private var sentryItem: NSMenuItem?
+	/// The parts of the Sentry card in the menu, see ``SentryCard/parts(of:)``.
+	private var sentryParts: [SentryCard.Part]?
+	/// The items of the issues of the Sentry card in the menu.
+	private var sentryRows: [(item: NSMenuItem, issue: Sentry.Issue)] = []
 	/// The Slack rows of the open menu and of the flyout that have silence choices, with their conversations.
 	private var slackRows: [(item: NSMenuItem, waiting: SlackWaiting)] = []
 	private lazy var spinner = Spinner(button: statusItem.button!)
@@ -111,6 +111,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		silenceMenu.add(SilenceMenu.Rows(items: { [weak self] in self?.slackRows.map(\.item) ?? [] }, target: { [weak self] item in
 			self.flatMap { menu in menu.slackRows.first { $0.item === item }.map { menu.silenceTarget(for: $0.waiting) } }
 		}))
+		silenceMenu.add(SilenceMenu.Rows(items: { [weak self] in self?.sentryRows.map(\.item) ?? [] }, target: { [weak self] item in
+			self?.sentryRows.first { $0.item === item }.map { SentryIssues.shared.silenceTarget(for: $0.issue) }
+		}))
 		clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
 			let isHandled = MainActor.assumeIsolated { self?.handleClick(event) ?? false }
 			return isHandled ? nil : event
@@ -137,7 +140,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			.receive(on: DispatchQueue.main)
 			.sink { [weak self] _ in self?.syncUsageCard() }
 			.store(in: &subscriptions)
-		// The issues change the height of the Sentry card.
+		// The issues change the parts of the Sentry card.
 		SentryIssues.shared.objectWillChange
 			.receive(on: DispatchQueue.main)
 			.sink { [weak self] _ in self?.syncSentry() }
@@ -492,6 +495,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		menu.removeAllItems()
 		highlights.buttons = []
 		slackRows = []
+		sentryRows = []
 		menu.autoenablesItems = false
 
 		// A problem gets a clickable item above the card. The card header names the problem too.
@@ -503,7 +507,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		addSlackCard(to: menu)
 		SentryIssues.shared.refreshIfStale()
 		sentrySection.add(to: menu)
-		sentryLines = nil
+		sentryParts = nil
 		syncSentry()
 		addSessionCard(to: menu)
 		addUsageCard(to: menu)
@@ -651,38 +655,61 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		for row in reportMenus { row.refresh(now: clock.now) }
 	}
 
-	/// Makes the height of the Sentry card match its issues, also while the menu is open. The card gets a new item
-	/// only for another count of lines: an item keeps its height, and the card updates its texts itself.
+	/// Makes the Sentry card match its issues, also while the menu is open. The card gets new items only for other
+	/// parts: the rows show their silence themselves.
 	private func syncSentry() {
 		guard sentrySection.anchor.menu != nil else { return }
-		let lines = SentryCard.lines(of: SentryIssues.shared.state)
-		guard lines != sentryLines else { return }
-		sentryLines = lines
-		if let sentryItem, silenceMenu.row === sentryItem { silenceMenu.remove() }
-		let hosting = NSHostingView(rootView: SentryCard(issues: .shared, clock: clock, open: { [weak self] in self?.openSentry($0) },
-			silence: { [weak self] in self?.toggleSilence(of: $0) }))
-		// Measured before `sizingOptions` is empty: then the view leaves its size to the menu and measures 0.
-		hosting.frame.size = hosting.fittingSize
-		hosting.sizingOptions = []
-		// The view takes the press on the bell of a row, see ``MenuItemKeyView``.
-		let view = MenuItemKeyView(content: hosting)
-		view.autoresizingMask = [.width]
-		// Only the bell of a row opens its silence choices. So a ⌃-click on the card does nothing.
-		view.rightClick = { _ in }
-		let item = viewItem(view)
-		sentryItem = item
-		sentrySection.replace(with: [item])
+		let parts = SentryCard.parts(of: SentryIssues.shared.state)
+		guard parts != sentryParts else { return }
+		sentryParts = parts
+		if let row = silenceMenu.row, sentryRows.contains(where: { $0.item === row }) { silenceMenu.remove() }
+		sentryRows = []
+		sentrySection.replace(with: sentryItems(for: parts))
+		// The old rows are in no menu now.
+		highlights.prune()
 	}
 
-	/// Opens or closes the silence choices of a row of the Sentry card, for its bell. The row has no item of its own.
-	/// So the item of the card has the choices as its submenu. Only an item with a submenu is enabled, so that the menu
-	/// opens the submenu.
-	private func toggleSilence(of issue: Sentry.Issue) {
-		guard let item = sentryItem else { return }
-		silenceMenu.toggle(on: item, rowID: issue.id, target: SentryIssues.shared.silenceTarget(for: issue)) { choices in
-			item.submenu = choices
-			item.isEnabled = choices != nil
+	/// One item for each part of the Sentry card, see ``SentryCardPart``. The arrow keys stop only at the rows. A
+	/// click on a row or Return opens its issue. A right-click on a row and a press on its bell open its silence
+	/// choices, see ``SilenceMenu``.
+	private func sentryItems(for parts: [SentryCard.Part]) -> [NSMenuItem] {
+		parts.enumerated().map { index, part in
+			let focus = MenuButtonFocus()
+			let view = partView(SentryCardPart(part: part, isFirst: index == 0, issues: .shared, clock: clock, focus: focus,
+				open: { [weak self] in self?.openSentry($0) }, silence: { [weak self] in self?.toggleSilence(of: $0) }))
+			guard case .row(let issue) = part.content else {
+				// Each part has a tap. So its window lives for a press too, see ``MenuItemKeyView/pressHold``.
+				let held = MenuItemKeyView(content: view)
+				held.autoresizingMask = [.width]
+				return viewItem(held)
+			}
+			let buttons = MenuButtonsItem(title: issue.title, content: view, focus: focus, main: SentryRow.openID) { [weak self] in
+				[MenuKeyButton(id: SentryRow.openID, isEnabled: true) { self?.openSentry(issue.url) }]
+			}
+			// A ⌃-click reaches the view. The menu keeps a right-click for itself, see ``SilenceMenu/watchRightButton()``.
+			buttons.rightClick = { [weak self, weak buttons] _ in
+				if let buttons { self?.silenceMenu.toggle(on: buttons.item) }
+			}
+			sentryRows.append((buttons.item, issue))
+			highlights.buttons.append(buttons)
+			return buttons.item
 		}
+	}
+
+	/// The view of one part of a card that is a stack of menu items, with its size.
+	private func partView<Part: View>(_ part: Part) -> NSHostingView<Part> {
+		let view = NSHostingView(rootView: part)
+		// Measured before `sizingOptions` is empty: then the view leaves its size to the menu and measures 0. The
+		// height has whole points, so that the parts touch without a gap.
+		let size = view.fittingSize
+		view.frame.size = NSSize(width: size.width, height: size.height.rounded(.up))
+		view.sizingOptions = []
+		return view
+	}
+
+	/// Opens or closes the silence choices of a row of the Sentry card, for its bell, like for a ⌃-click on the row.
+	private func toggleSilence(of issue: Sentry.Issue) {
+		if let row = sentryRows.first(where: { $0.issue.id == issue.id }) { silenceMenu.toggle(on: row.item) }
 	}
 
 	/// Opens the issue list of the Sentry filter or one of its issues in the browser, and closes the menu.
@@ -772,18 +799,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	/// on a row opens the newest message, silences the conversation for a time and closes the menu, like a click on the
 	/// row of a session. A right-click on a row and a press on its bell open its silence choices, see ``SilenceMenu``.
 	/// »Done« hides the conversation until a new message comes, and the menu stays open.
-	/// - Parameter inFlyout: The ← key on a row then closes the flyout, see ``MenuButtonsItem/leavesLeft``.
+	/// - Parameter inFlyout: The ← key on a row then closes the flyout, see ``MenuButtonsItem/leavesLeft``. The parts
+	///   then have no border and no fill.
 	private func slackItems(for parts: [SlackCard.Part], inFlyout: Bool) -> [NSMenuItem] {
 		parts.enumerated().map { index, part in
 			let focus = MenuButtonFocus()
-			let view = NSHostingView(rootView: SlackCardPart(part: part, isFirst: index == 0, replies: .shared, clock: clock, focus: focus,
+			let view = partView(SlackCardPart(part: part, isFirst: index == 0, replies: .shared, clock: clock, focus: focus,
 				open: { [weak self] in self?.openSlack($0) }, done: { [weak self] in self?.done($0) },
-				silence: { [weak self] in self?.toggleSilence(of: $0, inShortCard: false) }))
-			// Measured before `sizingOptions` is empty: then the view leaves its size to the menu and measures 0. The
-			// height has whole points, so that the parts touch without a gap.
-			let size = view.fittingSize
-			view.frame.size = NSSize(width: size.width, height: size.height.rounded(.up))
-			view.sizingOptions = []
+				silence: { [weak self] in self?.toggleSilence(of: $0, inShortCard: false) }, isBoxed: !inFlyout))
 			guard case .row(let waiting) = part.content else {
 				// Each part has the tap of a row. So its window lives for a press too, see ``MenuItemKeyView/pressHold``.
 				let held = MenuItemKeyView(content: view)

@@ -10,7 +10,7 @@ import SwiftUI
 enum SlackCard {
 	static let nobodyWaits = "Nobody waits for your reply"
 	/// The text of a short card whose conversations are all silent.
-	static let allSilent = "No conversations to show"
+	static let allSilent = "✓ Inbox empty"
 
 	/// One menu item of the card.
 	struct Part: Equatable, CardPart {
@@ -110,13 +110,15 @@ struct SlackCardPart: View {
 	var done: (SlackWaiting) -> Void = { _ in }
 	/// Opens or closes the silence choices of the conversation, for the bell of its row.
 	var silence: (SlackWaiting) -> Void = { _ in }
+	/// Without it, the part has no border and no fill, see ``cardPart(isFirst:isLast:isBoxed:)``.
+	var isBoxed = true
 
 	var body: some View {
 		VStack(spacing: 0) {
 			if part.hasDivider { Divider().padding(.horizontal, 6) }
 			content
 		}
-		.cardPart(isFirst: isFirst, isLast: part.isLast)
+		.cardPart(isFirst: isFirst, isLast: part.isLast, isBoxed: isBoxed)
 		// The menu highlights the full item, so the full item of a row takes the click, except its buttons.
 		.contentShape(Rectangle())
 		.onTapGesture { if case .row(let waiting) = part.content { open(waiting) } }
@@ -137,18 +139,14 @@ struct SlackCardPart: View {
 				.menuTooltip(full ?? "")
 				.cardText()
 		case .failure(let reason):
-			FailureLabel(text: reason)
-				.font(.system(size: NSFont.smallSystemFontSize))
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.padding(.horizontal, 6)
-				.padding(.vertical, 4)
+			FailureLabel(text: reason).cardFailure()
 		case .more(let count):
 			MoreHint(count: count, isHighlighted: isMoreHighlighted)
 		}
 	}
 }
 
-/// The header of the Slack card: the title, then a spinner while an update runs, and the update button.
+/// The header of the Slack card: the title and the update button.
 struct SlackCardHeader: View {
 	@ObservedObject var replies: SlackReplies
 	@ObservedObject var clock: MenuClock
@@ -157,7 +155,6 @@ struct SlackCardHeader: View {
 		HStack(spacing: 4) {
 			Text("Slack").cardTitle()
 			Spacer(minLength: 16)
-			if replies.isRefreshing { ProgressView().controlSize(.mini) }
 			RefreshButton(isLoading: replies.isRefreshing, updated: replies.updated, now: clock.now) {
 				Task { await replies.refresh() }
 			}

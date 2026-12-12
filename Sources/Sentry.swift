@@ -178,7 +178,8 @@ struct Sentry {
 		return api.url
 	}
 
-	/// The count of the issues of the filter, from the header `X-Hits`, and the first issues, from the body.
+	/// The count of the issues of the filter, from the header `X-Hits`, and the first issues, from the body. Without
+	/// the header and without an empty list in the body, the answer is a failure.
 	func issues() async throws -> List {
 		var request = URLRequest(url: api)
 		// The token goes in the header, never in the URL.
@@ -191,8 +192,10 @@ struct Sentry {
 			answer = try await get(request)
 		}
 		guard answer.status == 200 else { throw Failure.status(answer.status) }
-		guard let hits = answer.hits.flatMap({ Int($0) }) else { throw Failure.noCount }
-		let found = (try? JSONSerialization.jsonObject(with: answer.data) as? [[String: Any]]) ?? []
+		let body = try? JSONSerialization.jsonObject(with: answer.data) as? [[String: Any]]
+		// Sentry sends no `X-Hits` for a filter without issues. Then an empty list in the body is the count 0.
+		guard let hits = answer.hits.flatMap({ Int($0) }) ?? (body?.isEmpty == true ? 0 : nil) else { throw Failure.noCount }
+		let found = body ?? []
 		return List(count: Count(issues: hits, isCut: answer.maxHits.flatMap { Int($0) }.map { hits >= $0 } ?? false),
 			issues: found.prefix(Self.shownIssues).compactMap(issue))
 	}
@@ -353,77 +356,51 @@ final class SentryIssues: ObservableObject {
 
 /// The card of the Sentry issues, between the Slack card and the session card: a header with the count of the issues
 /// of the filter, e.g. »12 issues«, and one ``SentryRow`` for each of the ``Sentry/shownIssues`` issues with the most
-/// events. A click on a row
-/// opens its issue in the browser. A click on another place of the card opens the issue list. With more issues, the
-/// last line names the count of the others. The card has ``lines(of:)`` lines below its header. A silent issue is
-/// gray and shows a bell with the time until its silence ends, see ``SentryIssues/silence(_:for:)``.
-struct SentryCard: View {
-	@ObservedObject var issues: SentryIssues
-	@ObservedObject var clock: MenuClock
-	/// Opens the issue list, or the page of one issue.
-	var open: (URL) -> Void = { _ in }
-	/// Opens or closes the silence choices of the issue, for the bell of its row.
-	var silence: (Sentry.Issue) -> Void = { _ in }
+/// events. The card is a stack of menu items, one for each ``Part``, so that the arrow keys reach each issue, like in
+/// ``SlackCard``. A click on a row or Return opens its issue in the browser. A click on another place of the card
+/// opens the issue list. With more issues, the last line names the count of the others. A silent issue is gray and
+/// shows a bell with the time until its silence ends, see ``SentryIssues/silence(_:for:)``.
+enum SentryCard {
+	/// One menu item of the card.
+	struct Part: Equatable {
+		enum Content: Equatable {
+			case header
+			case row(Sentry.Issue)
+			/// A gray text in place of the rows.
+			case text(String)
+			/// The reason why the last update of Sentry failed.
+			case failure(String)
+			/// The last line of a card that does not show all issues, see ``SentryCard/moreText(of:)``.
+			case more(String)
+		}
 
-	var body: some View {
-		VStack(spacing: 0) {
-			header
-			content
-		}
-		.menuCard()
-		.contentShape(Rectangle())
-		.onTapGesture {
-			if let page = issues.page { open(page) }
-		}
+		var content: Content
+		/// A line above the part, between two rows.
+		var hasDivider = false
+		/// The last part has the bottom edge of the card.
+		var isLast = false
 	}
 
-	private var header: some View {
-		HStack(spacing: 4) {
-			Text("Sentry").cardTitle()
-			if case .list(let list) = issues.state {
-				Text(list.count.text)
-					.monospacedDigit()
-					.foregroundStyle(.secondary)
-			}
-			Spacer(minLength: 16)
-			if issues.isRefreshing { ProgressView().controlSize(.mini) }
-			RefreshButton(isLoading: issues.isRefreshing, updated: issues.updated, now: clock.now) {
-				Task { await issues.refresh() }
-			}
-		}
-		.cardHeader()
-	}
-
-	@ViewBuilder
-	private var content: some View {
-		switch issues.state {
+	/// The parts of the card from the top: the header, then a text, the failure, or one row for each issue and the
+	/// line with the count of the others.
+	static func parts(of state: SentryIssues.State) -> [Part] {
+		var parts = [Part(content: .header)]
+		switch state {
 		case .loading:
-			Text("Loading …").cardText()
+			parts.append(Part(content: .text("Loading …")))
 		case .failure(let reason):
-			FailureLabel(text: reason)
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.padding(.horizontal, 6)
-				.padding(.vertical, 4)
+			parts.append(Part(content: .failure(reason)))
 		case .list(let list):
-			if list.issues.isEmpty { Text(Self.noIssues).cardText() }
-			ForEach(Array(list.issues.enumerated()), id: \.element.id) { index, issue in
-				if index > 0 { Divider().padding(.horizontal, 6) }
-				SentryRow(issue: issue, silenceEnd: issues.silenceEnd(of: issue), now: clock.now, open: { open(issue.url) },
-					silence: { silence(issue) })
-			}
-			if let more = Self.moreText(of: list) {
-				Text(more)
-					.font(.system(size: NSFont.smallSystemFontSize))
-					.monospacedDigit()
-					.foregroundStyle(.secondary)
-					.frame(maxWidth: .infinity, alignment: .trailing)
-					.padding(.horizontal, 6)
-					.padding(.vertical, 2)
-			}
+			if list.issues.isEmpty { parts.append(Part(content: .text(noIssues))) }
+			for (index, issue) in list.issues.enumerated() { parts.append(Part(content: .row(issue), hasDivider: index > 0)) }
+			if let more = moreText(of: list) { parts.append(Part(content: .more(more))) }
 		}
+		parts[parts.count - 1].isLast = true
+		return parts
 	}
 
-	static let noIssues = "No issues"
+	/// The text of a card without issues.
+	static let noIssues = "✓ Inbox empty"
 
 	/// The ID and the full title, e.g. »FRONTEND-1A: TypeError: x is undefined«.
 	static func tooltip(of issue: Sentry.Issue) -> String {
@@ -456,12 +433,67 @@ struct SentryCard: View {
 		guard rest > 0, !list.issues.isEmpty else { return nil }
 		return "\(rest)\(list.count.isCut ? "+" : "") more in Sentry ›"
 	}
+}
 
-	/// The count of the lines below the header. The menu makes a new item for another count, because an item keeps
-	/// its height.
-	static func lines(of state: SentryIssues.State) -> Int {
-		guard case .list(let list) = state else { return 1 }
-		return max(1, list.issues.count) + (moreText(of: list) == nil ? 0 : 1)
+/// One part of the Sentry card. Alone in a menu item, it fills the item.
+struct SentryCardPart: View {
+	let part: SentryCard.Part
+	/// The first part has the top edge of the card.
+	let isFirst: Bool
+	@ObservedObject var issues: SentryIssues
+	@ObservedObject var clock: MenuClock
+	/// The button of a row that the keys press, see ``MenuButtonsItem``.
+	let focus: MenuButtonFocus
+	/// Opens the issue list, or the page of one issue.
+	var open: (URL) -> Void = { _ in }
+	/// Opens or closes the silence choices of the issue, for the bell of its row.
+	var silence: (Sentry.Issue) -> Void = { _ in }
+
+	var body: some View {
+		VStack(spacing: 0) {
+			if part.hasDivider { Divider().padding(.horizontal, 6) }
+			content
+		}
+		.cardPart(isFirst: isFirst, isLast: part.isLast)
+		// The menu highlights the full item, so the full item of a row takes the click, except its bell.
+		.contentShape(Rectangle())
+		.onTapGesture {
+			if case .row(let issue) = part.content { open(issue.url) } else if let page = issues.page { open(page) }
+		}
+	}
+
+	@ViewBuilder
+	private var content: some View {
+		switch part.content {
+		case .header:
+			SentryCardHeader(issues: issues, clock: clock)
+		case .row(let issue):
+			SentryRow(issue: issue, silenceEnd: issues.silenceEnd(of: issue), now: clock.now, focus: focus, silence: { silence(issue) })
+		case .text(let text):
+			Text(text).cardText()
+		case .failure(let reason):
+			FailureLabel(text: reason).cardFailure()
+		case .more(let text):
+			MoreHint(text: text)
+		}
+	}
+}
+
+/// The header of the Sentry card: the title and the count of the issues, then the update button.
+struct SentryCardHeader: View {
+	@ObservedObject var issues: SentryIssues
+	@ObservedObject var clock: MenuClock
+
+	var body: some View {
+		HStack(spacing: 4) {
+			Text("Sentry").cardTitle()
+			if case .list(let list) = issues.state { Text(list.count.text).cardRowValue() }
+			Spacer(minLength: 16)
+			RefreshButton(isLoading: issues.isRefreshing, updated: issues.updated, now: clock.now) {
+				Task { await issues.refresh() }
+			}
+		}
+		.cardHeader()
 	}
 }
 
@@ -469,12 +501,14 @@ struct SentryCard: View {
 /// row of a session, see ``SwiftUICore/View/cardRow(isHighlighted:)``. A silent issue is gray. On hover, a bell takes
 /// the place of the dot and opens the silence choices of the issue, see ``SilenceIcon``.
 struct SentryRow: View {
+	static let openID = "open"
+
 	let issue: Sentry.Issue
 	/// The end of the silence of the issue, or `nil` when it is not silent.
 	var silenceEnd: Date?
 	var now = Date()
-	/// Opens the page of the issue.
-	var open: () -> Void = {}
+	/// The button that the keys press, see ``MenuButtonsItem``. The row itself is the button »open«.
+	@ObservedObject var focus: MenuButtonFocus
 	/// Opens or closes the silence choices of the issue, for the bell.
 	var silence: () -> Void = {}
 	@State private var isHovered = false
@@ -496,17 +530,12 @@ struct SentryRow: View {
 				column(issue.events.map(SentryCard.eventsText), widest: SentryCard.eventsText(Self.widestCount))
 				column(issue.users.map(SentryCard.usersText), widest: SentryCard.usersText(Self.widestCount))
 			}
-			.font(.system(size: NSFont.smallSystemFontSize))
-			.monospacedDigit()
-			.foregroundStyle(.secondary)
+			.cardRowValue()
 			.menuTooltip("In the period of the filter", alignment: .trailing)
 			SilenceBell(kind: .sentry, end: silenceEnd, now: now, isButton: isHovered, toggle: silence)
-				.font(.system(size: NSFont.smallSystemFontSize))
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
-		.cardRow(isHighlighted: isHovered)
-		.contentShape(Rectangle())
-		.onTapGesture(perform: open)
+		.cardRow(isHighlighted: isHovered || focus.buttonID == Self.openID)
 		.onHover { isHovered = $0 }
 	}
 

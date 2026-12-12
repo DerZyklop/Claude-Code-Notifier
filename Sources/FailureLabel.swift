@@ -11,7 +11,12 @@ struct FailureLabel: View {
 	var wraps = false
 
 	var body: some View {
-		let label = Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+		// Only the sign is orange. Orange text is hard to read on the light gray of the menu.
+		let label = Label {
+			Text(text).foregroundStyle(.primary)
+		} icon: {
+			Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+		}
 		if wraps {
 			label.fixedSize(horizontal: false, vertical: true)
 		} else {

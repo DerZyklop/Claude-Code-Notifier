@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The update button in the header of a card: a gray arrow that starts an update of the data of the card. While an
-/// update runs, a click does nothing. Data that is older than ``labelAge`` shows its age as a text before the arrow,
+/// update runs, the arrow turns and a click does nothing. Data that is older than ``labelAge`` shows its age as a text before the arrow,
 /// e.g. »Updated 3m ago«. Before that, the tooltip names the age, see ``tooltip(updated:now:showsLabel:note:)``.
 struct RefreshButton: View {
 	/// From this age of the data on, the age is a text and not a part of the tooltip.
@@ -16,6 +16,8 @@ struct RefreshButton: View {
 	/// A sentence for the end of the tooltip.
 	var note: String?
 	let action: () -> Void
+	/// The start of the update that runs, or `nil`.
+	@State private var start: Date?
 
 	var body: some View {
 		Button(action: action) {
@@ -23,15 +25,50 @@ struct RefreshButton: View {
 				if !isLoading, let label = Self.label(updated: updated, now: now, showsLabel: showsLabel) {
 					Text(label).monospacedDigit()
 				}
-				Image(systemName: "arrow.clockwise")
+				TimelineView(.animation(paused: start == nil)) { timeline in
+					Image(nsImage: Self.arrow)
+						.renderingMode(.template)
+						.frame(width: 14, height: 14)
+						.rotationEffect(.degrees(start.map { Self.angle(from: $0, to: timeline.date) } ?? 0))
+				}
 			}
 			.contentShape(Rectangle())
 		}
+		.onAppear { start = isLoading ? Date() : nil }
+		.onChange(of: isLoading) { start = $0 ? Date() : nil }
 		.buttonStyle(.plain)
 		.foregroundStyle(.secondary)
 		.disabled(isLoading)
 		.menuTooltip(Self.tooltip(updated: updated, now: now, showsLabel: showsLabel, note: note), alignment: .trailing)
 	}
+
+	/// The time of one full turn of the arrow.
+	static let turnDuration: TimeInterval = 1
+
+	/// The angle of the arrow in degrees, for an update that started at `start`. It starts at 0, the angle of the still arrow.
+	static func angle(from start: Date, to date: Date) -> Double {
+		max(0, date.timeIntervalSince(start)).truncatingRemainder(dividingBy: turnDuration) / turnDuration * 360
+	}
+
+	/// The height of the middle of the circle of `arrow.clockwise`, as a share of the height of the symbol image from its
+	/// top. The middle is not the middle of the image, because the arrowhead is above the circle.
+	static let circleMiddle = 0.568
+
+	/// The arrow in a square image, with the middle of its circle in the middle of the image. Thus the arrow turns
+	/// around the middle of its circle.
+	static let arrow: NSImage = {
+		let configuration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+		guard let symbol = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)?
+			.withSymbolConfiguration(configuration) else { return NSImage() }
+		let side = max(symbol.size.width, symbol.size.height) + 2
+		let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
+			let origin = NSPoint(x: (side - symbol.size.width) / 2, y: side / 2 - (1 - circleMiddle) * symbol.size.height)
+			symbol.draw(in: NSRect(origin: origin, size: symbol.size))
+			return true
+		}
+		image.isTemplate = true
+		return image
+	}()
 
 	/// The text before the arrow, or `nil` for data that is younger than ``labelAge`` and without `showsLabel`.
 	static func label(updated: Date?, now: Date, showsLabel: Bool = true) -> String? {

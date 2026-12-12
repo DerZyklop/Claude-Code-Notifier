@@ -15,13 +15,13 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
 | The setup has a problem | A gap in the wave | None |
 
 - **Menu bar icon:** always 70 pt wide. With two or more sessions, the icon shows their number, for example »×2«.
-- **Card:** one row for each session, with its state, title and the time since your last input. Sessions that ask you come first.
+- **Card:** one row for each session, with its state, title and a time. »⏎« marks the time since your last input. »↧« marks the time since the start of a session without an input. Sessions that ask you come first.
   With sessions of more than one project, a headline names each project above its sessions. The projects have the
   order of the alphabet.
   Archived sessions are not in the card. A click on a row opens the chat of the session in VS Code. If the session
   asks you or is important, the click also silences it for 3 minutes, or until its state changes. A right-click or a
-  ⌃-click on a row opens a submenu next to the card. While the pointer is on a row, the row shows a bell with a line
-  through it. A click on this bell opens the same submenu, and a second click closes it. The items of the submenu silence only this session: for 3, 15 or 30 minutes,
+  ⌃-click on a row opens a submenu next to the card. While the pointer is on a row, a bell with a line
+  through it takes the place of the state icon. A click on this bell opens the same submenu, and a second click closes it. The items of the submenu silence only this session: for 3, 15 or 30 minutes,
   or for 1 hour. Other items silence it until 09:00 on the next day, until 09:00 on the next Monday, or until its state changes. A silent session shows a bell with a line through it and the time until its
   silence ends. For a silent session, the submenu also names the end and has »End Silence«. A silence stays after a restart of the app. A second right-click closes
   the submenu. The arrow keys move through the rows, and Return opens the chat of the highlighted row.
@@ -39,8 +39,8 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   card with only silent sessions says »No sessions to show«. End the silence with the bell of the session in the full
   list. Hold the pointer over
   the card. Then the full list opens next to the menu, with all sessions. Move the pointer into the list: it stays
-  open, and its rows work like the rows of the card. In a card with a hint, a click on a row, the button that removes
-  it, the bell and the check box work. The submenu of the bell then takes the place of the full list until it closes.
+  open, and its rows work like the rows of the card. In a card with a hint, a click on a row,
+  the bell and the check box work. The submenu of the bell then takes the place of the full list until it closes.
   The arrow keys work only in the full list, and a right-click or a ⌃-click on a row of the card does nothing. When the menu opens, it decides whether the card has a hint. A card without a hint shows
   each new session until the menu closes.
 - **Keys:** the arrow keys stop at each session and each Slack item. At a card with a hint, they stop only once, and
@@ -199,7 +199,10 @@ every 5 minutes. When the menu opens and the data of the card is older than 1 mi
 issues, the icon in the menu bar shows one dot at its left end. This dot is left of the purple dot of a new report. The dot has the
 color of the most urgent issue of the card: red, then yellow, then blue, then gray.
 
-While the pointer is on an issue, a bell shows at its right end. A click on the bell opens a submenu that silences
+The arrow keys move through the issues, and Return opens the highlighted issue.
+
+While the pointer is on an issue, a bell shows at its right end. A click on the bell, a right-click or a ⌃-click on
+the issue opens a submenu that silences
 this issue: for 3, 15 or 30 minutes, or for 1 hour. Other items silence it until 09:00 on the next day, until 09:00 on the next Monday, or until it has new events. A silent issue stays in the card. It is gray, and it shows the bell with the time until its
 silence ends. It does not count for the dot in the menu bar. For a silent issue, the submenu also names the end and
 has »End Silence«. A new event ends only the silence without a time. A silence stays after a restart of the app.
@@ -316,7 +319,7 @@ dark outline.
   writes a new message in the conversation, the item comes back.
 - **Failure:** an orange line with a warning sign names the reason of a failed search in Slack. The line is in the card, below the conversations. Its
   tooltip has the full text.
-- **Silence:** a silent conversation is only in the full list, behind the hint »N more ›« of the card. A conversation whose silence ends in less than 3 minutes stays on the card. A card with only silent conversations says »No conversations to show«. A silent conversation plays no sound and does not count in the bubble. Its item shows a bell with a line
+- **Silence:** a silent conversation is only in the full list, behind the hint »N more ›« of the card. A conversation whose silence ends in less than 3 minutes stays on the card. A card with only silent conversations says »✓ Inbox empty«. A silent conversation plays no sound and does not count in the bubble. Its item shows a bell with a line
   through it and the time until the silence ends. A right-click or a ⌃-click on an item opens the same submenu as the
   row of a session. While the pointer is on an item, the item shows the bell, and a click on the bell opens the submenu
   too. The items of the submenu silence only this conversation: for 3, 15 or 30 minutes, or for 1 hour. Other items silence it until 09:00 on the next day, until 09:00 on the next Monday, or until a new message comes. For a silent conversation, the submenu also names the end and has »End Silence«. A new message of

@@ -34,6 +34,7 @@ final class SessionCardItems {
 	private let clock: MenuClock
 	private let running: () -> [(title: String, started: Date?)]
 	private let hasHeader: Bool
+	private let isBoxed: Bool
 	private let open: (Session) -> Void
 	/// The silence choices of the rows, see ``SilenceMenu``.
 	let silenceMenu: SilenceMenu
@@ -44,13 +45,16 @@ final class SessionCardItems {
 	///     bell. The owner of the menu starts and closes it. Without one, the card gets its own.
 	///   - open: Opens the chat of a session, for a click and for a key of ``MenuItemKeyView/chooseKeys``.
 	///   - hasHeader: Without it, the first row is the top of the card.
+	///   - isBoxed: Without it, the card has no border and no fill.
 	init(store: SessionStore, setup: HookSetup, clock: MenuClock, running: @escaping () -> [(title: String, started: Date?)] = { [] },
-		silenceMenu: SilenceMenu? = nil, open: @escaping (Session) -> Void, hasHeader: Bool = true) {
+		silenceMenu: SilenceMenu? = nil, open: @escaping (Session) -> Void, hasHeader: Bool = true,
+		isBoxed: Bool = true) {
 		self.store = store
 		self.setup = setup
 		self.clock = clock
 		self.running = running
 		self.hasHeader = hasHeader
+		self.isBoxed = isBoxed
 		let silenceMenu = silenceMenu ?? SilenceMenu()
 		self.silenceMenu = silenceMenu
 		self.open = open
@@ -176,8 +180,9 @@ final class SessionCardItems {
 	}
 
 	private func card(slot: Int) -> SessionCard {
-		SessionCard(model: model, slot: slot, setup: setup, clock: clock, open: open, hide: { [store] in store.hide($0.id) },
-			toggleImportant: { [store] in store.toggleImportant($0.id) }, silence: { [weak self] _ in self?.toggleSilence(slot: slot) })
+		SessionCard(model: model, slot: slot, setup: setup, clock: clock, open: open,
+			toggleImportant: { [store] in store.toggleImportant($0.id) }, silence: { [weak self] _ in self?.toggleSilence(slot: slot) },
+			isBoxed: isBoxed)
 	}
 }
 

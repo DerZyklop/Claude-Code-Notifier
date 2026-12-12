@@ -114,11 +114,21 @@ final class FlyoutCard {
 /// The hint at the bottom of a cut card: the count of the rows that the card does not show, e.g. »6 more ›«. It is
 /// gray, and it has the text color while the menu highlights the card.
 struct MoreHint: View {
-	let count: Int
-	let isHighlighted: Bool
+	let text: String
+	var isHighlighted = false
+
+	init(text: String, isHighlighted: Bool = false) {
+		self.text = text
+		self.isHighlighted = isHighlighted
+	}
+
+	init(count: Int, isHighlighted: Bool) {
+		self.init(text: MenuSplit.moreText(count), isHighlighted: isHighlighted)
+	}
 
 	var body: some View {
-		Text(MenuSplit.moreText(count))
+		Text(text)
+			.monospacedDigit()
 			.font(.system(size: NSFont.smallSystemFontSize))
 			.foregroundStyle(isHighlighted ? .primary : .secondary)
 			.frame(maxWidth: .infinity, alignment: .trailing)

@@ -25,12 +25,12 @@ struct SessionCard: View {
 	@ObservedObject var clock: MenuClock
 	/// Opens the chat of the session, see ``VSCodeWindows/open(_:)``.
 	var open: (Session) -> Void = { _ in }
-	/// Removes the session from the card, see ``SessionStore/hide(_:)``.
-	var hide: (Session) -> Void = { _ in }
 	/// Marks the session as important or removes the mark, see ``SessionStore/toggleImportant(_:)``.
 	var toggleImportant: (Session) -> Void = { _ in }
 	/// Opens or closes the silence choices of the session, for the bell of its row.
 	var silence: (Session) -> Void = { _ in }
+	/// Without it, the part has no border and no fill, see ``cardPart(isFirst:isLast:isBoxed:)``.
+	var isBoxed = true
 	/// Whether the pointer is on the menu item.
 	@State private var isHovered = false
 
@@ -169,7 +169,7 @@ struct SessionCard: View {
 				if part.hasDivider { Divider().padding(.horizontal, 6) }
 				content(part.content)
 			}
-			.cardPart(isFirst: slot == 0, isLast: part.isLast)
+			.cardPart(isFirst: slot == 0, isLast: part.isLast, isBoxed: isBoxed)
 			// The menu highlights the full item, so the full item takes the click.
 			.contentShape(Rectangle())
 			.onTapGesture { if let session = part.session { open(session) } }
@@ -260,9 +260,8 @@ struct SessionCard: View {
 			if let end = model.silenceEnds[session.id] {
 				SilenceBell(kind: .session, end: end, now: clock.now, isButton: isHovered && isHighlighted) { silence(session) }
 			}
-			Text(Self.elapsed(from: session.interacted ?? session.started, to: clock.now))
-				.monospacedDigit()
-				.foregroundStyle(.secondary)
+			Text("\(Self.timeSymbol(session)) \(Self.elapsed(from: session.interacted ?? session.started, to: clock.now))")
+				.cardRowValue()
 				.fixedSize()
 				.menuTooltip(Self.timeTooltip(session, now: clock.now), alignment: .trailing)
 			// The check box keeps its place in each row, so the bell and the time do not move on hover.
@@ -306,8 +305,7 @@ struct SessionCard: View {
 			wave(color: Spinner.reportColor)
 			if let started {
 				Text(Self.elapsed(from: started, to: clock.now))
-					.monospacedDigit()
-					.foregroundStyle(.secondary)
+					.cardRowValue()
 					.fixedSize()
 			}
 		}
@@ -362,6 +360,11 @@ struct SessionCard: View {
 				}
 			}
 			.help(session.stateTitle)
+	}
+
+	/// The sign of what the time of the row counts from: »⏎« for your last input, »↧« for the start of the session.
+	static func timeSymbol(_ session: Session) -> String {
+		session.interacted == nil ? "↧" : "⏎"
 	}
 
 	/// The tooltip of the time: the time, what it counts from, and how long ago the session started.
@@ -430,7 +433,7 @@ struct ShortSessionCard: View {
 	var body: some View {
 		VStack(spacing: 0) {
 			ForEach(model.parts.indices, id: \.self) { slot in
-				SessionCard(model: model, slot: slot, setup: setup, clock: clock, open: open, hide: { store.hide($0.id) },
+				SessionCard(model: model, slot: slot, setup: setup, clock: clock, open: open,
 					toggleImportant: { store.toggleImportant($0.id) }, silence: silence)
 					// Each part keeps its own height. Alone in a menu item, a part fills the item.
 					.fixedSize(horizontal: false, vertical: true)
@@ -478,7 +481,18 @@ extension View {
 
 	/// One part of a bordered card that is a stack of menu items, like ``SessionCard``. The parts touch, and together
 	/// they look like one ``menuCard()``. The part fills its menu item.
-	func cardPart(isFirst: Bool, isLast: Bool) -> some View {
+	/// - Parameter isBoxed: Without it, the parts have no border and no fill, see ``menuPlain()``. A flyout holds only
+	///   one card, so its menu is the box.
+	@ViewBuilder
+	func cardPart(isFirst: Bool, isLast: Bool, isBoxed: Bool = true) -> some View {
+		if isBoxed {
+			boxedCardPart(isFirst: isFirst, isLast: isLast)
+		} else {
+			frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).menuPlain()
+		}
+	}
+
+	private func boxedCardPart(isFirst: Bool, isLast: Bool) -> some View {
 		let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 		// The shape reaches beyond each side of the part that is no edge of the card. So only the other sides show.
 		let overhang: CGFloat = 24
@@ -504,6 +518,12 @@ extension View {
 			.truncationMode(.tail)
 			.ownWidth(upTo: cardRowTitleWidth)
 			.layoutPriority(1)
+	}
+
+	/// A value on the right of a row of a card, e.g. the time of a session or the counts of a Sentry issue: gray, with
+	/// digits of equal width. Only this code decides the look of a value.
+	func cardRowValue() -> some View {
+		monospacedDigit().foregroundStyle(.secondary)
 	}
 
 	/// A row of a card that takes a click, e.g. a session, a Slack conversation or a Sentry issue: its space, and its
@@ -539,11 +559,26 @@ extension View {
 			.padding(.vertical, 4)
 	}
 
+	/// A ``FailureLabel`` in place of the rows of a card, with the size and the place of ``cardText()``.
+	func cardFailure() -> some View {
+		font(.system(size: NSFont.smallSystemFontSize))
+			.frame(maxWidth: .infinity, alignment: .leading)
+			.padding(.horizontal, 6)
+			.padding(.vertical, 4)
+	}
+
 	/// The bordered card of a menu item, like ``AccountUsageCard``.
 	func menuCard() -> some View {
 		menuBox()
 			.padding(.horizontal, 10)
 			.padding(.vertical, 4)
+			.frame(minWidth: 300)
+	}
+
+	/// The content of a card without its border and its fill, for a menu that holds only this card, see ``FlyoutCard``.
+	func menuPlain() -> some View {
+		padding(.horizontal, 5)
+			.font(.system(size: NSFont.systemFontSize))
 			.frame(minWidth: 300)
 	}
 

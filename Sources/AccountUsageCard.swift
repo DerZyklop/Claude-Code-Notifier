@@ -35,7 +35,6 @@ struct AccountUsageCard: View {
 		HStack(spacing: 4) {
 			Text("Usage").cardTitle()
 			Spacer(minLength: isCompact ? 4 : 16)
-			if store.isLoading { ProgressView().controlSize(.mini) }
 			RefreshButton(isLoading: store.isLoading, updated: store.entries.compactMap(\.updated).min(), now: clock.now,
 				showsLabel: !isCompact, note: "Each update uses a prompt of one token per account.") {
 				store.refreshAll()
@@ -104,14 +103,14 @@ final class AccountUsageCardModel: ObservableObject {
 }
 
 /// All accounts in the order of ``AccountUsageCard/sorted(_:)``, in the flyout of the usage card: a card without a
-/// header.
+/// header, a border and a fill.
 struct AccountUsageList: View {
 	@ObservedObject var store: AccountUsageStore
 	@ObservedObject var clock: MenuClock
 
 	var body: some View {
 		AccountUsageRows(entries: AccountUsageCard.sorted(store.entries), now: clock.now)
-			.menuCard()
+			.menuPlain()
 	}
 }
 

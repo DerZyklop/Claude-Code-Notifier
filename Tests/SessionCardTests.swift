@@ -105,6 +105,14 @@ private func cardSize(states: [SessionState], cwds: [String]? = nil) throws -> N
 			== "05m 00s since your last input. Started 55m 00s ago.")
 	}
 
+	@Test func timeSymbolNamesWhatTheTimeCountsFrom() {
+		let start = Date(timeIntervalSince1970: 1_000_000)
+		var session = Session(id: "s", cwd: "/tmp/p", started: start, state: .yourTurn, updated: start)
+		#expect(SessionCard.timeSymbol(session) == "↧")
+		session.interacted = start.addingTimeInterval(3000)
+		#expect(SessionCard.timeSymbol(session) == "⏎")
+	}
+
 	@Test func cardWithoutSessionsHasASize() throws {
 		let size = try cardSize(states: [])
 		#expect(size.width >= 300)
