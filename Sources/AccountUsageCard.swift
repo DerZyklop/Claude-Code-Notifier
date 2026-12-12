@@ -34,24 +34,12 @@ struct AccountUsageCard: View {
 	private var header: some View {
 		HStack(spacing: 4) {
 			Text("Usage").cardTitle()
-				.menuTooltip(isCompact ? store.entries.compactMap(\.updated).min().map { "Updated \(SessionCard.elapsed(from: $0, to: clock.now)) ago" } ?? "" : "")
 			Spacer(minLength: isCompact ? 4 : 16)
-			if store.isLoading {
-				ProgressView().controlSize(.mini)
-			} else if !isCompact, let updated = store.entries.compactMap(\.updated).min() {
-				Text("Updated \(SessionCard.elapsed(from: updated, to: clock.now)) ago")
-					.monospacedDigit()
-					.foregroundStyle(.secondary)
-			}
-			Button {
+			if store.isLoading { ProgressView().controlSize(.mini) }
+			RefreshButton(isLoading: store.isLoading, updated: store.entries.compactMap(\.updated).min(), now: clock.now,
+				showsLabel: !isCompact, note: "Each update uses a prompt of one token per account.") {
 				store.refreshAll()
-			} label: {
-				Image(systemName: "arrow.clockwise")
 			}
-			.buttonStyle(.plain)
-			.foregroundStyle(.secondary)
-			.disabled(store.isLoading)
-			.help("Update now. Each update uses a prompt of one token per account.")
 			if !isCompact {
 				Button("Accounts …", action: openSetup)
 					.buttonStyle(.link)

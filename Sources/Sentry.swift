@@ -288,12 +288,9 @@ struct SentryCard: View {
 					.foregroundStyle(.secondary)
 			}
 			Spacer(minLength: 16)
-			if issues.isRefreshing {
-				ProgressView().controlSize(.mini)
-			} else if let updated = issues.updated {
-				Text("Updated \(SessionCard.elapsed(from: updated, to: max(updated, clock.now))) ago")
-					.monospacedDigit()
-					.foregroundStyle(.secondary)
+			if issues.isRefreshing { ProgressView().controlSize(.mini) }
+			RefreshButton(isLoading: issues.isRefreshing, updated: issues.updated, now: clock.now) {
+				Task { await issues.refresh() }
 			}
 		}
 		.cardHeader()

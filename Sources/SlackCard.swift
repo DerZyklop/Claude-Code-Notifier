@@ -126,10 +126,7 @@ struct SlackCardPart: View {
 	private var content: some View {
 		switch part.content {
 		case .header:
-			Text("Slack")
-				.cardTitle()
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.cardHeader()
+			SlackCardHeader(replies: replies, clock: clock)
 		case .row(let waiting):
 			SlackReplyRow(item: waiting, title: SlackReplies.title(of: waiting, now: clock.now), focus: focus, replies: replies,
 				clock: clock, done: { done(waiting) }, silence: { silence(waiting) })
@@ -148,6 +145,24 @@ struct SlackCardPart: View {
 		case .more(let count):
 			MoreHint(count: count, isHighlighted: isMoreHighlighted)
 		}
+	}
+}
+
+/// The header of the Slack card: the title, then a spinner while an update runs, and the update button.
+struct SlackCardHeader: View {
+	@ObservedObject var replies: SlackReplies
+	@ObservedObject var clock: MenuClock
+
+	var body: some View {
+		HStack(spacing: 4) {
+			Text("Slack").cardTitle()
+			Spacer(minLength: 16)
+			if replies.isRefreshing { ProgressView().controlSize(.mini) }
+			RefreshButton(isLoading: replies.isRefreshing, updated: replies.updated, now: clock.now) {
+				Task { await replies.refresh() }
+			}
+		}
+		.cardHeader()
 	}
 }
 

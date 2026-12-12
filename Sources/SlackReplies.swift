@@ -145,7 +145,8 @@ final class SlackReplies: ObservableObject {
 	/// The ID of the workspace, for the link into the Slack app.
 	private var team: String?
 	private var users: (list: [String: Slack.User], date: Date)?
-	private var isRefreshing = false
+	/// An update runs, for the update button of the card.
+	@Published private(set) var isRefreshing = false
 	private var timer: Timer?
 
 	init(client: @escaping () async throws -> Slack, history: URL? = nil, historyPause: TimeInterval = SlackResponseTime.historyPause,

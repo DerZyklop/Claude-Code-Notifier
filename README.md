@@ -209,7 +209,7 @@ Claude never gets `SENTRY_AUTH_TOKEN`.
 
 Right of the card of the Slack response time, a card shows the limits of your Claude accounts. The two cards are side
 by side: the response time has 70 % of the width, the usage 30 %. The usage card is narrow there: its header has only
-»Usage« and the update button, and the tooltip of »Usage« names the time of the last update. A row has no »VS Code« tag,
+»Usage« and the update button, and the tooltip of the button names the time of the last update. A row has no »VS Code« tag,
 and its reset time is short, for example »8d«. Without `SLACK_USER_TOKEN`, the usage card has the full width and all its
 parts. The card shows only the
 account that the VS Code sessions use. With more accounts, its last line is a gray hint, for example »2 more ›«. Hold
