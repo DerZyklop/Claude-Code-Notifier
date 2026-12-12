@@ -42,7 +42,7 @@ enum SlackResponseTime {
 	}
 
 	/// What a column of the chart shows.
-	enum Grain: Equatable {
+	enum Grain: String, Equatable {
 		case week, month
 
 		var unit: Calendar.Component { self == .week ? .weekOfYear : .month }

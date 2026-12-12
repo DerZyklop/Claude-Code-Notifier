@@ -11,17 +11,31 @@ struct SlackResponseCard: View {
 	let now: Date
 	/// The card is a box of ``StatsPair``.
 	var inPair = false
+	@State private var isHovered = false
+	/// The raw value of the ``SlackResponseTime/Grain`` that the user chose, or an empty text without a choice.
+	@AppStorage(Self.grainKey) private var storedGrain = ""
+	@State private var isOnGrainButton = false
 
 	static let title = "Slack response time"
 	/// The texts of the header differ in their height.
 	static let headerHeight: CGFloat = 14
+	static let grainKey = "slackResponseGrain"
 
 	var body: some View {
 		let times = replies.responseTimes
+		let choice = SlackResponseTime.Grain(rawValue: storedGrain)
+		let grain = SlackResponseChart.grain(weeks: SlackResponseTime.count(times, by: .week, now: now, calendar: replies.calendar), choice: choice)
 		VStack(spacing: 0) {
-			HStack(spacing: 4) {
+			HStack(spacing: 6) {
 				Text(Self.title).cardTitle().menuTooltip(Self.titleTooltip)
-				Spacer(minLength: 16)
+				Spacer(minLength: 4)
+				Button { storedGrain = Self.other(grain).rawValue } label: {
+					Text(Self.grainLabel(grain)).underline(isOnGrainButton).contentShape(Rectangle())
+				}
+				.buttonStyle(.plain)
+				.foregroundStyle(isOnGrainButton ? .primary : .secondary)
+				.onHover { isOnGrainButton = $0 }
+				.menuTooltip(Self.grainTooltip(grain), alignment: .trailing)
 				Text(Self.summary(times, now: now, calendar: replies.calendar))
 					.monospacedDigit()
 					.foregroundStyle(.secondary)
@@ -30,18 +44,32 @@ struct SlackResponseCard: View {
 			.lineLimit(1)
 			.frame(height: Self.headerHeight)
 			.cardHeader()
-			SlackResponseChart(times: times, now: now, calendar: replies.calendar)
+			SlackResponseChart(times: times, now: now, calendar: replies.calendar, choice: choice, showsRating: isHovered)
 				.padding(.horizontal, 6)
 				.padding(.bottom, 2)
 		}
 		.menuCard(inPair: inPair)
+		.onHover { isHovered = $0 }
+	}
+
+	/// The text of the button that changes what a column is: it names what a column is now.
+	static func grainLabel(_ grain: SlackResponseTime.Grain) -> String {
+		grain == .week ? "weeks" : "months"
+	}
+
+	static func grainTooltip(_ grain: SlackResponseTime.Grain) -> String {
+		"Each column is a \(grain.rawValue). Click to show \(grainLabel(other(grain)))."
+	}
+
+	static func other(_ grain: SlackResponseTime.Grain) -> SlackResponseTime.Grain {
+		grain == .week ? .month : .week
 	}
 
 	/// What the chart counts, with the core hours, e.g. »10:30–17:00«.
 	static var titleTooltip: String {
 		let clock = { (minute: Int) in String(format: "%d:%02d", minute / 60, minute % 60) }
 		let day = SlackResponseChart.number(SlackResponseTime.coreDay / 3600)
-		return "How long a person waits in Slack for your reply or your reaction. Each column is the median of a week, or of a month when the chart has more than \(SlackResponseChart.capacity) weeks. "
+		return "How long a person waits in Slack for your reply or your reaction. Each column is the median of a week or of a month. "
 			+ "Only the core hours \(clock(SlackResponseTime.coreStartMinute))–\(clock(SlackResponseTime.coreEndMinute)) of Monday to Friday count, "
 			+ "so 1 d is \(day) h."
 	}
@@ -71,8 +99,8 @@ struct SlackResponseCard: View {
 }
 
 /// The columns of ``SlackResponseCard``: the time on the y axis, the weeks on the x axis. The chart shows all weeks
-/// from the first wait on. More weeks than fit show as months, see ``grain(weeks:)``. On hover, a column names its
-/// values.
+/// from the first wait on. More weeks than fit show as months, see ``grain(weeks:choice:)``. On hover, a column names its
+/// values. While the pointer is on the card, each column has the color of its ``Rating``.
 struct SlackResponseChart: View {
 	typealias Period = SlackResponseTime.Period
 	typealias Grain = SlackResponseTime.Grain
@@ -81,6 +109,32 @@ struct SlackResponseChart: View {
 	let now: Date
 	/// The calendar of the weeks and the months in ``times``.
 	var calendar: Calendar = .current
+	/// What a column is, or `nil` without a choice of the user.
+	var choice: Grain?
+	/// The columns have the colors of their ratings.
+	var showsRating = false
+
+	/// How good the median of a column is.
+	enum Rating: Equatable {
+		case good, medium, bad
+
+		/// A median up to this wait is good, and up to twice this wait medium.
+		static let goodLimit: TimeInterval = 3600
+
+		init(median: TimeInterval) {
+			self = median <= Self.goodLimit ? .good : median <= 2 * Self.goodLimit ? .medium : .bad
+		}
+
+		/// Bootstrap 4 success, warning and danger.
+		var color: Color {
+			switch self {
+				case .good: Color(red: 0x28 / 255, green: 0xa7 / 255, blue: 0x45 / 255)
+				case .medium: Color(red: 0xff / 255, green: 0xc1 / 255, blue: 0x07 / 255)
+				case .bad: Color(red: 0xdc / 255, green: 0x35 / 255, blue: 0x45 / 255)
+			}
+		}
+	}
+
 	/// The y axis: three lines at `step`, two steps and three steps.
 	struct Scale: Equatable {
 		var step: TimeInterval
@@ -107,6 +161,8 @@ struct SlackResponseChart: View {
 		var fraction: Double?
 		/// The median is above the scale: the column has a break mark.
 		var isCut: Bool
+		/// The rating of the median, or `nil` without a wait.
+		var rating: Rating?
 		var tooltip: String
 	}
 
@@ -175,7 +231,7 @@ struct SlackResponseChart: View {
 	var body: some View {
 		GeometryReader { geometry in
 			let width = max(geometry.size.width - Self.gutter - Self.gutterGap, 1)
-			let model = Self.model(times, width: width, now: now, calendar: calendar)
+			let model = Self.model(times, width: width, now: now, calendar: calendar, choice: choice)
 			HStack(alignment: .top, spacing: Self.gutterGap) {
 				ticks(model.scale, prefix: model.prefix)
 				plot(model, width: width)
@@ -239,14 +295,15 @@ struct SlackResponseChart: View {
 	private func mark(_ column: Column, width: CGFloat) -> some View {
 		if let fraction = column.fraction {
 			let radius = min(3, width / 2)
+			let color = showsRating ? column.rating?.color ?? Self.columnColor : Self.columnColor
 			VStack(spacing: Self.cutGap) {
 				if column.isCut {
 					UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius)
-						.fill(Self.columnColor)
+						.fill(color)
 						.frame(width: width, height: Self.cutHeight)
 				}
 				UnevenRoundedRectangle(topLeadingRadius: column.isCut ? 0 : radius, topTrailingRadius: column.isCut ? 0 : radius)
-					.fill(Self.columnColor)
+					.fill(color)
 					.frame(width: width, height: max(Self.minColumnHeight, Self.plotHeight * fraction))
 			}
 		} else {
@@ -275,8 +332,8 @@ struct SlackResponseChart: View {
 	// MARK: - Rules
 
 	/// All that the chart draws in a plot of `width`.
-	static func model(_ times: SlackResponseTime.Times, width: CGFloat, now: Date, calendar: Calendar) -> Model {
-		let grain = grain(weeks: SlackResponseTime.count(times, by: .week, now: now, calendar: calendar))
+	static func model(_ times: SlackResponseTime.Times, width: CGFloat, now: Date, calendar: Calendar, choice: Grain? = nil) -> Model {
+		let grain = grain(weeks: SlackResponseTime.count(times, by: .week, now: now, calendar: calendar), choice: choice)
 		let periods = SlackResponseTime.periods(times, by: grain, now: now, calendar: calendar, limit: capacity)
 		let layout = layout(grain, count: periods.count, width: width)
 		let scale = scale(for: periods.compactMap(\.median))
@@ -285,10 +342,11 @@ struct SlackResponseChart: View {
 			prefix: periods.isEmpty ? nil : axisPrefix(grain, slot: layout.slot))
 	}
 
-	/// What a column is: a week, or a month when the chart has more weeks than columns, see ``capacity``. So the
-	/// columns do not change from months to weeks when the menu is wider. Of more months, only the newest show.
-	static func grain(weeks: Int) -> Grain {
-		weeks <= capacity ? .week : .month
+	/// What a column is: `choice`, the choice of the user. Without a choice, a week, or a month when the chart has more
+	/// weeks than columns, see ``capacity``. So the columns do not change from months to weeks when the menu is wider.
+	/// Of more weeks or months than fit, only the newest show.
+	static func grain(weeks: Int, choice: Grain? = nil) -> Grain {
+		choice ?? (weeks <= capacity ? .week : .month)
 	}
 
 	/// The widths of `count` columns in a plot of `width`.
@@ -315,6 +373,7 @@ struct SlackResponseChart: View {
 	static func columns(_ periods: [Period], grain: Grain, scale: Scale, now: Date, calendar: Calendar) -> [Column] {
 		zip(periods, titles(of: periods.map(\.date), grain: grain, now: now, calendar: calendar)).map { period, title in
 			Column(fraction: period.median.map { min($0 / scale.upper, 1) }, isCut: (period.median ?? 0) > scale.upper,
+				rating: period.median.map(Rating.init(median:)),
 				tooltip: tooltip(period, title: title))
 		}
 	}

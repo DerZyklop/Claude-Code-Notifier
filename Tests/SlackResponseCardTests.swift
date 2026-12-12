@@ -61,11 +61,32 @@ private let scales: [(Double, Double)] = [(42, 20), (60, 20), (61, 30), (150, 60
 		#expect(model(weeks: 55).layout.grain == .week)
 	}
 
+	@Test func aColumnHasTheRatingOfItsMedian() {
+		#expect(Chart.Rating(median: 60) == .good)
+		#expect(Chart.Rating(median: 3600) == .good)
+		#expect(Chart.Rating(median: 3600 + 1) == .medium)
+		#expect(Chart.Rating(median: 2 * 3600) == .medium)
+		#expect(Chart.Rating(median: 2 * 3600 + 1) == .bad)
+	}
+
 	@Test func moreWeeksThanFitShowAsMonths() {
 		#expect(Chart.grain(weeks: 55) == .week)
 		#expect(Chart.grain(weeks: 56) == .month)
 		// 56 weeks from 2027-01-11 on end in January 2028.
 		#expect(model(weeks: 56).layout == Chart.Layout(grain: .month, count: 13, slot: 16, column: 14))
+	}
+
+	@Test func theChoiceOfTheUserSetsWhatAColumnIs() {
+		#expect(Chart.grain(weeks: 13, choice: .month) == .month)
+		#expect(Chart.grain(weeks: 56, choice: .week) == .week)
+		let (first, count) = (11, 13)
+		let now = at(first + 7 * (count - 1), 12)
+		let months = Chart.model(times(Array(repeating: 30, count: count)), width: 220, now: now, calendar: utcCalendar, choice: .month)
+		// 13 weeks from 2027-01-11 on end in April.
+		#expect(months.layout.grain == .month)
+		#expect(months.columns.count == 4)
+		#expect(SlackResponseCard.grainLabel(.week) == "weeks")
+		#expect(SlackResponseCard.grainTooltip(.month) == "Each column is a month. Click to show weeks.")
 	}
 
 	@Test func ofMoreMonthsThanFitOnlyTheNewestShow() {
@@ -360,7 +381,7 @@ private let scales: [(Double, Double)] = [(42, 20), (60, 20), (61, 30), (150, 60
 
 	@Test func theTooltipOfTheTitleNamesTheCoreHours() {
 		#expect(SlackResponseCard.titleTooltip.contains("10:30–17:00"))
-		#expect(SlackResponseCard.titleTooltip.contains("a week, or of a month when the chart has more than 55 weeks."))
+		#expect(SlackResponseCard.titleTooltip.contains("the median of a week or of a month."))
 		#expect(SlackResponseCard.titleTooltip.hasSuffix("so 1 d is 6.5 h."))
 	}
 }
