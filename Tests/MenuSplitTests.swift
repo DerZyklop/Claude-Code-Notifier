@@ -67,7 +67,7 @@ import Testing
 	@Test func theRowsThatStayCanBeInALaterGroup() {
 		// The first group has five rows. The row that needs the user is in the second group.
 		let (one, two) = (sessions(5, "/x/one", prefix: "a"), sessions(1, "/x/two", prefix: "b"))
-		let parts = SessionCard.parts(sessions: one + two, order: ["one", "two"])
+		let parts = SessionCard.parts(sessions: one + two)
 		let first = Set((two + one.prefix(4)).map(\.id))
 		let short = MenuSplit.short(parts, max: MenuSplit.maxSessions) { $0.session.map { first.contains($0.id) } == true }
 		#expect(short.map(\.content) == [.header, .headline(project: "one", isFirst: true)]
@@ -85,7 +85,7 @@ import Testing
 		// No row of the first group stays.
 		let (one, two) = (sessions(2, "/x/one", prefix: "a"), sessions(5, "/x/two", prefix: "b"))
 		let keeps = { (part: SessionCard.Part) in part.session?.project == "two" }
-		let short = MenuSplit.short(SessionCard.parts(sessions: one + two, order: ["one", "two"]), max: MenuSplit.maxSessions, keeps: keeps)
+		let short = MenuSplit.short(SessionCard.parts(sessions: one + two), max: MenuSplit.maxSessions, keeps: keeps)
 		#expect(Array(short.prefix(3)) == [
 			.init(content: .header),
 			.init(content: .headline(project: "two", isFirst: true)),
@@ -94,20 +94,20 @@ import Testing
 		#expect(short.last == .init(content: .more(2), isLast: true))
 		// Below a running report, the headline also takes the line above the first headline.
 		let running: [(title: String, started: Date?)] = [("DiDi", nil)]
-		let below = MenuSplit.short(SessionCard.parts(sessions: one + two, order: ["one", "two"], running: running), max: MenuSplit.maxSessions, keeps: keeps)
+		let below = MenuSplit.short(SessionCard.parts(sessions: one + two, running: running), max: MenuSplit.maxSessions, keeps: keeps)
 		#expect(Array(below.prefix(3)) == [
 			.init(content: .header),
 			.init(content: .report(title: "DiDi", started: nil)),
 			.init(content: .headline(project: "two", isFirst: false), hasDivider: true),
 		])
 		// A first headline that stays keeps its place, and the second headline does not change.
-		let both = MenuSplit.short(SessionCard.parts(sessions: one + two, order: ["one", "two"]), max: MenuSplit.maxSessions)
+		let both = MenuSplit.short(SessionCard.parts(sessions: one + two), max: MenuSplit.maxSessions)
 		#expect(both.filter(\.isHeadline) == [.init(content: .headline(project: "one", isFirst: true)), .init(content: .headline(project: "two", isFirst: false))])
 	}
 
 	@Test func aLimitOfZeroLetsTheRuleDecide() {
 		let (one, two) = (sessions(2, "/x/one", prefix: "a"), sessions(2, "/x/two", prefix: "b"))
-		let parts = SessionCard.parts(sessions: one + two, order: ["one", "two"])
+		let parts = SessionCard.parts(sessions: one + two)
 		// Four rows fit the limit of the card, and the rule still takes rows away.
 		let short = MenuSplit.short(parts, max: 0) { $0.session?.id != "a0" && $0.session?.id != "b1" }
 		#expect(short.compactMap(\.session?.id) == ["a1", "b0"])

@@ -266,12 +266,8 @@ final class SessionStore: ObservableObject {
 			let ongoing = silences.filter { id, silence in sessions[id].map { $0.shownState == silence.mark } ?? true }
 			if ongoing.count != silences.count { silences = ongoing }
 			updateLetters()
-			projectOrder = Self.projectOrder(keeping: projectOrder, for: sessions.values)
 		}
 	}
-	/// The order of the projects on the card. When the app starts, the last used project is first. A project keeps its
-	/// place, and a new project comes last.
-	private(set) var projectOrder: [String] = []
 	/// The sessions that the user removed from the card, with their shown state at that time. A session comes back
 	/// when its shown state changes.
 	@Published private(set) var hiddenStates: [String: SessionState] = [:] {
@@ -305,7 +301,6 @@ final class SessionStore: ObservableObject {
 		}
 		// Shows the sessions that run already when the app starts.
 		checkSessions()
-		projectOrder = Self.projectOrder(keeping: [], for: sessions.values)
 	}
 
 	/// The sessions of the card, without the hidden ones. The important sessions come first, the one with the oldest
@@ -322,15 +317,6 @@ final class SessionStore: ObservableObject {
 		case (true, true): first.sortDate < second.sortDate
 		case (false, false): (first.shownState.listOrder, second.sortDate) < (second.shownState.listOrder, first.sortDate)
 		}
-	}
-
-	/// `old`, then the new projects of `sessions`, the last used one first.
-	static func projectOrder(keeping old: [String], for sessions: some Collection<Session>) -> [String] {
-		var order = old
-		for session in sessions.sorted(by: { $0.updated > $1.updated }) where !order.contains(session.project) {
-			order.append(session.project)
-		}
-		return order
 	}
 
 	/// The letters of `old` for the sessions that are still in `ids`. Each new session in `ids` gets the first free one of

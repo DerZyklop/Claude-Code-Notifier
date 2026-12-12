@@ -33,7 +33,7 @@ struct SessionCardFixture {
 
 	/// The parts of the card for the sessions of the store.
 	var parts: [SessionCard.Part] {
-		SessionCard.parts(sessions: store.sortedSessions, order: store.projectOrder, hasHidden: !store.hiddenStates.isEmpty)
+		SessionCard.parts(sessions: store.sortedSessions, hasHidden: !store.hiddenStates.isEmpty)
 	}
 }
 
@@ -122,51 +122,17 @@ private func cardSize(states: [SessionState], cwds: [String]? = nil) throws -> N
 		#expect(all.height > empty.height)
 	}
 
-	@Test func groupsKeepTheOrderOfTheirFirstSession() {
+	@Test func groupsHaveTheOrderOfTheAlphabet() {
 		let date = Date(timeIntervalSince1970: 1_000_000)
-		let folders: [(String, String?)] = [("a", "/x/one"), ("b", "/x/two"), ("c", "/y/one"), ("d", nil)]
-		let sessions = folders.map { id, cwd in
+		let folders: [(String, String?)] = [("a", "/x/two"), ("b", "/x/one"), ("c", "/y/two"), ("d", nil), ("e", "/x/Three")]
+		var sessions = folders.map { id, cwd in
 			Session(id: id, cwd: cwd, started: date, state: .working, updated: date)
 		}
-		let groups = SessionCard.groups(sessions)
-		#expect(groups.map(\.project) == ["one", "two", "Claude Code"])
-		#expect(groups.map { $0.sessions.map(\.id) } == [["a", "c"], ["b"], ["d"]])
-	}
-
-	@Test func groupsFollowTheProjectOrder() {
-		let date = Date(timeIntervalSince1970: 1_000_000)
-		let sessions = [("a", "/x/one"), ("b", "/x/two"), ("c", "/x/three")].map { id, cwd in
-			Session(id: id, cwd: cwd, started: date, state: .working, updated: date)
-		}
-		#expect(SessionCard.groups(sessions, order: ["two", "one"]).map(\.project) == ["two", "one", "three"])
-	}
-
-	@Test func groupWithAnImportantSessionComesFirst() {
-		let date = Date(timeIntervalSince1970: 1_000_000)
-		var sessions = [("a", "/x/one"), ("b", "/x/two")].map { id, cwd in
-			Session(id: id, cwd: cwd, started: date, state: .working, updated: date)
-		}
-		sessions[1].isImportant = true
-		#expect(SessionCard.groups(sessions, order: ["one", "two"]).map(\.project) == ["two", "one"])
-	}
-
-	@Test func groupWithTheOldestImportantSessionComesFirst() {
-		let date = Date(timeIntervalSince1970: 1_000_000)
-		var sessions = [("a", "/x/one", 0.0), ("b", "/x/two", 60.0), ("c", "/x/two", -60.0)].map { id, cwd, age in
-			Session(id: id, cwd: cwd, started: date, state: .yourTurn, updated: date.addingTimeInterval(-age))
-		}
+		// An important session does not move its group.
 		sessions[0].isImportant = true
-		sessions[1].isImportant = true
-		#expect(SessionCard.groups(sessions, order: ["one", "two"]).map(\.project) == ["two", "one"])
-	}
-
-	@Test func projectOrderKeepsOldProjectsAndAddsNewOnesLast() {
-		let date = Date(timeIntervalSince1970: 1_000_000)
-		let sessions = [("a", "/x/one", 1.0), ("b", "/x/two", 3.0), ("c", "/x/three", 2.0)].map { id, cwd, time in
-			Session(id: id, cwd: cwd, started: date, state: .working, updated: date.addingTimeInterval(time))
-		}
-		#expect(SessionStore.projectOrder(keeping: [], for: sessions) == ["two", "three", "one"])
-		#expect(SessionStore.projectOrder(keeping: ["one"], for: sessions) == ["one", "two", "three"])
+		let groups = SessionCard.groups(sessions)
+		#expect(groups.map(\.project) == ["Claude Code", "one", "Three", "two"])
+		#expect(groups.map { $0.sessions.map(\.id) } == [["d"], ["b"], ["e"], ["a", "c"]])
 	}
 
 	@Test func projectHeadlinesOnlyWithMoreThanOneProject() throws {

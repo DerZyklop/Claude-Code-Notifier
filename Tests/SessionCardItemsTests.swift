@@ -92,18 +92,18 @@ import Testing
 
 	@Test func theDefaultsGiveTheGroupedCardWithAHeader() {
 		let (a, b) = (session("a", "/x/one"), session("b", "/x/two"))
-		#expect(SessionCard.parts(sessions: [a, b], order: ["two"], running: [], hasHidden: false, hasHeader: true)
-			== SessionCard.parts(sessions: [a, b], order: ["two"]))
+		#expect(SessionCard.parts(sessions: [a, b], running: [], hasHidden: false, hasHeader: true)
+			== SessionCard.parts(sessions: [a, b]))
 		#expect(SessionCard.parts(sessions: [a, b]).first?.content == .header)
 	}
 
 	@Test func thePartsOfTheStoreMatchItsSessions() throws {
 		let fixture = try SessionCardFixture(states: [.working, .yourTurn, .asksYou], cwds: ["/tmp/one", "/tmp/two", "/tmp/one"])
 		let store = fixture.store
-		#expect(SessionCard.parts(of: store) == SessionCard.parts(sessions: store.sortedSessions, order: store.projectOrder))
+		#expect(SessionCard.parts(of: store) == SessionCard.parts(sessions: store.sortedSessions))
 		let running: [(title: String, started: Date?)] = [("DiDi", nil)]
 		#expect(SessionCard.parts(of: store, running: running, hasHeader: false)
-			== SessionCard.parts(sessions: store.sortedSessions, order: store.projectOrder, running: running, hasHeader: false))
+			== SessionCard.parts(sessions: store.sortedSessions, running: running, hasHeader: false))
 		// The text without sessions names the hidden ones.
 		for id in store.sessions.keys { store.hide(id) }
 		#expect(SessionCard.parts(of: store).map(\.content) == [.header, .empty(hasHidden: true)])
@@ -214,9 +214,9 @@ import Testing
 	// MARK: - Silent sessions
 
 	/// The short card of `sessions` in this order, with the silent sessions `silent`.
-	private func short(_ sessions: [Session], order: [String] = [], running: [(title: String, started: Date?)] = [], max: Int = MenuSplit.maxSessions,
+	private func short(_ sessions: [Session], running: [(title: String, started: Date?)] = [], max: Int = MenuSplit.maxSessions,
 		silent: Set<String>) -> [SessionCard.Part] {
-		SessionCard.short(SessionCard.parts(sessions: sessions, order: order, running: running), order: sessions, max: max) { silent.contains($0.id) }
+		SessionCard.short(SessionCard.parts(sessions: sessions, running: running), order: sessions, max: max) { silent.contains($0.id) }
 	}
 
 	@Test func aSilentSessionIsNotInTheShortCard() {
@@ -263,22 +263,22 @@ import Testing
 	@Test func aProjectWithOnlySilentSessionsLosesItsHeadline() {
 		let one = ["a", "b"].map { session($0, "/x/one") }
 		let two = ["c", "d"].map { session($0, "/x/two") }
-		let full = SessionCard.parts(sessions: one + two, order: ["one", "two"])
+		let full = SessionCard.parts(sessions: one + two)
 		#expect(full.filter(\.isHeadline).count == 2)
 		// The first project goes, so the headline of the second one takes its place below the header.
-		let first = short(one + two, order: ["one", "two"], silent: ["a", "b"])
+		let first = short(one + two, silent: ["a", "b"])
 		#expect(first.map(\.content) == [.header, .headline(project: "two", isFirst: true), .session(two[0]), .session(two[1]), .more(2)])
 		#expect(first.map(\.hasDivider) == [false, false, false, true, false])
 		// The last project goes.
-		let last = short(one + two, order: ["one", "two"], silent: ["c", "d"])
+		let last = short(one + two, silent: ["c", "d"])
 		#expect(last.map(\.content) == [.header, .headline(project: "one", isFirst: true), .session(one[0]), .session(one[1]), .more(2)])
 		// The first session of each project is silent: the rows below the headlines have no line.
-		let both = short(one + two, order: ["one", "two"], silent: ["a", "c"])
+		let both = short(one + two, silent: ["a", "c"])
 		#expect(both.map(\.content) == [.header, .headline(project: "one", isFirst: true), .session(one[1]),
 			.headline(project: "two", isFirst: false), .session(two[1]), .more(2)])
 		#expect(both.allSatisfy { !$0.hasDivider })
 		// Below a report, the headline that moves up has the line of the first headline.
-		let report = short(one + two, order: ["one", "two"], running: [("DiDi", nil)], silent: ["a", "b"])
+		let report = short(one + two, running: [("DiDi", nil)], silent: ["a", "b"])
 		#expect(report.map(\.content) == [.header, .report(title: "DiDi", started: nil), .headline(project: "two", isFirst: false),
 			.session(two[0]), .session(two[1]), .more(2)])
 		#expect(report.map(\.hasDivider) == [false, false, true, false, true, false])

@@ -77,17 +77,17 @@ struct SessionCard: View {
 		}
 	}
 
-	/// The parts of the card from the top: the header, the running reports, then the sessions by ``groups(_:order:)``.
+	/// The parts of the card from the top: the header, the running reports, then the sessions by ``groups(_:)``.
 	/// `running` has the title and the start of each running report.
 	/// - Parameter hasHeader: Without it, the first row is the top of the card.
-	static func parts(sessions: [Session], order: [String] = [], running: [(title: String, started: Date?)] = [],
+	static func parts(sessions: [Session], running: [(title: String, started: Date?)] = [],
 		hasHidden: Bool = false, hasHeader: Bool = true) -> [Part] {
 		var parts = hasHeader ? [Part(content: .header)] : []
 		for (index, report) in running.enumerated() {
 			parts.append(Part(content: .report(title: report.title, started: report.started), hasDivider: index > 0))
 		}
 		if sessions.isEmpty && running.isEmpty { parts.append(Part(content: .empty(hasHidden: hasHidden))) }
-		let groups = groups(sessions, order: order)
+		let groups = groups(sessions)
 		// The line between the reports and the sessions.
 		var needsDivider = !running.isEmpty
 		for group in groups {
@@ -105,10 +105,10 @@ struct SessionCard: View {
 		return parts
 	}
 
-	/// The parts of the card for the sessions of `store`, see ``parts(sessions:order:running:hasHidden:hasHeader:)``.
+	/// The parts of the card for the sessions of `store`, see ``parts(sessions:running:hasHidden:hasHeader:)``.
 	@MainActor
 	static func parts(of store: SessionStore, running: [(title: String, started: Date?)] = [], hasHeader: Bool = true) -> [Part] {
-		parts(sessions: store.sortedSessions, order: store.projectOrder, running: running, hasHidden: !store.hiddenStates.isEmpty,
+		parts(sessions: store.sortedSessions, running: running, hasHidden: !store.hiddenStates.isEmpty,
 			hasHeader: hasHeader)
 	}
 
@@ -211,10 +211,9 @@ struct SessionCard: View {
 		.cardHeader()
 	}
 
-	/// The sessions by ``Session/project``. The groups with an important session come first, the one with the oldest
-	/// change of an important session on top. Then the groups have the order of `order`, then the order of their first
-	/// session. Each group keeps the order of `sessions`.
-	static func groups(_ sessions: [Session], order: [String] = []) -> [(project: String, sessions: [Session])] {
+	/// The sessions by ``Session/project``, the groups in the order of the alphabet. Each group keeps the order of
+	/// `sessions`.
+	static func groups(_ sessions: [Session]) -> [(project: String, sessions: [Session])] {
 		var groups: [(project: String, sessions: [Session])] = []
 		for session in sessions {
 			if let index = groups.firstIndex(where: { $0.project == session.project }) {
@@ -223,14 +222,7 @@ struct SessionCard: View {
 				groups.append((session.project, [session]))
 			}
 		}
-		// The oldest change of an important session, or `distantFuture` for a group without one.
-		let pin = { (group: (project: String, sessions: [Session])) in
-			group.sessions.filter(\.isImportant).map(\.sortDate).min() ?? .distantFuture
-		}
-		let rank = { (project: String) in order.firstIndex(of: project) ?? order.count }
-		return groups.enumerated().sorted {
-			(pin($0.element), rank($0.element.project), $0.offset) < (pin($1.element), rank($1.element.project), $1.offset)
-		}.map(\.element)
+		return groups.sorted { $0.project.localizedStandardCompare($1.project) == .orderedAscending }
 	}
 
 	/// Small like the header. Below the header or a row, it gets more space above.
