@@ -128,35 +128,73 @@ struct SilenceTarget {
 	let unsilence: () -> Void
 }
 
-/// The bell of the row of a session or of a Slack conversation. It always has its place in the row, so the row does
-/// not change when the bell shows. A silent row shows the bell and the time until its silence ends. A silence without
-/// an end shows no time. While the pointer is on a row, its bell shows and is a button: a press opens the silence
-/// choices of the row, and a second press closes them, see ``SilenceMenu``.
+/// The icon at the start of a row of a session, of a Slack conversation or of a Sentry issue. All rows give it the
+/// same width, so that their titles line up. While the pointer is on the row, a bell takes the place of the icon, and
+/// the row keeps its size. A press opens the silence choices of the row, and a second press closes them, see
+/// ``SilenceMenu``.
+struct SilenceIcon<Icon: View>: View {
+	let kind: SilenceKind
+	/// The end of the silence of the row, or `nil` for a row that is not silent.
+	let end: Date?
+	/// Whether the bell shows now.
+	let isButton: Bool
+	/// The size of the bell, like the size of the icon.
+	var size: CGFloat = 17
+	/// The tooltip of the icon while the bell does not show.
+	var tooltip = ""
+	/// Opens or closes the silence choices of the row.
+	let toggle: () -> Void
+	@ViewBuilder let icon: Icon
+
+	var body: some View {
+		icon
+			.opacity(isButton ? 0 : 1)
+			.accessibilityHidden(isButton)
+			.frame(width: 22)
+			.overlay {
+				if isButton {
+					Image(systemName: "bell.slash")
+						.font(.system(size: size, weight: .semibold))
+						.fixedSize()
+						.accessibilityLabel(kind.headline)
+				}
+			}
+			.menuTooltip(isButton ? kind.bellTooltip(end: end, isButton: true) : tooltip)
+			// The button is always there: the row loses the pointer when its choices open, until the pointer moves again.
+			// A press at that time must not reach the row, which opens for a click.
+			.overlay { MenuPress(action: toggle) }
+	}
+}
+
+/// The bell of a silent row, with the time until its silence ends. A silence without an end shows no time. It always
+/// has its place in the row, so the row does not change when the bell shows. While the pointer is on the row, the
+/// bell is a button like the icon of the row, see ``SilenceIcon``.
 struct SilenceBell: View {
 	let kind: SilenceKind
 	/// The end of the silence of the row, or `nil` for a row that is not silent.
 	let end: Date?
 	let now: Date
-	/// Whether the bell is a button now.
+	/// Whether the pointer is on the row.
 	let isButton: Bool
 	/// Opens or closes the silence choices of the row.
 	let toggle: () -> Void
 
 	var body: some View {
+		let isButton = isButton && end != nil
 		HStack(spacing: 2) {
 			Image(systemName: "bell.slash")
-				.opacity(end != nil || isButton ? 1 : 0)
+				.opacity(end != nil ? 1 : 0)
 			if let end, end != .distantFuture { Text(SessionCard.countdown(to: end, now: now)).monospacedDigit() }
 		}
 		.foregroundStyle(isButton ? .primary : .secondary)
 		.fixedSize()
 		.accessibilityLabel(kind.headline)
-		.accessibilityHidden(end == nil && !isButton)
+		.accessibilityHidden(end == nil)
 		.menuTooltip(kind.bellTooltip(end: end, isButton: isButton), alignment: .trailing)
 		// The button covers the bell and its time, and it reaches a little beyond them. So the pointer hits it with ease.
-		// It is always there: the row loses the pointer when its choices open, until the pointer moves again. A press
-		// at that time must not reach the row, which opens for a click.
-		.overlay { MenuPress(action: toggle).padding(-4) }
+		// It is there for each silent row: the row loses the pointer when its choices open, until the pointer moves again.
+		// A press at that time must not reach the row, which opens for a click.
+		.overlay { if end != nil { MenuPress(action: toggle).padding(-4) } }
 	}
 }
 

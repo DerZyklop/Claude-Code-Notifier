@@ -407,7 +407,7 @@ private struct BellRow {
 
 	/// The row as the content of `view`, which gets its place in the window. The clicks go to `log`.
 	static func content(log: ClickLog) -> some View {
-		SilenceBell(kind: .session, end: nil, now: Date(timeIntervalSince1970: 1_000_000), isButton: true) { log.toggles += 1 }
+		SilenceBell(kind: .session, end: .distantFuture, now: Date(timeIntervalSince1970: 1_000_000), isButton: true) { log.toggles += 1 }
 			.padding(padding)
 			.contentShape(Rectangle())
 			.onTapGesture { log.opens += 1 }

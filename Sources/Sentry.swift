@@ -466,8 +466,8 @@ struct SentryCard: View {
 }
 
 /// One issue in the Sentry card: a dot in the color of its level, its title, then its events and its users, each in a column of its own. The pointer highlights the row like the
-/// row of a session, see ``SwiftUICore/View/cardRow(isHighlighted:)``. A silent issue is gray. On hover, the bell
-/// opens the silence choices of the issue, see ``SilenceBell``.
+/// row of a session, see ``SwiftUICore/View/cardRow(isHighlighted:)``. A silent issue is gray. On hover, a bell takes
+/// the place of the dot and opens the silence choices of the issue, see ``SilenceIcon``.
 struct SentryRow: View {
 	let issue: Sentry.Issue
 	/// The end of the silence of the issue, or `nil` when it is not silent.
@@ -481,11 +481,12 @@ struct SentryRow: View {
 
 	var body: some View {
 		HStack(spacing: 8) {
-			Circle()
-				.fill(issue.level.color)
-				.frame(width: 6, height: 6)
-				.opacity(silenceEnd == nil ? 1 : 0.5)
-				.menuTooltip(issue.level.name)
+			SilenceIcon(kind: .sentry, end: silenceEnd, isButton: isHovered, size: 13, tooltip: issue.level.name, toggle: silence) {
+				Circle()
+					.fill(issue.level.color)
+					.frame(width: 6, height: 6)
+					.opacity(silenceEnd == nil ? 1 : 0.5)
+			}
 			Text(issue.title)
 				.cardRowTitle()
 				.opacity(silenceEnd == nil ? 1 : 0.5)

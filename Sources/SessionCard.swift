@@ -11,7 +11,7 @@ final class MenuClock: ObservableObject {
 }
 
 /// The sessions in the menu: a bordered card with a header and one row per session. The header names the status of
-/// the app on the right. With sessions of more than one project, a subheadline names the project above its sessions. On hover, a button in place of the state icon removes the session from the card, see ``SessionStore/hide(_:)``, and a check box at the end of the row marks the session as important, see ``Session/holdsRing``. The check box of an important session always shows. A click on a row opens the chat of the session in VS Code, and silences an important session or a session that asks you for a time, see ``SessionStore/silence(_:for:)``. A right-click on a row opens a submenu with the silence choices of the session, see ``SilenceMenu``. On hover, the bell of the row opens them too, see ``SilenceBell``. Each row has a wave between its texts, see ``RowWave``: green while the session works, purple for a report, else still.
+/// the app on the right. With sessions of more than one project, a subheadline names the project above its sessions. On hover, a check box at the end of the row marks the session as important, see ``Session/holdsRing``. The check box of an important session always shows. A click on a row opens the chat of the session in VS Code, and silences an important session or a session that asks you for a time, see ``SessionStore/silence(_:for:)``. A right-click on a row opens a submenu with the silence choices of the session, see ``SilenceMenu``. On hover, a bell takes the place of the state icon and opens them too, see ``SilenceIcon``. Each row has a wave between its texts, see ``RowWave``: green while the session works, purple for a report, else still.
 /// The card is a stack of menu items, one for each ``Part``, so that the arrow keys reach each session, see
 /// ``SessionCardItems``. This view shows the part at one place of the stack. A card with more sessions than
 /// ``MenuSplit/maxSessions``, or with a silent session, is one view with the sessions that need you most and are not
@@ -247,9 +247,7 @@ struct SessionCard: View {
 	private func row(_ session: Session) -> some View {
 		HStack(alignment: .center, spacing: 8) {
 			// Not while the arrow keys highlight another item.
-			if isHovered && isHighlighted {
-				hideButton(session)
-			} else {
+			SilenceIcon(kind: .session, end: model.silenceEnds[session.id], isButton: isHovered && isHighlighted, toggle: { silence(session) }) {
 				stateIcon(session)
 			}
 			// The name gets its room before the wave, and is the only part of the row that gets shorter.
@@ -258,8 +256,9 @@ struct SessionCard: View {
 				.cardRowTitle()
 			wave(color: session.shownState == .working ? Spinner.color : nil)
 			if !session.agents.isEmpty { agentCount(session.agents.count) }
-			SilenceBell(kind: .session, end: model.silenceEnds[session.id], now: clock.now, isButton: isHovered && isHighlighted) {
-				silence(session)
+			// Only a silent session shows the bell and the time until its silence ends here.
+			if let end = model.silenceEnds[session.id] {
+				SilenceBell(kind: .session, end: end, now: clock.now, isButton: isHovered && isHighlighted) { silence(session) }
 			}
 			Text(Self.elapsed(from: session.interacted ?? session.started, to: clock.now))
 				.monospacedDigit()
@@ -333,20 +332,6 @@ struct SessionCard: View {
 		.foregroundStyle(.secondary)
 		.fixedSize()
 		.help(count == 1 ? "1 subagent runs" : "\(count) subagents run")
-	}
-
-	/// Takes the place of the state icon while the pointer is on the highlighted item, with the same size.
-	private func hideButton(_ session: Session) -> some View {
-		Button {
-			hide(session)
-		} label: {
-			Image(systemName: "xmark.circle.fill")
-				.rowIcon()
-				.foregroundStyle(.red)
-				.contentShape(Rectangle())
-		}
-		.buttonStyle(.plain)
-		.help("Remove from the list until the state changes (now: \(session.stateTitle))")
 	}
 
 	/// The check box of an important session, at the end of the row. Each row keeps its place, so the bell and the time
