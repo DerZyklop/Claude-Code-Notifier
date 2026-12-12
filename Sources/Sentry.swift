@@ -48,6 +48,8 @@ struct Sentry {
 		var events: Int?
 		/// The count of the users with an event in the period of the filter.
 		var users: Int?
+		/// The time of the newest event, as Sentry gives it. Empty without it.
+		var lastSeen = ""
 	}
 
 	/// The level of an issue, for the color of its dot. The cases are in the order of their urgency, the most urgent
@@ -205,7 +207,7 @@ struct Sentry {
 		guard let url = link.url else { return nil }
 		let title = (json["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? json["shortId"] as? String ?? id
 		return Issue(id: id, shortID: json["shortId"] as? String ?? "", title: title, url: url, level: Level(json["level"] as? String),
-			events: Self.number(json["count"]), users: Self.number(json["userCount"]))
+			events: Self.number(json["count"]), users: Self.number(json["userCount"]), lastSeen: json["lastSeen"] as? String ?? "")
 	}
 
 	/// A count of the answer. Sentry gives the count of the events as a text.
@@ -224,6 +226,7 @@ struct Sentry {
 
 /// The count and the first issues of the Sentry filter, for its card in the menu, see ``SentryCard``. The menu updates
 /// them when it opens. Without ``Sentry/urlVariable`` or ``Sentry/tokenVariable``, the card names the missing variable.
+/// A silent issue stays in the card and does not count for the dot of the menu bar, see ``silence(_:for:)``.
 @MainActor
 final class SentryIssues: ObservableObject {
 	static let shared = SentryIssues(client: { try Sentry(environment: await Report.didi.loginEnvironment(Sentry.variables), get: Sentry.live) })
@@ -232,9 +235,9 @@ final class SentryIssues: ObservableObject {
 	/// The app updates the issues this often, so that the dot of the menu bar stays current.
 	static let interval: TimeInterval = 5 * 60
 
-	/// The most urgent level of the issues of the card, `nil` without issues or without a list.
+	/// The most urgent level of the issues of the card that are not silent, `nil` without such issues or without a list.
 	var mostUrgent: Sentry.Level? {
-		if case .list(let list) = state { Sentry.Level.mostUrgent(of: list.issues) } else { nil }
+		if case .list(let list) = state { Sentry.Level.mostUrgent(of: list.issues.filter { silenceEnd(of: $0) == nil }) } else { nil }
 	}
 
 	private var timer: Timer?
@@ -260,12 +263,62 @@ final class SentryIssues: ObservableObject {
 	private(set) var updated: Date?
 
 	private let client: () async throws -> Sentry
+	private let defaults: UserDefaults
 	private let now: () -> Date
 	@Published private(set) var isRefreshing = false
 
-	init(client: @escaping () async throws -> Sentry, now: @escaping () -> Date = Date.init) {
+	init(client: @escaping () async throws -> Sentry, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
 		self.client = client
+		self.defaults = defaults
 		self.now = now
+		silences = SilenceStorage.load(SettingsKey.sentrySilences, from: defaults, at: now())
+		for id in silences.keys { endSilenceInTime(id) }
+	}
+
+	/// The silent issues, by their ID, see ``silence(_:for:)``. The mark of a silence is the time of the newest event
+	/// of its issue. They stay when the app restarts.
+	@Published private(set) var silences: [String: Silence<String>] = [:] {
+		didSet { SilenceStorage.store(silences, as: SettingsKey.sentrySilences, in: defaults) }
+	}
+
+	/// Silences the issue for `duration` seconds: it is gray in the card and does not count for the dot of the menu
+	/// bar. A new silence replaces the old one. With an infinite `duration`, a new event of the issue ends the silence.
+	/// A new event does not end a silence with a time.
+	func silence(_ issue: Sentry.Issue, for duration: TimeInterval) {
+		silences[issue.id] = Silence(mark: issue.lastSeen, for: duration, from: now())
+		endSilenceInTime(issue.id)
+	}
+
+	/// Ends the silence of the issue, see ``silence(_:for:)``.
+	func unsilence(_ issue: Sentry.Issue) {
+		silences[issue.id] = nil
+	}
+
+	/// The end of the silence of the issue, or `nil` when it is not silent.
+	func silenceEnd(of issue: Sentry.Issue) -> Date? {
+		guard let silence = silences[issue.id], Self.holds(silence, for: issue), silence.end > now() else { return nil }
+		return silence.end
+	}
+
+	/// Whether the silence still holds for the issue: it has a time, or the issue has no event newer than the mark.
+	private static func holds(_ silence: Silence<String>, for issue: Sentry.Issue) -> Bool {
+		silence.end != .distantFuture || silence.mark == issue.lastSeen
+	}
+
+	/// What the row of the issue silences: this issue only.
+	func silenceTarget(for issue: Sentry.Issue) -> SilenceTarget {
+		SilenceTarget(kind: .sentry, end: silenceEnd(of: issue), silence: { [weak self] in self?.silence(issue, for: $0) },
+			unsilence: { [weak self] in self?.unsilence(issue) })
+	}
+
+	/// Ends the silence of the issue at its end, while no new silence replaces it.
+	private func endSilenceInTime(_ id: String) {
+		guard let silence = silences[id] else { return }
+		let end = silence.end
+		silence.atEnd(from: now()) { [weak self] in
+			guard let self, self.silences[id]?.end == end else { return }
+			self.silences[id] = nil
+		}
 	}
 
 	func refreshIfStale() {
@@ -289,6 +342,11 @@ final class SentryIssues: ObservableObject {
 			new = .failure((error as? Sentry.Failure)?.description ?? error.localizedDescription)
 		}
 		if state != new { state = new }
+		if case .list(let list) = new {
+			// A silence without a time ends with a new event of its issue.
+			let ongoing = silences.filter { id, silence in list.issues.first { $0.id == id }.map { Self.holds(silence, for: $0) } ?? true }
+			if ongoing.count != silences.count { silences = ongoing }
+		}
 		updated = now()
 	}
 }
@@ -297,12 +355,15 @@ final class SentryIssues: ObservableObject {
 /// of the filter, e.g. »12 issues«, and one ``SentryRow`` for each of the ``Sentry/shownIssues`` issues with the most
 /// events. A click on a row
 /// opens its issue in the browser. A click on another place of the card opens the issue list. With more issues, the
-/// last line names the count of the others. The card has ``lines(of:)`` lines below its header.
+/// last line names the count of the others. The card has ``lines(of:)`` lines below its header. A silent issue is
+/// gray and shows a bell with the time until its silence ends, see ``SentryIssues/silence(_:for:)``.
 struct SentryCard: View {
 	@ObservedObject var issues: SentryIssues
 	@ObservedObject var clock: MenuClock
 	/// Opens the issue list, or the page of one issue.
 	var open: (URL) -> Void = { _ in }
+	/// Opens or closes the silence choices of the issue, for the bell of its row.
+	var silence: (Sentry.Issue) -> Void = { _ in }
 
 	var body: some View {
 		VStack(spacing: 0) {
@@ -347,7 +408,8 @@ struct SentryCard: View {
 			if list.issues.isEmpty { Text(Self.noIssues).cardText() }
 			ForEach(Array(list.issues.enumerated()), id: \.element.id) { index, issue in
 				if index > 0 { Divider().padding(.horizontal, 6) }
-				SentryRow(issue: issue) { open(issue.url) }
+				SentryRow(issue: issue, silenceEnd: issues.silenceEnd(of: issue), now: clock.now, open: { open(issue.url) },
+					silence: { silence(issue) })
 			}
 			if let more = Self.moreText(of: list) {
 				Text(more)
@@ -404,11 +466,17 @@ struct SentryCard: View {
 }
 
 /// One issue in the Sentry card: a dot in the color of its level, its title, then its events and its users, each in a column of its own. The pointer highlights the row like the
-/// row of a session, see ``SwiftUICore/View/cardRow(isHighlighted:)``.
+/// row of a session, see ``SwiftUICore/View/cardRow(isHighlighted:)``. A silent issue is gray. On hover, the bell
+/// opens the silence choices of the issue, see ``SilenceBell``.
 struct SentryRow: View {
 	let issue: Sentry.Issue
+	/// The end of the silence of the issue, or `nil` when it is not silent.
+	var silenceEnd: Date?
+	var now = Date()
 	/// Opens the page of the issue.
 	var open: () -> Void = {}
+	/// Opens or closes the silence choices of the issue, for the bell.
+	var silence: () -> Void = {}
 	@State private var isHovered = false
 
 	var body: some View {
@@ -416,9 +484,11 @@ struct SentryRow: View {
 			Circle()
 				.fill(issue.level.color)
 				.frame(width: 6, height: 6)
+				.opacity(silenceEnd == nil ? 1 : 0.5)
 				.menuTooltip(issue.level.name)
 			Text(issue.title)
 				.cardRowTitle()
+				.opacity(silenceEnd == nil ? 1 : 0.5)
 				.menuTooltip(SentryCard.tooltip(of: issue))
 			Spacer(minLength: 0)
 			HStack(spacing: 8) {
@@ -429,6 +499,8 @@ struct SentryRow: View {
 			.monospacedDigit()
 			.foregroundStyle(.secondary)
 			.menuTooltip("In the period of the filter", alignment: .trailing)
+			SilenceBell(kind: .sentry, end: silenceEnd, now: now, isButton: isHovered, toggle: silence)
+				.font(.system(size: NSFont.smallSystemFontSize))
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.cardRow(isHighlighted: isHovered)

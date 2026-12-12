@@ -458,8 +458,8 @@ private func show(_ items: [NSMenuItem]) -> NSWindow {
 		fixture.items.silenceMenu.toggle(on: item)
 		let submenu = try #require(item.submenu)
 		#expect(submenu.items.map(\.title) == ["Silence This Session", "For 3 Minutes", "For 15 Minutes", "For 30 Minutes", "For 1 Hour",
-			"Tomorrow at 09:00", "Until Its State Changes"])
-		#expect(submenu.items.map(\.isEnabled) == [false, true, true, true, true, true, true])
+			"Tomorrow at 09:00", "Next Monday at 09:00", "Until Its State Changes"])
+		#expect(submenu.items.map(\.isEnabled) == [false, true, true, true, true, true, true, true])
 		// The card keeps its rows.
 		#expect(fixture.menu.items.count == 5)
 		fixture.items.silenceMenu.openChoices()
@@ -508,6 +508,9 @@ private func show(_ items: [NSMenuItem]) -> NSWindow {
 		let tomorrow = SilenceKind.tomorrowMorning(after: now, calendar: utcCalendar)
 		#expect(SilenceKind.session.text(end: tomorrow, calendar: utcCalendar).hasPrefix("Silent until "))
 		#expect(!SilenceKind.session.text(end: now, calendar: utcCalendar).contains("tomorrow"))
+		// A later end has its weekday: 1 800 000 000 is a Friday.
+		let monday = SilenceKind.nextMondayMorning(after: now, calendar: utcCalendar)
+		#expect(SilenceKind.session.text(end: monday, calendar: utcCalendar).hasPrefix("Silent until Monday at "))
 	}
 
 	@Test func theCountdownShowsMinutesAndSeconds() {

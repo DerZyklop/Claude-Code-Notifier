@@ -641,7 +641,7 @@ private struct BellRow {
 			silenceMenu.toggle(on: row)
 			let choices = try #require(row.submenu)
 			#expect(choices.items.map(\.title) == ["Silence This Conversation", "For 3 Minutes", "For 15 Minutes", "For 30 Minutes",
-				"For 1 Hour", "Tomorrow at 09:00", "Until a New Message Comes"])
+				"For 1 Hour", "Tomorrow at 09:00", "Next Monday at 09:00", "Until a New Message Comes"])
 			silenceMenu.choose(try #require(choices.items.first { $0.title == "For 15 Minutes" }))
 			#expect(replies.silenceEnd(of: item) != nil)
 			silenceMenu.openChoices()

@@ -650,6 +650,17 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		}
 	}
 
+	@Test func theMondayChoiceLastsUntilNineOnTheNextMonday() throws {
+		let time = Report.timestampFormatter(utcCalendar)
+		// A Saturday, a Sunday, and a Monday before and after 09:00.
+		for (now, end) in [("2026-12-12 17:30", "2026-12-14 09:00"), ("2026-12-13 23:50", "2026-12-14 09:00"),
+			("2026-12-14 08:00", "2026-12-21 09:00"), ("2026-12-14 10:00", "2026-12-21 09:00")] {
+			let start = try #require(time.date(from: now))
+			let choice = try #require(SilenceKind.session.choices(now: start, calendar: utcCalendar).first { $0.title == "Next Monday at 09:00" })
+			#expect(time.string(from: start.addingTimeInterval(choice.seconds)) == end)
+		}
+	}
+
 	@Test func theSilenceChoicesOfAConversationSilenceAndEndTheSilence() async throws {
 		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [dmMatch(0)], queries: Locked([])) }
 		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), calendar: utcCalendar)
@@ -664,7 +675,7 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		silenceMenu.toggle(on: row)
 		var submenu = try #require(row.submenu)
 		#expect(submenu.items.map(\.title) == ["Silence This Conversation", "For 3 Minutes", "For 15 Minutes", "For 30 Minutes", "For 1 Hour",
-			"Tomorrow at 09:00", "Until a New Message Comes"])
+			"Tomorrow at 09:00", "Next Monday at 09:00", "Until a New Message Comes"])
 		silenceMenu.choose(try #require(submenu.items.first { $0.title == "For 15 Minutes" }))
 		let end = try #require(replies.silenceEnd(of: waiting))
 		#expect(abs(end.timeIntervalSinceNow - 900) < 5)

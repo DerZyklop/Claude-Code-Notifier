@@ -78,6 +78,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	private let sentrySection = MenuSection()
 	/// The count of the lines of the Sentry card in the menu, see ``SentryCard/lines(of:)``.
 	private var sentryLines: Int?
+	/// The item of the Sentry card in the menu.
+	private var sentryItem: NSMenuItem?
 	/// The Slack rows of the open menu and of the flyout that have silence choices, with their conversations.
 	private var slackRows: [(item: NSMenuItem, waiting: SlackWaiting)] = []
 	private lazy var spinner = Spinner(button: statusItem.button!)
@@ -656,7 +658,31 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		let lines = SentryCard.lines(of: SentryIssues.shared.state)
 		guard lines != sentryLines else { return }
 		sentryLines = lines
-		sentrySection.replace(with: [cardItem(SentryCard(issues: .shared, clock: clock) { [weak self] in self?.openSentry($0) })])
+		if let sentryItem, silenceMenu.row === sentryItem { silenceMenu.remove() }
+		let hosting = NSHostingView(rootView: SentryCard(issues: .shared, clock: clock, open: { [weak self] in self?.openSentry($0) },
+			silence: { [weak self] in self?.toggleSilence(of: $0) }))
+		// Measured before `sizingOptions` is empty: then the view leaves its size to the menu and measures 0.
+		hosting.frame.size = hosting.fittingSize
+		hosting.sizingOptions = []
+		// The view takes the press on the bell of a row, see ``MenuItemKeyView``.
+		let view = MenuItemKeyView(content: hosting)
+		view.autoresizingMask = [.width]
+		// Only the bell of a row opens its silence choices. So a ⌃-click on the card does nothing.
+		view.rightClick = { _ in }
+		let item = viewItem(view)
+		sentryItem = item
+		sentrySection.replace(with: [item])
+	}
+
+	/// Opens or closes the silence choices of a row of the Sentry card, for its bell. The row has no item of its own.
+	/// So the item of the card has the choices as its submenu. Only an item with a submenu is enabled, so that the menu
+	/// opens the submenu.
+	private func toggleSilence(of issue: Sentry.Issue) {
+		guard let item = sentryItem else { return }
+		silenceMenu.toggle(on: item, rowID: issue.id, target: SentryIssues.shared.silenceTarget(for: issue)) { choices in
+			item.submenu = choices
+			item.isEnabled = choices != nil
+		}
 	}
 
 	/// Opens the issue list of the Sentry filter or one of its issues in the browser, and closes the menu.

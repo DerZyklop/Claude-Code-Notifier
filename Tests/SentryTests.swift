@@ -182,6 +182,74 @@ import Testing
 		#expect(issues.updated == Date(timeIntervalSince1970: 1_000))
 	}
 
+	/// A store whose list has one error and one warning. `lastSeen` is the time of the newest event of the error.
+	private static func silenceFixture(defaults: UserDefaults, lastSeen: Locked<String>, time: Locked<Date>) -> SentryIssues {
+		SentryIssues(client: {
+			try Sentry(environment: [Sentry.urlVariable: page, Sentry.tokenVariable: "t"]) { _ in
+				let body = #"[{"id": "1", "title": "Boom", "level": "error", "lastSeen": "\#(lastSeen.update { $0 })"}, {"id": "2", "title": "Hm", "level": "warning"}]"#
+				return Sentry.Answer(data: Data(body.utf8), status: 200, hits: "2")
+			}
+		}, defaults: defaults, now: { time.update { $0 } })
+	}
+
+	private static func shown(_ issues: SentryIssues) -> [Sentry.Issue] {
+		if case .list(let list) = issues.state { list.issues } else { [] }
+	}
+
+	@Test func aSilentIssueDoesNotCountForTheDotUntilItsSilenceEnds() async throws {
+		let (defaults, lastSeen, time) = (MemoryDefaults(), Locked("a"), Locked(Date(timeIntervalSince1970: 1_000)))
+		let issues = Self.silenceFixture(defaults: defaults, lastSeen: lastSeen, time: time)
+		await issues.refresh()
+		let error = try #require(Self.shown(issues).first)
+		#expect(issues.mostUrgent == .error)
+		issues.silence(error, for: 900)
+		#expect(issues.silenceEnd(of: error) == Date(timeIntervalSince1970: 1_900))
+		#expect(issues.mostUrgent == .warning)
+		// A new event does not end a silence with a time.
+		lastSeen.update { $0 = "b" }
+		await issues.refresh()
+		#expect(issues.silenceEnd(of: try #require(Self.shown(issues).first)) != nil)
+		// The silence stays when the app restarts.
+		let later = Self.silenceFixture(defaults: defaults, lastSeen: lastSeen, time: time)
+		#expect(later.silences.count == 1)
+		time.update { $0 += 900 }
+		#expect(issues.silenceEnd(of: error) == nil)
+		#expect(issues.mostUrgent == .error)
+		#expect(Self.silenceFixture(defaults: defaults, lastSeen: lastSeen, time: time).silences.isEmpty)
+	}
+
+	@Test func aSilenceWithoutATimeEndsWithANewEvent() async throws {
+		let (defaults, lastSeen, time) = (MemoryDefaults(), Locked("a"), Locked(Date(timeIntervalSince1970: 1_000)))
+		let issues = Self.silenceFixture(defaults: defaults, lastSeen: lastSeen, time: time)
+		await issues.refresh()
+		let target = issues.silenceTarget(for: try #require(Self.shown(issues).first))
+		#expect(target.kind == .sentry)
+		target.silence(.infinity)
+		await issues.refresh()
+		#expect(issues.silenceEnd(of: try #require(Self.shown(issues).first)) == .distantFuture)
+		#expect(issues.mostUrgent == .warning)
+		lastSeen.update { $0 = "b" }
+		await issues.refresh()
+		#expect(issues.silences.isEmpty)
+		#expect(defaults.object(forKey: SettingsKey.sentrySilences) == nil)
+		#expect(issues.mostUrgent == .error)
+	}
+
+	@Test func theChoicesOfAnIssueSilenceItAndEndTheSilence() async throws {
+		let issues = Self.silenceFixture(defaults: MemoryDefaults(), lastSeen: Locked("a"), time: Locked(Date()))
+		await issues.refresh()
+		let issue = try #require(Self.shown(issues).first)
+		let silenceMenu = SilenceMenu()
+		var choices = silenceMenu.menu(for: issues.silenceTarget(for: issue))
+		#expect(choices.items.map(\.title) == ["Silence This Issue", "For 3 Minutes", "For 15 Minutes", "For 30 Minutes", "For 1 Hour",
+			"Tomorrow at 09:00", "Next Monday at 09:00", "Until It Has New Events"])
+		silenceMenu.choose(try #require(choices.items.first { $0.title == "For 15 Minutes" }))
+		#expect(issues.silenceEnd(of: issue) != nil)
+		choices = silenceMenu.menu(for: issues.silenceTarget(for: issue))
+		silenceMenu.choose(try #require(choices.items.first { $0.title == "End Silence" }))
+		#expect(issues.silenceEnd(of: issue) == nil)
+	}
+
 	@Test func theLastLineNamesTheIssuesThatTheCardDoesNotShow() {
 		#expect(SentryCard.moreText(of: Self.list(12, shown: 5)) == "7 more in Sentry ›")
 		#expect(SentryCard.moreText(of: Self.list(1000, shown: 5, isCut: true)) == "995+ more in Sentry ›")
