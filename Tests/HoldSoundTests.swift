@@ -13,15 +13,21 @@ struct HoldSoundTests {
 		#expect(defaults.object(forKey: SettingsKey.holdSound) == nil)
 	}
 
-	@Test func slackSoundIsOffUntilChosenAndHasItsOwnSetting() {
+	@Test func slackSoundIsSoftKnockUntilChosenAndHasItsOwnSetting() {
 		let defaults = MemoryDefaults()
-		#expect(HoldSound.current(.slack, in: defaults) == nil)
+		#expect(HoldSound.current(.slack, in: defaults) == "Soft Knock")
 		HoldSound.store("Glass", for: .slack, in: defaults)
 		#expect(HoldSound.current(.slack, in: defaults) == "Glass")
 		#expect(HoldSound.current(in: defaults) == "Sosumi")
-		HoldSound.store(nil, for: .slack, in: defaults)
+		HoldSound.store("Soft Knock", for: .slack, in: defaults)
 		#expect(defaults.dictionaryRepresentation().isEmpty)
 		defaults.set("Gone", forKey: SettingsKey.slackSound)
+		#expect(HoldSound.current(.slack, in: defaults) == "Soft Knock")
+	}
+
+	@Test func slackSoundStaysOffAfterTheUserTurnsItOff() {
+		let defaults = MemoryDefaults()
+		HoldSound.store(nil, for: .slack, in: defaults)
 		#expect(HoldSound.current(.slack, in: defaults) == nil)
 	}
 

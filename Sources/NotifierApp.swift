@@ -57,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 		// The first update runs at the start, so the menu has data when it opens.
 		AccountUsageStore.shared.refreshIfStale()
 		SlackReplies.shared.start()
-		SentryIssues.shared.refreshIfStale()
+		SentryIssues.shared.start()
 	}
 
 	func applicationWillTerminate(_ notification: Notification) {

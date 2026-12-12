@@ -705,42 +705,6 @@ private let stillColor = NSColor(srgbRed: 0.2, green: 0.4, blue: 0.6, alpha: 1)
 	}
 }
 
-@Suite @MainActor struct AttentionBubbleChimeTests {
-	@Test func chimePlaysForFiveMinutesAfterASessionStartsToAsk() {
-		let bubble = AttentionBubble(button: makeButton())
-		let start = Date()
-		#expect(!bubble.allowsChime(at: start))
-		bubble.track(asking: ["a"], at: start)
-		#expect(bubble.askedSince == ["a": start])
-		#expect(bubble.allowsChime(at: start.addingTimeInterval(AttentionBubble.chimeLimit - 1)))
-		#expect(!bubble.allowsChime(at: start.addingTimeInterval(AttentionBubble.chimeLimit)))
-	}
-
-	@Test func eachSessionHasItsOwnTime() {
-		let bubble = AttentionBubble(button: makeButton())
-		let start = Date()
-		let later = start.addingTimeInterval(AttentionBubble.chimeLimit - 10)
-		bubble.track(asking: ["a"], at: start)
-		bubble.track(asking: ["a", "b"], at: later)
-		#expect(bubble.askedSince == ["a": start, "b": later])
-		#expect(bubble.allowsChime(at: start.addingTimeInterval(AttentionBubble.chimeLimit + 10)))
-		// Another session that works does not give the time of »a« back.
-		bubble.track(asking: ["a"], at: later)
-		#expect(!bubble.allowsChime(at: start.addingTimeInterval(AttentionBubble.chimeLimit)))
-	}
-
-	@Test func aNewQuestionOfTheSameSessionGetsANewTime() {
-		let bubble = AttentionBubble(button: makeButton())
-		let start = Date()
-		bubble.track(asking: ["a"], at: start)
-		bubble.track(asking: [], at: start.addingTimeInterval(1))
-		#expect(bubble.askedSince.isEmpty)
-		let later = start.addingTimeInterval(AttentionBubble.chimeLimit * 2)
-		bubble.track(asking: ["a"], at: later)
-		#expect(bubble.allowsChime(at: later))
-	}
-}
-
 @Suite @MainActor struct AttentionBubbleSilentTests {
 	private let frame = NSRect(x: 50, y: 0, width: 20, height: 22)
 	private let gray = NSColor(white: 0.3, alpha: 1)
@@ -860,5 +824,55 @@ private let stillColor = NSColor(srgbRed: 0.2, green: 0.4, blue: 0.6, alpha: 1)
 		#expect(!SilentMode.toggles(with: [.option, .command]))
 		#expect(!SilentMode.toggles(with: [.option, .shift]))
 		#expect(!SilentMode.toggles(with: .control))
+	}
+}
+
+@Suite @MainActor struct AttentionBubbleChimeTests {
+	@Test func chimePlaysForFiveMinutesAfterASessionStartsToAsk() {
+		let bubble = AttentionBubble(button: makeButton())
+		let start = Date()
+		#expect(!bubble.allowsChime(at: start))
+		#expect(!bubble.isChimeOver(at: start))
+		bubble.track(asking: ["a"], at: start)
+		#expect(bubble.askedSince == ["a": start])
+		#expect(bubble.allowsChime(at: start.addingTimeInterval(AttentionBubble.chimeLimit - 1)))
+		#expect(bubble.chimeEnd(at: start) == start.addingTimeInterval(AttentionBubble.chimeLimit))
+		#expect(!bubble.allowsChime(at: start.addingTimeInterval(AttentionBubble.chimeLimit)))
+		#expect(bubble.isChimeOver(at: start.addingTimeInterval(AttentionBubble.chimeLimit)))
+	}
+
+	@Test func eachSessionHasItsOwnTime() {
+		let bubble = AttentionBubble(button: makeButton())
+		let start = Date()
+		let later = start.addingTimeInterval(AttentionBubble.chimeLimit - 10)
+		bubble.track(asking: ["a"], at: start)
+		bubble.track(asking: ["a", "b"], at: later)
+		#expect(bubble.askedSince == ["a": start, "b": later])
+		#expect(bubble.allowsChime(at: start.addingTimeInterval(AttentionBubble.chimeLimit + 10)))
+		// Another session that works does not give the time of »a« back.
+		bubble.track(asking: ["a"], at: later)
+		#expect(!bubble.allowsChime(at: start.addingTimeInterval(AttentionBubble.chimeLimit)))
+	}
+
+	@Test func aNewQuestionOfTheSameSessionGetsANewTime() {
+		let bubble = AttentionBubble(button: makeButton())
+		let start = Date()
+		bubble.track(asking: ["a"], at: start)
+		bubble.track(asking: [], at: start.addingTimeInterval(1))
+		#expect(bubble.askedSince.isEmpty)
+		let later = start.addingTimeInterval(AttentionBubble.chimeLimit * 2)
+		bubble.track(asking: ["a"], at: later)
+		#expect(bubble.allowsChime(at: later))
+	}
+
+	@Test func restartGivesEachAskingSessionANewTime() {
+		let bubble = AttentionBubble(button: makeButton())
+		let start = Date()
+		let later = start.addingTimeInterval(AttentionBubble.chimeLimit * 2)
+		bubble.track(asking: ["a"], at: start)
+		#expect(bubble.isChimeOver(at: later))
+		bubble.restartChime(at: later)
+		#expect(bubble.allowsChime(at: later))
+		#expect(!bubble.isChimeOver(at: later))
 	}
 }

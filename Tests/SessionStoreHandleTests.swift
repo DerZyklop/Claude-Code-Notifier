@@ -924,6 +924,40 @@ private struct Fixture {
 		#expect(try await waitUntil { fixture.store.ringsBubble })
 	}
 
+	@Test func sessionRemovedFromTheCardHasNoBubble() throws {
+		let fixture = try Fixture()
+		defer { fixture.cleanUp() }
+		try fixture.add(.asksYou, id: "s1")
+		#expect(fixture.store.asking.map(\.id) == ["s1"])
+		fixture.store.hide("s1")
+		#expect(fixture.store.asking.isEmpty)
+		#expect(!fixture.store.ringsBubble)
+	}
+
+	@Test func onlyTheSessionsOfTheShortCardCountInTheBubble() throws {
+		let fixture = try Fixture()
+		defer { fixture.cleanUp() }
+		for index in 0...MenuSplit.maxSessions { try fixture.add(.asksYou, id: "s\(index)") }
+		#expect(fixture.store.asking.count == MenuSplit.maxSessions)
+	}
+
+	@Test func silentSessionHasNoBubble() throws {
+		let fixture = try Fixture()
+		defer { fixture.cleanUp() }
+		try fixture.add(.asksYou, id: "s1")
+		fixture.store.silence("s1", for: 3600)
+		#expect(fixture.store.asking.isEmpty)
+		#expect(fixture.store.nextReturnToShortCard != nil)
+		// A short silence keeps the row in the short card, but the row has no bubble and no sound.
+		fixture.store.silence("s1", for: MenuSplit.shortSilence - 10)
+		#expect(fixture.store.firstSessions.map(\.id) == ["s1"])
+		#expect(fixture.store.asking.isEmpty)
+		#expect(!fixture.store.ringsBubble)
+		fixture.store.silence("s1", for: .infinity)
+		#expect(fixture.store.asking.isEmpty)
+		#expect(fixture.store.nextReturnToShortCard == nil)
+	}
+
 	@Test func silenceOfOneAskingSessionKeepsTheBubbleOfAnother() throws {
 		let fixture = try Fixture()
 		defer { fixture.cleanUp() }

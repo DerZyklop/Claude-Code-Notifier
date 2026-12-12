@@ -21,11 +21,11 @@ enum HoldSound {
 			}
 		}
 
-		/// The sound while the user has not chosen one. `nil` is no sound.
-		var defaultName: String? {
+		/// The sound while the user has not chosen one.
+		var defaultName: String {
 			switch self {
 			case .important: HoldSound.defaultName
-			case .slack: nil
+			case .slack: "Soft Knock"
 			}
 		}
 	}
@@ -65,18 +65,21 @@ enum HoldSound {
 
 	/// The chosen sound of `kind`, `nil` for no sound. A name that no sound has anymore gives the default of `kind`.
 	static func current(_ kind: Kind, in defaults: UserDefaults = .standard) -> String? {
-		guard let name = defaults.string(forKey: kind.key), names.contains(name) else { return kind.defaultName }
-		return name
+		guard let name = defaults.string(forKey: kind.key) else { return kind.defaultName }
+		if name == off { return nil }
+		return names.contains(name) ? name : kind.defaultName
 	}
+
+	/// The stored name of no sound.
+	nonisolated static let off = ""
 
 	static func store(_ name: String, in defaults: UserDefaults = .standard) {
 		store(name, for: .important, in: defaults)
 	}
 
-	/// Only a changed sound is stored, like the other settings, see ``SettingsKey/set(_:to:in:)``. `nil` gives the
-	/// default of `kind`.
+	/// Only a changed sound is stored, like the other settings, see ``SettingsKey/set(_:to:in:)``. `nil` is no sound.
 	static func store(_ name: String?, for kind: Kind, in defaults: UserDefaults = .standard) {
-		if let name, name != kind.defaultName { defaults.set(name, forKey: kind.key) } else { defaults.removeObject(forKey: kind.key) }
+		if name == kind.defaultName { defaults.removeObject(forKey: kind.key) } else { defaults.set(name ?? off, forKey: kind.key) }
 	}
 
 	/// Plays the sound without a check of the settings, e.g. when the user chooses it in the setup window.

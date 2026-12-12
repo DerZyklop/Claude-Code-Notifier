@@ -26,6 +26,9 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   the submenu. The arrow keys move through the rows, and Return opens the chat of the highlighted row.
   Between the texts, each row has a wave like the menu bar: green while the session works, purple for a running
   report, and still in a muted menu bar color for the other sessions.
+- **Icon rule:** only a row of a short card changes the icon in the menu bar. A row that only a full list shows
+  has no bubble, no red ring, no wave and no sound. This rule is the same for the session card and the Slack card.
+  A silent session has no bubble.
 - **Full list:** the card shows at most 5 sessions, so that the menu stays short. With more sessions, the card keeps
   the sessions that need you most, whatever their project is: first the important sessions that do not work, then the sessions that ask
   you, then the idle sessions, then the sessions that work. The last line of the card is then a gray hint, for example »6 more ›«. A silent
@@ -44,7 +47,7 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   the hint lights up. There, → opens the full list, and ← closes it. → on the row of a report opens its submenu.
 - **Notifications:** one for each session. A newer one replaces the older one. A click opens the chat of the session in VS Code, like a
   click on its row.
-- **Sound:** the ring of the bubble. It stops after 5 minutes without an answer. A new morning overview plays »Funk«
+- **Sound:** the ring of the bubble. It stops after 5 minutes without an answer. The bubble then has a slash across it, as the sign that it is muted. When you open the menu, the 5 minutes start again. A new morning overview plays »Funk«
   once. An important session that waits for you plays a sound every 15 s. You choose this sound in the setup window:
   one of three knocks of the app or a sound of macOS. Silent mode and »Sound« › »Off« in »Setup …« › »Outputs« turn all sounds off.
 - **Silent mode:** ⌥-click on the icon turns it on for 1 hour, or off. A right-click on the icon opens a menu. Its first item
@@ -189,10 +192,12 @@ one PR. So missing PR data cannot look like a successful update.
 Below the Slack card and above the session card, the »Sentry« card shows the issues of one filter of the Sentry issue
 list. Its header has the count of the issues, for example »12 issues«. The card lists the 5 issues with the most
 events in the period of the filter, each with its title, its events and its users in that period. A dot in
-front of the title is red for an error, yellow for a warning, and gray for the other levels. A click on an issue opens it in the browser.
+front of the title is red for an error, yellow for a warning, blue for an info, and gray for the other levels. A click on an issue opens it in the browser.
 With more issues, the last line names the count of the others, for example »7 more in Sentry ›«. A click on another
 place of the card opens the issue list with the filter, in the same order. The app updates the card
-when the menu opens and its data is older than 1 minute. For this, the login shell must set these variables:
+every 5 minutes. It also updates the card when the menu opens and its data is older than 1 minute. If the card has
+issues, the icon in the menu bar shows one dot at its left end, left of the purple dot of a new report. The dot has the
+color of the most urgent issue of the card: red, then yellow, then blue, then gray. For this, the login shell must set these variables:
 
 - `SENTRY_ISSUES_URL`: the URL of the issue list with your filter, as the browser shows it. Put it in single quotes,
   because it has `&` signs. The app uses the parameters `query`, `project`, `environment`, `statsPeriod`, `start`, `end`
@@ -275,8 +280,8 @@ dark outline.
   The app reads the 500 newest messages of all channels, so an older unread post can be missing. To leave out a
   channel, add its name to `ignoredChannels` in `Sources/SlackReplies.swift`.
 - **#feueralarm:** each unread message in #feueralarm is an alarm. It waits like a message in #general, and it is as
-  important as an important session: its item comes first with a red flame, the red lights stay on, and the sound of an
-  important session plays every 15 s. A click on the item turns them off for 3 minutes. When you read the message
+  important as an important session. Its item comes first, with a red bubble with an exclamation mark. The red lights
+  stay on, and the sound of an important session plays every 15 s. A click on the item turns them off for 3 minutes. When you read the message
   in Slack or click »Done«, they end. The channels are `alarmChannels` in `Sources/SlackReplies.swift`.
 - **#bitbucket-merge-watch:** each unread message in #bitbucket-merge-watch is a merge. A post of yours in this channel
   does not read the merges before it: Slack moves its read mark to your post, but the app keeps the mark from before.
@@ -316,7 +321,7 @@ dark outline.
   the »Outputs« tab in the setup window. The reminder stays on until you reply or click »Done«.
   - **Lights:** an orange mark on the keyboard and the blink(1). It uses the areas of »Waiting« until you choose
     other ones. A silent conversation does not light it.
-  - **Sound:** a sound every 15 seconds, like the one of an important session. It is off until you choose one. An
+  - **Sound:** a sound every 15 seconds, like the one of an important session. It is »Soft Knock« until you choose another one or »Off«. An
     important session that waits plays its own sound instead. The sound follows the »Sound« setting, silent mode and
     the Focus of macOS. If each waiting conversation is silent, no sound plays.
   - **Bubble:** the orange bubble of the menu bar counts the waiting conversations too, but not the silent

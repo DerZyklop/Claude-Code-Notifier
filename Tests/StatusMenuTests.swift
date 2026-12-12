@@ -245,3 +245,39 @@ private func isClose(_ a: [Double], _ b: [Double]) -> Bool {
 		#expect(StatusMenu.symbol("no.such.symbol.name") == nil)
 	}
 }
+
+@Suite @MainActor struct MutedBubbleTests {
+	@Test func mutedBubbleHasTheSizeOfTheBubbleAndAnotherPicture() {
+		let muted = StatusMenu.bubble(count: 3, isMuted: true)
+		#expect(muted.size == StatusMenu.bubble(count: 3).size)
+		#expect(muted.tiffRepresentation != StatusMenu.bubble(count: 1).tiffRepresentation)
+	}
+}
+
+@Suite @MainActor struct SentryDotTests {
+	@Test func sentryDotIsRightOfTheDotOfAnUnreadReport() throws {
+		let layout = StatusMenu.layout(working: 0, waiting: 0, hasUnread: true, sentry: .warning)
+		let sentryX = try #require(layout.sentryDotCenterX)
+		let dotX = try #require(layout.dotCenterX)
+		#expect(layout.sentry == .warning)
+		#expect(dotX == StatusMenu.layout(working: 0, waiting: 0, hasUnread: true).dotCenterX)
+		#expect(sentryX == dotX + StatusMenu.dotDiameter + StatusMenu.gap)
+		#expect(abs(sentryX + StatusMenu.dotDiameter / 2 + StatusMenu.gap - layout.waveStart) < 0.001)
+	}
+
+	@Test func sentryDotAloneTakesThePlaceOfTheFirstDot() {
+		let layout = StatusMenu.layout(working: 0, waiting: 0, sentry: .error)
+		#expect(layout.sentryDotCenterX == StatusMenu.layout(working: 0, waiting: 0, hasUnread: true).dotCenterX)
+		#expect(layout.dotCenterX == nil)
+		#expect(StatusMenu.layout(working: 0, waiting: 0).sentryDotCenterX == nil)
+	}
+
+	@Test func dotHasTheMostUrgentLevelOfTheIssues() throws {
+		let url = try #require(URL(string: "https://sentry.io/issues/1/"))
+		let issue = { (level: Sentry.Level) in Sentry.Issue(id: "1", title: "x", url: url, level: level) }
+		#expect(Sentry.Level.mostUrgent(of: []) == nil)
+		#expect(Sentry.Level.mostUrgent(of: [issue(.other), issue(.info)]) == .info)
+		#expect(Sentry.Level.mostUrgent(of: [issue(.info), issue(.warning), issue(.other)]) == .warning)
+		#expect(Sentry.Level.mostUrgent(of: [issue(.warning), issue(.error)]) == .error)
+	}
+}

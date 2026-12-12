@@ -427,6 +427,24 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		#expect(replies.shown.count == 1)
 	}
 
+	@Test func onlyTheConversationsOfTheShortCardCountInTheBubble() async {
+		let matches = (0...MenuSplit.maxSlack).map { index -> [String: Any] in
+			var match = dmMatch(Double(index))
+			match["channel"] = ["id": "D\(index)", "name": "U2", "is_im": true]
+			return match
+		}
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: matches, queries: Locked([])) }
+		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base.addingTimeInterval(3600) }, calendar: utcCalendar)
+		await replies.refresh()
+		#expect(replies.shown.count == MenuSplit.maxSlack + 1)
+		#expect(replies.unsilenced == Array(replies.shown.prefix(MenuSplit.maxSlack)))
+
+		// A long silence moves the first one to the full list, so the next one takes its place.
+		replies.silence(replies.shown[0], for: 3600)
+		#expect(replies.unsilenced == Array(replies.shown.dropFirst()))
+		#expect(replies.nextReturnToShortCard == base.addingTimeInterval(3600 + 3600 - MenuSplit.shortSilence))
+	}
+
 	@Test func silenceStopsTheSoundUntilItsEndOrANewMessage() async {
 		let toMe = Locked([dmMatch(0)])
 		let time = Locked(base.addingTimeInterval(3600))

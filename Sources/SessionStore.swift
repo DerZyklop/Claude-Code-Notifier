@@ -475,10 +475,30 @@ final class SessionStore: ObservableObject {
 		sortedSessions.contains { $0.holdsRing && silences[$0.id] == nil }
 	}
 
-	/// Whether a session asks you and is not silenced: the bubble then rings, with its sound and the ring of the lights,
-	/// see ``AttentionBubble``.
+	/// Whether a session is in the bubble: the bubble then rings, with its sound and the ring of the lights, see
+	/// ``AttentionBubble``. So the bubble of a session and its sound always come together.
 	var ringsBubble: Bool {
-		sessions.values.contains { $0.state == .asksYou && silences[$0.id] == nil }
+		!asking.isEmpty
+	}
+
+	/// The sessions of the short card that ask you and are not silenced: the bubble of the menu bar counts them, and
+	/// each one has a bubble as the icon of its row.
+	var asking: [Session] {
+		firstSessions.filter { $0.state == .asksYou && silences[$0.id] == nil }
+	}
+
+	/// The sessions of the short card, see ``SessionCard/first(of:max:isSilent:)``. Only they change the icon of the
+	/// menu bar. A session that only the full list shows, or that the user removed from the card, does not change it.
+	var firstSessions: [Session] {
+		let now = Date()
+		return SessionCard.first(of: SessionCard.shortOrder(of: sortedSessions)) { silences[$0.id]?.leavesShortCard(at: now) == true }
+	}
+
+	/// The next time when a silent session comes back to the short card, see ``Silence/leavesShortCard(at:)``.
+	var nextReturnToShortCard: Date? {
+		let now = Date()
+		return silences.values.filter { $0.end != .distantFuture }.map { $0.end.addingTimeInterval(-MenuSplit.shortSilence) }
+			.filter { $0 > now }.min()
 	}
 
 	/// Sends a notification of the given kind, also while the notifications are muted.

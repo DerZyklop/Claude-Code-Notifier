@@ -121,10 +121,7 @@ struct SessionCard: View {
 	static func short(_ parts: [Part], order: [Session], max: Int = MenuSplit.maxSessions, isSilent: (Session) -> Bool) -> [Part] {
 		let hasSilent = parts.contains { part in part.session.map { !$0.staysInShortCard && isSilent($0) } == true }
 		guard hasSilent || MenuSplit.rest(of: parts, max: max) > 0 else { return parts }
-		// The important sessions that do not work take their places first.
-		let important = order.filter(\.staysInShortCard)
-		let others = order.filter { !$0.staysInShortCard && !isSilent($0) }.prefix(Swift.max(0, max - important.count))
-		let first = Set((important + others).map(\.id))
+		let first = Set(self.first(of: order, max: max, isSilent: isSilent).map(\.id))
 		// A limit of 0 lets the rule decide for each row.
 		var short = MenuSplit.short(parts, max: 0) { part in
 			part.session.map { first.contains($0.id) } == true
@@ -135,6 +132,14 @@ struct SessionCard: View {
 		}
 		if !short.contains(where: \.isLined) { short.insert(Part(content: .empty(hasHidden: true)), at: short.count - 1) }
 		return short
+	}
+
+	/// The sessions of the short card: each important session of `order` that does not work, then the first ones that
+	/// are not silent, up to `max` sessions. Only they change the icon of the menu bar, see ``SessionStore/firstSessions``.
+	static func first(of order: [Session], max: Int = MenuSplit.maxSessions, isSilent: (Session) -> Bool) -> [Session] {
+		// The important sessions that do not work take their places first.
+		let important = order.filter(\.staysInShortCard)
+		return important + order.filter { !$0.staysInShortCard && !isSilent($0) }.prefix(Swift.max(0, max - important.count))
 	}
 
 	/// The parts of the short card for the sessions of `store`, see ``short(_:order:max:isSilent:)``. The sessions that

@@ -50,27 +50,46 @@ struct Sentry {
 		var users: Int?
 	}
 
-	/// The level of an issue, for the color of its dot.
-	enum Level: Equatable {
+	/// The level of an issue, for the color of its dot. The cases are in the order of their urgency, the most urgent
+	/// one first.
+	enum Level: Hashable, CaseIterable {
 		/// `error` or `fatal` in Sentry.
 		case error
 		case warning
-		/// For example `info` or `debug`.
+		case info
+		/// For example `debug`.
 		case other
+
+		/// The most urgent level of `issues`, for the dot of the menu bar, see ``StatusMenu``. `nil` without issues.
+		static func mostUrgent(of issues: [Issue]) -> Level? {
+			allCases.first { level in issues.contains { $0.level == level } }
+		}
+
+		/// The color of ``color`` for the icon of the menu bar.
+		var iconColor: NSColor {
+			switch self {
+			case .error: .systemRed
+			case .warning: .systemYellow
+			case .info: .systemBlue
+			case .other: .systemGray
+			}
+		}
 
 		init(_ name: String?) {
 			switch name {
 			case "error", "fatal": self = .error
 			case "warning": self = .warning
+			case "info": self = .info
 			default: self = .other
 			}
 		}
 
-		/// Red for an error, yellow for a warning, else gray.
+		/// Red for an error, yellow for a warning, blue for an info, else gray.
 		var color: Color {
 			switch self {
 			case .error: .red
 			case .warning: .yellow
+			case .info: .blue
 			case .other: .secondary
 			}
 		}
@@ -79,7 +98,8 @@ struct Sentry {
 			switch self {
 			case .error: "Error"
 			case .warning: "Warning"
-			case .other: "Info"
+			case .info: "Info"
+			case .other: "Other"
 			}
 		}
 	}
@@ -209,6 +229,23 @@ final class SentryIssues: ObservableObject {
 	static let shared = SentryIssues(client: { try Sentry(environment: await Report.didi.loginEnvironment(Sentry.variables), get: Sentry.live) })
 	/// The menu updates the count when it opens and the count is older than this.
 	static let maxAge: TimeInterval = 60
+	/// The app updates the issues this often, so that the dot of the menu bar stays current.
+	static let interval: TimeInterval = 5 * 60
+
+	/// The most urgent level of the issues of the card, `nil` without issues or without a list.
+	var mostUrgent: Sentry.Level? {
+		if case .list(let list) = state { Sentry.Level.mostUrgent(of: list.issues) } else { nil }
+	}
+
+	private var timer: Timer?
+
+	/// Updates the issues now and every ``interval``.
+	func start() {
+		refreshIfStale()
+		timer = Timer.scheduledTimer(withTimeInterval: Self.interval, repeats: true) { [weak self] _ in
+			Task { @MainActor in await self?.refresh() }
+		}
+	}
 
 	enum State: Equatable {
 		/// The first update runs.

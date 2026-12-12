@@ -90,6 +90,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	private var clickMonitor: Any?
 	/// Updates the icon when the countdown of silent mode changes or ends, see ``scheduleSilentUpdate(at:)``.
 	private var silentUpdate: (date: Date, timer: Timer)?
+	/// The timer of ``scheduleReturnUpdate(at:)`` and its time.
+	private var returnUpdate: (date: Date, timer: Timer)?
 
 	override init() {
 		super.init()
@@ -116,7 +118,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		// The settings hold the Slack switches of the setup window and the hidden Slack conversations.
 		Publishers.MergeMany([SessionStore.shared.objectWillChange.eraseToAnyPublisher(), HookSetup.shared.objectWillChange.eraseToAnyPublisher(),
 			LightSimulation.shared.objectWillChange.eraseToAnyPublisher(), SlackReplies.shared.objectWillChange.eraseToAnyPublisher(),
-			SettingsStore.shared.objectWillChange.eraseToAnyPublisher(), AccountUsageStore.shared.objectWillChange.eraseToAnyPublisher()]
+			SettingsStore.shared.objectWillChange.eraseToAnyPublisher(), AccountUsageStore.shared.objectWillChange.eraseToAnyPublisher(),
+			SentryIssues.shared.objectWillChange.eraseToAnyPublisher()]
 			+ Report.all.map { $0.objectWillChange.eraseToAnyPublisher() })
 			.receive(on: DispatchQueue.main)
 			.sink { [weak self] _ in self?.updateIcon() }
@@ -157,26 +160,32 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	/// end left of the wave.
 	private func updateIcon() {
 		guard let button = statusItem.button else { return }
-		let sessions = SessionStore.shared.sessions.values
 		let hasProblem = HookSetup.shared.hasProblem
 		let simulation = LightSimulation.shared
-		var asking = hasProblem ? 0 : sessions.filter { $0.state == .asksYou }.count
+		// Only the rows of the short cards change the icon. A row that only a full list shows does not change it.
+		let askingSessions = SessionStore.shared.asking
+		var asking = hasProblem ? 0 : askingSessions.count
+		attention.track(asking: Set(askingSessions.map(\.id)))
 		if simulation.waiting { asking = max(asking, 1) }
 		let slackInBubble = max(SlackReplies.shared.unsilenced.count, simulation.slack ? 1 : 0)
 		let waiting = asking + (SettingsKey.isOn(SettingsKey.slackInBubble) ? slackInBubble : 0)
 		let runningReports = Report.all.filter(\.isRunning).count
-		let workingSessions = hasProblem ? 0 : sessions.filter { $0.shownState == .working }.count
+		let workingSessions = hasProblem ? 0 : SessionStore.shared.firstSessions.filter { $0.shownState == .working }.count
 		let isWorking = workingSessions > 0 || simulation.work
 		let isReporting = runningReports > 0 || simulation.report
 		let working = max(workingSessions + runningReports, isWorking || isReporting ? 1 : 0)
 		let hasUnread = Report.all.contains { $0.isUnread } || simulation.unread
-		attention.track(asking: Set(sessions.filter { $0.state == .asksYou }.map(\.id)))
 		let isDark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
 		let isSilent = SilentMode.isOn()
 		let countdown = SilentMode.end().map { SilentMode.countdown(to: $0) }
 		scheduleSilentUpdate(at: countdown?.next)
+		// The bubble gets its muted look when the chime ends.
+		scheduleReturnUpdate(at: [SessionStore.shared.nextReturnToShortCard, SlackReplies.shared.nextReturnToShortCard, attention.chimeEnd()].compactMap { $0 }.min()
+			// A moment later, so that the row is back for sure.
+			.map { $0.addingTimeInterval(1) })
 		let tint = isSilent ? Self.tint(isDark: isDark) : nil
-		let layout = Self.layout(working: working, waiting: waiting, hasUnread: hasUnread, countdown: countdown?.text)
+		let layout = Self.layout(working: working, waiting: waiting, hasUnread: hasUnread, sentry: SentryIssues.shared.mostUrgent,
+			countdown: countdown?.text)
 
 		let image = icon(layout: layout, isDark: isDark, tint: tint)
 		if button.image !== image { button.image = image }
@@ -197,15 +206,19 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			hasSlack: slackInBubble > 0, usage: AccountUsageStore.shared.sessionPercent, sessions: letters,
 			holdsRing: holdsRing)
 		// The simulation plays no sound.
-		attention.hold(holdsRing ? .important : !isSilent && SlackReplies.shared.holdsSound ? .slack : nil)
+		let held: HoldSound.Kind? = holdsRing ? .important : !isSilent && SlackReplies.shared.holdsSound ? .slack : nil
+		attention.hold(held)
+		// Muted: the chime of each asking session is over, and no other sound repeats.
+		let isMuted = held == nil && attention.isChimeOver()
 		// The bubble is centered vertically, so its frame is the same with and without a flipped y axis.
 		let bubbleSize = Self.bubble(count: 1).size
 		let bubbleFrame = imageFrame.flatMap { frame in
 			layout.bubbleX.map { NSRect(x: frame.minX + $0, y: frame.midY - bubbleSize.height / 2, width: bubbleSize.width, height: bubbleSize.height) }
 		}
-		// A session that the user silenced on the card does not ring the bubble, and Slack does not ring it.
+		// Each session of the bubble rings it, with its sound. Slack does not ring it: a Slack message has its own sound.
 		attention.show(count: layout.waiting, tint: isSilent ? Self.silentBubbleColor(isDark: isDark) : nil,
-			rings: asking > 0 && (store.ringsBubble || simulation.waiting), image: { Self.bubble(count: layout.waiting, color: $0) }, in: bubbleFrame)
+			rings: asking > 0 && (store.ringsBubble || simulation.waiting), isMuted: isMuted,
+			image: { Self.bubble(count: layout.waiting, color: $0, isMuted: isMuted) }, in: bubbleFrame)
 		spinner.glow(with: attention)
 	}
 
@@ -255,6 +268,24 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		updateIcon()
 	}
 
+	/// Starts a timer for `date`, the time when a silent row comes back to its short card, so that the icon shows it
+	/// at once.
+	private func scheduleReturnUpdate(at date: Date?) {
+		guard date != returnUpdate?.date else { return }
+		returnUpdate?.timer.invalidate()
+		returnUpdate = date.map { date in
+			let timer = Timer(fire: date, interval: 0, repeats: false) { [weak self] _ in
+				Task { @MainActor in
+					self?.returnUpdate = nil
+					self?.updateIcon()
+				}
+			}
+			// The `common` modes include the one the run loop uses while a menu is open.
+			RunLoop.main.add(timer, forMode: .common)
+			return (date, timer)
+		}
+	}
+
 	/// Starts a timer for `date`, the time when the countdown of silent mode changes or ends, so that the icon shows
 	/// the new minutes and loses the gray at once.
 	private func scheduleSilentUpdate(at date: Date?) {
@@ -290,6 +321,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		var waveStart = 0.0
 		/// The dot of an unread report.
 		var dotCenterX: Double?
+		/// The dot of the Sentry issues, right of the dot of an unread report, in the color of ``sentry``.
+		var sentryDotCenterX: Double?
+		/// The most urgent level of the issues of the Sentry card.
+		var sentry: Sentry.Level?
 		/// The minutes until silent mode ends, e.g. »30m«, see ``SilentMode/countdown(to:at:)``.
 		var countdown: String?
 		var countdownCenterX: Double?
@@ -297,9 +332,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
 	static let dotDiameter = 8.0
 
-	/// - Parameter countdown: The minutes until silent mode ends. They go left of the wave. They take the place of the
-	///   dot when the icon has no room for both.
-	static func layout(working: Int, waiting: Int, hasUnread: Bool = false, countdown: String? = nil) -> IconLayout {
+	/// - Parameters:
+	///   - sentry: The most urgent level of the issues of the Sentry card, for its dot. `nil` gives no dot.
+	///   - countdown: The minutes until silent mode ends. They go left of the wave. They take the place of the
+	///     dots when the icon has no room for all.
+	static func layout(working: Int, waiting: Int, hasUnread: Bool = false, sentry: Sentry.Level? = nil, countdown: String? = nil) -> IconLayout {
 		var layout = IconLayout(working: min(working, 10), waiting: min(waiting, 10))
 		var right = iconWidth
 		if waiting > 0 {
@@ -315,9 +352,16 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		layout.waveEnd = right
 		var left = 0.0
 		let countdownSpace = countdown.map { countdownWidth($0) + gap } ?? 0
-		if hasUnread && 1 + dotDiameter + gap + countdownSpace <= max(right, 1 + dotDiameter + gap) {
-			layout.dotCenterX = 1 + dotDiameter / 2
-			left = 1 + dotDiameter + gap
+		// From the left: the dot of an unread report, then the dot of Sentry.
+		let dots = (sentry != nil ? 1.0 : 0) + (hasUnread ? 1 : 0)
+		let dotSpace = 1 + dots * (dotDiameter + gap)
+		if dots > 0 && dotSpace + countdownSpace <= max(right, dotSpace) {
+			if hasUnread { layout.dotCenterX = 1 + dotDiameter / 2 }
+			if let sentry {
+				layout.sentry = sentry
+				layout.sentryDotCenterX = dotSpace - gap - dotDiameter / 2
+			}
+			left = dotSpace
 		}
 		if let countdown {
 			layout.countdown = countdown
@@ -384,8 +428,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 				context.textPosition = CGPoint(x: x - outline.midX, y: rect.midY - outline.midY)
 				CTLineDraw(line, context)
 			}
-			if let x = layout.dotCenterX {
-				(tint ?? Spinner.reportColor).setFill()
+			for (x, dotColor) in [(layout.sentryDotCenterX, layout.sentry?.iconColor), (layout.dotCenterX, Spinner.reportColor)] {
+				guard let x, let dotColor else { continue }
+				(tint ?? dotColor).setFill()
 				NSBezierPath(ovalIn: NSRect(x: x - Self.dotDiameter / 2, y: rect.midY - Self.dotDiameter / 2,
 					width: Self.dotDiameter, height: Self.dotDiameter)).fill()
 			}
@@ -397,8 +442,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
 	/// An orange speech bubble with the count in white inside it from two sessions on, in the color of »asks you« in the card. Space above
 	/// the bubble makes the middle of its body the middle of the image, so the body lines up with the spinner and the
-	/// tail hangs below.
-	static func bubble(count: Int, color: NSColor = .systemOrange) -> NSImage {
+	/// tail hangs below. The muted bubble has a slash across it and no count: its sound is over, see
+	/// ``AttentionBubble/chimeLimit``.
+	static func bubble(count: Int, color: NSColor = .systemOrange, isMuted: Bool = false) -> NSImage {
 		let configuration = NSImage.SymbolConfiguration(pointSize: NSFont.menuBarFont(ofSize: 0).pointSize + 4, weight: .regular)
 			.applying(NSImage.SymbolConfiguration(paletteColors: [color]))
 		guard let bubble = NSImage(systemSymbolName: "bubble.left.fill", accessibilityDescription: "\(count) asking")?.withSymbolConfiguration(configuration) else { return NSImage() }
@@ -406,8 +452,25 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		let size = NSSize(width: bubble.size.width, height: (bodyMiddle * 2).rounded(.up))
 		return NSImage(size: size, flipped: false) { rect in
 			bubble.draw(in: NSRect(origin: rect.origin, size: bubble.size))
-			// One waiting session needs no number: the bubble alone says it.
-			if count > 1 { Spinner.drawCount(count, at: NSPoint(x: rect.midX, y: rect.minY + bodyMiddle), color: .white) }
+			if isMuted {
+				// A gap on both sides of the slash, like the slash of an SF Symbol.
+				let middle = NSPoint(x: rect.midX, y: rect.minY + bodyMiddle)
+				let reach = min(rect.width / 2, bodyMiddle) - 1.5
+				let slash = NSBezierPath()
+				slash.move(to: NSPoint(x: middle.x - reach, y: middle.y + reach))
+				slash.line(to: NSPoint(x: middle.x + reach, y: middle.y - reach))
+				slash.lineCapStyle = .round
+				NSGraphicsContext.current?.compositingOperation = .destinationOut
+				slash.lineWidth = 4.5
+				slash.stroke()
+				NSGraphicsContext.current?.compositingOperation = .sourceOver
+				color.setStroke()
+				slash.lineWidth = 1.6
+				slash.stroke()
+			} else if count > 1 {
+				// One waiting session needs no number: the bubble alone says it.
+				Spinner.drawCount(count, at: NSPoint(x: rect.midX, y: rect.minY + bodyMiddle), color: .white)
+			}
 			return true
 		}
 	}
@@ -466,6 +529,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			flyoutCards.first { $0.flyout === menu }?.opened()
 			return
 		}
+		// The user looks at the app, so the chime of each asking session starts again and the bubble loses its muted look.
+		attention.restartChime()
+		updateIcon()
 		let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
 			Task { @MainActor in
 				self?.clock.tick()

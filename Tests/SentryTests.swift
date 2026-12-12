@@ -87,7 +87,7 @@ import Testing
 		#expect(try await sentry.issues().issues.map(\.id) == ["1", "2", "3", "4", "5"])
 	}
 
-	@Test(arguments: [("fatal", Sentry.Level.error), ("error", .error), ("warning", .warning), ("info", .other), (nil, .other)] as [(String?, Sentry.Level)])
+	@Test(arguments: [("fatal", Sentry.Level.error), ("error", .error), ("warning", .warning), ("info", .info), ("debug", .other), (nil, .other)] as [(String?, Sentry.Level)])
 	func theLevelOfAnIssue(name: String?, level: Sentry.Level) {
 		#expect(Sentry.Level(name) == level)
 	}

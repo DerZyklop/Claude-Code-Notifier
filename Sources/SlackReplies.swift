@@ -441,10 +441,23 @@ final class SlackReplies: ObservableObject {
 		unsilenced.contains(where: \.isAlarm)
 	}
 
-	/// The shown conversations that are not silenced, without the merges and the reactions: the bubble of the menu bar counts them, see
-	/// ``StatusMenu``.
+	/// The conversations of the short card that are not silenced, without the merges and the reactions: the bubble of
+	/// the menu bar counts them, see ``StatusMenu``.
 	var unsilenced: [SlackWaiting] {
-		reminders.filter { silenceEnd(of: $0) == nil }
+		first.filter { !$0.isQuiet && silenceEnd(of: $0) == nil }
+	}
+
+	/// The conversations of the short card, see ``SlackCard/short(_:max:isSilent:)``. Only they change the icon of the
+	/// menu bar. A conversation that only the full list shows does not change it.
+	var first: [SlackWaiting] {
+		Array(shown.filter { !leavesShortCard($0) }.prefix(MenuSplit.maxSlack))
+	}
+
+	/// The next time when a silent conversation comes back to the short card, see ``leavesShortCard(_:)``.
+	var nextReturnToShortCard: Date? {
+		let now = now()
+		return shown.compactMap { silenceEnd(of: $0) }.filter { $0 != .distantFuture }
+			.map { $0.addingTimeInterval(-MenuSplit.shortSilence) }.filter { $0 > now }.min()
 	}
 
 	/// Opens the newest message of the conversation in the Slack app, else in the browser.
