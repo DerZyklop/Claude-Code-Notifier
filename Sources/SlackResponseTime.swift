@@ -37,7 +37,7 @@ enum SlackResponseTime {
 		var times: [TimeInterval]
 
 		var count: Int { times.count }
-		var median: TimeInterval? { SlackResponseTime.median(times) }
+		var average: TimeInterval? { SlackResponseTime.average(times) }
 		var longest: TimeInterval? { times.max() }
 	}
 
@@ -355,12 +355,9 @@ enum SlackResponseTime {
 
 	// MARK: - Weeks and months
 
-	/// The middle value, or the mean of the two middle values.
-	static func median(_ values: [TimeInterval]) -> TimeInterval? {
-		let sorted = values.sorted()
-		guard !sorted.isEmpty else { return nil }
-		let middle = sorted.count / 2
-		return sorted.count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
+	/// The sum of the values divided by their number, or `nil` without a value.
+	static func average(_ values: [TimeInterval]) -> TimeInterval? {
+		values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
 	}
 
 	/// Where `response` counts in the chart, or `nil` for a wait without core time. A wait belongs to the day of its

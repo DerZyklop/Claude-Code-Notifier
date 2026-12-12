@@ -3,7 +3,7 @@ import SwiftUI
 // To remove the card of the Slack response time, see `SlackResponseTime.swift`.
 
 /// How long persons wait for the user in Slack, above the usage card, see ``SlackResponseTime``: one column for each
-/// week that the app recorded, with the median of the waits of the week. The card has the same height with and
+/// week that the app recorded, with the average of the waits of the week. The card has the same height with and
 /// without data, and for each number of weeks.
 struct SlackResponseCard: View {
 	@ObservedObject var replies: SlackReplies
@@ -69,7 +69,7 @@ struct SlackResponseCard: View {
 	static var titleTooltip: String {
 		let clock = { (minute: Int) in String(format: "%d:%02d", minute / 60, minute % 60) }
 		let day = SlackResponseChart.number(SlackResponseTime.coreDay / 3600)
-		return "How long a person waits in Slack for your reply or your reaction. Each column is the median of a week or of a month. "
+		return "How long a person waits in Slack for your reply or your reaction. Each column is the average of a week or of a month. "
 			+ "Only the core hours \(clock(SlackResponseTime.coreStartMinute))–\(clock(SlackResponseTime.coreEndMinute)) of Monday to Friday count, "
 			+ "so 1 d is \(day) h."
 	}
@@ -77,13 +77,13 @@ struct SlackResponseCard: View {
 	/// The header counts the waits of these last days.
 	static let summaryDays = 14
 
-	/// The median of the waits of the last ``summaryDays`` days, e.g. »median 42 min«, or that these days have no wait.
+	/// The average of the waits of the last ``summaryDays`` days, e.g. »avg 42 min«, or that these days have no wait.
 	static func summary(_ times: SlackResponseTime.Times, now: Date, calendar: Calendar) -> String {
 		let recent = times.last(days: summaryDays, now: now, calendar: calendar)
-		return SlackResponseTime.median(recent).map { "median " + SlackResponseChart.duration($0) } ?? "No data yet"
+		return SlackResponseTime.average(recent).map { "avg " + SlackResponseChart.duration($0) } ?? "No data yet"
 	}
 
-	/// The medians of the last ``summaryDays`` days, the last month and the last 3 months, each with the number of its waits.
+	/// The averages of the last ``summaryDays`` days, the last month and the last 3 months, each with the number of its waits.
 	static func summaryTooltip(_ times: SlackResponseTime.Times, now: Date, calendar: Calendar) -> String {
 		let ranges = [
 			("Last \(summaryDays) days", times.last(days: summaryDays, now: now, calendar: calendar)),
@@ -91,10 +91,10 @@ struct SlackResponseCard: View {
 			("Last 3 months", times.last(months: 3, now: now, calendar: calendar)),
 		]
 		let lines = ranges.map { title, waits in
-			guard let median = SlackResponseTime.median(waits) else { return title + ": no responses" }
-			return "\(title): \(SlackResponseChart.duration(median)), \(waits.count) \(waits.count == 1 ? "response" : "responses")"
+			guard let average = SlackResponseTime.average(waits) else { return title + ": no responses" }
+			return "\(title): \(SlackResponseChart.duration(average)), \(waits.count) \(waits.count == 1 ? "response" : "responses")"
 		}
-		return (["The median wait, with today: half of the waits are shorter."] + lines).joined(separator: "\n")
+		return (["The average wait, with today."] + lines).joined(separator: "\n")
 	}
 }
 
@@ -114,15 +114,15 @@ struct SlackResponseChart: View {
 	/// The columns have the colors of their ratings.
 	var showsRating = false
 
-	/// How good the median of a column is.
+	/// How good the average of a column is.
 	enum Rating: Equatable {
 		case good, medium, bad
 
-		/// A median up to this wait is good, and up to twice this wait medium.
+		/// A average up to this wait is good, and up to twice this wait medium.
 		static let goodLimit: TimeInterval = 3600
 
-		init(median: TimeInterval) {
-			self = median <= Self.goodLimit ? .good : median <= 2 * Self.goodLimit ? .medium : .bad
+		init(average: TimeInterval) {
+			self = average <= Self.goodLimit ? .good : average <= 2 * Self.goodLimit ? .medium : .bad
 		}
 
 		/// Bootstrap 4 success, warning and danger.
@@ -159,9 +159,9 @@ struct SlackResponseChart: View {
 	struct Column: Equatable {
 		/// The height as a part of the plot, or `nil` without a wait.
 		var fraction: Double?
-		/// The median is above the scale: the column has a break mark.
+		/// The average is above the scale: the column has a break mark.
 		var isCut: Bool
-		/// The rating of the median, or `nil` without a wait.
+		/// The rating of the average, or `nil` without a wait.
 		var rating: Rating?
 		var tooltip: String
 	}
@@ -336,7 +336,7 @@ struct SlackResponseChart: View {
 		let grain = grain(weeks: SlackResponseTime.count(times, by: .week, now: now, calendar: calendar), choice: choice)
 		let periods = SlackResponseTime.periods(times, by: grain, now: now, calendar: calendar, limit: capacity)
 		let layout = layout(grain, count: periods.count, width: width)
-		let scale = scale(for: periods.compactMap(\.median))
+		let scale = scale(for: periods.compactMap(\.average))
 		return Model(layout: layout, scale: scale, columns: columns(periods, grain: grain, scale: scale, now: now, calendar: calendar),
 			labels: axisLabels(starts: periods.map(\.date), grain: grain, slot: layout.slot, width: width, calendar: calendar),
 			prefix: periods.isEmpty ? nil : axisPrefix(grain, slot: layout.slot))
@@ -357,11 +357,11 @@ struct SlackResponseChart: View {
 		return Layout(grain: grain, count: count, slot: slot, column: max(1, min(maxColumnWidth, slot - (slot >= 6 ? 2 : 1))))
 	}
 
-	/// The scale for the medians of the columns: the smallest one of ``steps`` that has room for the largest median.
+	/// The scale for the averages of the columns: the smallest one of ``steps`` that has room for the largest average.
 	/// A column that is much higher than most columns does not set the scale, see ``outlierFactor``: it is cut. The
 	/// highest one of the other columns sets the scale.
-	static func scale(for medians: [TimeInterval]) -> Scale {
-		let sorted = medians.filter { $0 > 0 }.sorted()
+	static func scale(for averages: [TimeInterval]) -> Scale {
+		let sorted = averages.filter { $0 > 0 }.sorted()
 		var reference = sorted.last ?? 0
 		if sorted.count >= 3 {
 			let typical = sorted[Int(0.9 * Double(sorted.count - 1))]
@@ -372,8 +372,8 @@ struct SlackResponseChart: View {
 
 	static func columns(_ periods: [Period], grain: Grain, scale: Scale, now: Date, calendar: Calendar) -> [Column] {
 		zip(periods, titles(of: periods.map(\.date), grain: grain, now: now, calendar: calendar)).map { period, title in
-			Column(fraction: period.median.map { min($0 / scale.upper, 1) }, isCut: (period.median ?? 0) > scale.upper,
-				rating: period.median.map(Rating.init(median:)),
+			Column(fraction: period.average.map { min($0 / scale.upper, 1) }, isCut: (period.average ?? 0) > scale.upper,
+				rating: period.average.map(Rating.init(average:)),
 				tooltip: tooltip(period, title: title))
 		}
 	}
@@ -435,10 +435,10 @@ struct SlackResponseChart: View {
 		}
 	}
 
-	/// The title of the week or the month, then its median, its longest wait and its count, each in a line.
+	/// The title of the week or the month, then its average, its longest wait and its count, each in a line.
 	static func tooltip(_ period: Period, title: String) -> String {
-		guard let median = period.median, let longest = period.longest else { return title + "\nNo responses" }
-		return [title, "Median: " + duration(median), "Longest: " + duration(longest), "Responses: \(period.count)"].joined(separator: "\n")
+		guard let average = period.average, let longest = period.longest else { return title + "\nNo responses" }
+		return [title, "Average: " + duration(average), "Longest: " + duration(longest), "Responses: \(period.count)"].joined(separator: "\n")
 	}
 
 	/// A label of the y axis, e.g. »40 min«, »1.5 h« or, in core days, »0.5 d«.

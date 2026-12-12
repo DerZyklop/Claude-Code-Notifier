@@ -337,9 +337,9 @@ The app uses the token of DiDi, see below. Without `SLACK_USER_TOKEN`, the menu 
 
 Below the session card, a card shows how long persons wait for you in Slack. The usage card is right of it, see
 »Usage of your accounts«. It is a chart with one column for each
-week. The height of a column is the median wait of the week: half of the waits of the week are shorter. The header
-names the median of the waits of the last 14 days. Hover over it to see the medians of the last 14 days, the last month and the last 3 months. Each median has the number of its waits. Below each column is its calendar week, for example »KW50«. Hover over a column to see
-its week, its median, its longest wait and the number of your responses. A week without a response has a gray dot. While the pointer is on the card, each column shows how good its median is: green up to 1 hour, yellow above 1 hour, red above 2 hours. Without `SLACK_USER_TOKEN`, the menu has no such card.
+week. The height of a column is the average wait of the week. The header
+names the average of the waits of the last 14 days, for example »avg 42 min«. Hover over it to see the averages of the last 14 days, the last month and the last 3 months. Each average has the number of its waits. Below each column is its calendar week, for example »KW50«. Hover over a column to see
+its week, its average, its longest wait and the number of your responses. A week without a response has a gray dot. While the pointer is on the card, each column shows how good its average is: green up to 1 hour, yellow above 1 hour, red above 2 hours. Without `SLACK_USER_TOKEN`, the menu has no such card.
 
 - **Wait:** the time from a message of a person to your response. The same messages count as in the Slack card, see
   »Yours«, »Answered« and »No reply needed« above. A message of a bot does not count.
@@ -362,7 +362,7 @@ its week, its median, its longest wait and the number of your responses. A week 
   weeks, »KW« is one time at the left, and each column has only the number. With more than 14 weeks in the narrowest
   menu, only each second or later week has its number, counted from this week. A wider menu has room for more
   labels. The numbers are the ISO weeks, as in a German calendar.
-- **Weeks or months:** left of the median, the header names what a column is: »weeks« or »months«. Click the text to
+- **Weeks or months:** left of the average, the header names what a column is: »weeks« or »months«. Click the text to
   change it. The app keeps your choice. Without a choice, each column is a week, and with more than 55 weeks a month.
   The chart shows the newest 55 weeks or months. The labels name the months, and the year in place of January.
 - **Scale:** the y axis names minutes and hours. Above 6 hours it names core days: »1 d« is 6.5 hours. A column that

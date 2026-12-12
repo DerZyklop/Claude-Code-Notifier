@@ -45,8 +45,6 @@ private func seen(_ message: SlackSearchMessage, at time: Date) -> [String: Doub
 	[SlackReplies.key(of: message): time.timeIntervalSince1970]
 }
 
-/// Values, and their median.
-private let medians: [([Double], Double?)] = [([], nil), ([5], 5), ([1, 9], 5), ([9, 1, 3], 3), ([4, 1, 3, 2], 2.5)]
 
 /// A start, an end, and the core minutes between them.
 private let coreTimes: [(Date, Date, Double)] = [(at(11, 9), at(11, 18), 390), (at(11, 11), at(11, 12), 60), (at(11, 16, 30), at(11, 18), 30),
@@ -349,9 +347,9 @@ private let firstMoments: [(Date, Date)] = [(at(15, 16, 59), at(15, 16, 59)), (a
 
 	// MARK: Weeks and months
 
-	@Test(arguments: medians)
-	func theMedianIsTheMiddleValueOrTheMeanOfTheTwoMiddleValues(values: [Double], median: Double?) {
-		#expect(SlackResponseTime.median(values) == median)
+	@Test func theAverageIsTheSumDividedByTheNumber() {
+		#expect(SlackResponseTime.average([]) == nil)
+		#expect(SlackResponseTime.average([1, 2, 9]) == 4)
 	}
 
 	private func wait(_ start: Date, minutes: Double) -> Response {
@@ -391,7 +389,7 @@ private let firstMoments: [(Date, Date)] = [(at(15, 16, 59), at(15, 16, 59)), (a
 		#expect(weeks.map(\.date) == [at(11, 0), at(18, 0), at(25, 0), at(32, 0)])
 		#expect(weeks.map(\.times) == [[1200, 1800], [], [600], []])
 		#expect(weeks.map(\.count) == [2, 0, 1, 0])
-		#expect(weeks.map(\.median) == [1500, nil, 600, nil])
+		#expect(weeks.map(\.average) == [1500, nil, 600, nil])
 		#expect(weeks.map(\.longest) == [1800, nil, 600, nil])
 		// A week that starts on Monday has the same workdays.
 		var monday = utcCalendar
@@ -442,7 +440,7 @@ private let firstMoments: [(Date, Date)] = [(at(15, 16, 59), at(15, 16, 59)), (a
 		let months = SlackResponseTime.periods(times, by: .month, now: on(4, 9, 12), calendar: utcCalendar)
 		#expect(months.map(\.date) == [on(3, 1), on(4, 1)])
 		#expect(months.map(\.times) == [[600, 1200], [1800, 2400]])
-		#expect(months.map(\.median) == [900, 2100])
+		#expect(months.map(\.average) == [900, 2100])
 	}
 
 	@Test func aWeekAndAMonthHaveTheDateOfTheirFirstWorkday() {

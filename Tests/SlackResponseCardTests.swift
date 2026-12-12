@@ -38,7 +38,7 @@ private let counts = Array(1...60) + [80, 120, 200, 260, 300]
 private let durations: [(Double, String)] = [(30, "< 1 min"), (60, "1 min"), (2520, "42 min"), (3600, "1 h"), (5100, "1 h 25 min"),
 	(23_400, "1 d"), (28_080, "1.2 d"), (46_800, "2 d")]
 
-/// Medians in minutes, and the step of their scale in minutes.
+/// Averages in minutes, and the step of their scale in minutes.
 private let scales: [(Double, Double)] = [(42, 20), (60, 20), (61, 30), (150, 60), (14, 5), (360, 120)]
 
 @Suite struct SlackResponseChartTests {
@@ -61,12 +61,12 @@ private let scales: [(Double, Double)] = [(42, 20), (60, 20), (61, 30), (150, 60
 		#expect(model(weeks: 55).layout.grain == .week)
 	}
 
-	@Test func aColumnHasTheRatingOfItsMedian() {
-		#expect(Chart.Rating(median: 60) == .good)
-		#expect(Chart.Rating(median: 3600) == .good)
-		#expect(Chart.Rating(median: 3600 + 1) == .medium)
-		#expect(Chart.Rating(median: 2 * 3600) == .medium)
-		#expect(Chart.Rating(median: 2 * 3600 + 1) == .bad)
+	@Test func aColumnHasTheRatingOfItsAverage() {
+		#expect(Chart.Rating(average: 60) == .good)
+		#expect(Chart.Rating(average: 3600) == .good)
+		#expect(Chart.Rating(average: 3600 + 1) == .medium)
+		#expect(Chart.Rating(average: 2 * 3600) == .medium)
+		#expect(Chart.Rating(average: 2 * 3600 + 1) == .bad)
 	}
 
 	@Test func moreWeeksThanFitShowAsMonths() {
@@ -132,16 +132,16 @@ private let scales: [(Double, Double)] = [(42, 20), (60, 20), (61, 30), (150, 60
 	// MARK: Scale
 
 	@Test(arguments: scales)
-	func theScaleIsTheSmallestOneWithRoomForTheLargestMedian(median: Double, step: Double) {
-		#expect(Chart.scale(for: [median * 60, 60]) == Chart.Scale(step: step * 60, isInCoreDays: false))
+	func theScaleIsTheSmallestOneWithRoomForTheLargestAverage(average: Double, step: Double) {
+		#expect(Chart.scale(for: [average * 60, 60]) == Chart.Scale(step: step * 60, isInCoreDays: false))
 	}
 
-	@Test func withoutMediansTheScaleIsTheSmallestOne() {
+	@Test func withoutAveragesTheScaleIsTheSmallestOne() {
 		#expect(Chart.scale(for: []) == Chart.Scale(step: 300, isInCoreDays: false))
 		#expect(Chart.scale(for: [0]) == Chart.Scale(step: 300, isInCoreDays: false))
 	}
 
-	@Test func aMedianAboveSixHoursGetsAScaleInCoreDays() {
+	@Test func aAverageAboveSixHoursGetsAScaleInCoreDays() {
 		#expect(Chart.scale(for: [6.2 * 3600]) == Chart.Scale(step: 0.5 * SlackResponseTime.coreDay, isInCoreDays: true))
 		#expect(Chart.scale(for: [2 * SlackResponseTime.coreDay]) == Chart.Scale(step: SlackResponseTime.coreDay, isInCoreDays: true))
 	}
@@ -156,13 +156,13 @@ private let scales: [(Double, Double)] = [(42, 20), (60, 20), (61, 30), (150, 60
 
 	@Test func onlyTheColumnsFarAboveTheOthersAreCut() {
 		// 18 weeks with 10 minutes, one with 25 minutes and one with 100 minutes.
-		let medians = Array(repeating: 600.0, count: 18) + [1500, 6000]
-		#expect(Chart.scale(for: medians) == Chart.Scale(step: 600, isInCoreDays: false))
+		let averages = Array(repeating: 600.0, count: 18) + [1500, 6000]
+		#expect(Chart.scale(for: averages) == Chart.Scale(step: 600, isInCoreDays: false))
 		let minutes: [Double?] = Array(repeating: 10, count: 18) + [25, 100]
 		#expect(model(minutes).columns.filter(\.isCut).count == 1)
 	}
 
-	@Test func aMedianAboveTheLastScaleIsCut() {
+	@Test func aAverageAboveTheLastScaleIsCut() {
 		let slow = model([40 * SlackResponseTime.coreDay / 60])
 		#expect(slow.scale == Chart.steps.last)
 		#expect(slow.columns.map(\.fraction) == [1])
@@ -190,9 +190,9 @@ private let scales: [(Double, Double)] = [(42, 20), (60, 20), (61, 30), (150, 60
 		#expect(Chart.duration(seconds) == text)
 	}
 
-	@Test func theTooltipNamesTheWeekTheMedianTheLongestWaitAndTheCount() {
-		let week = Period(date: at(11), times: [600, 2520, 7800])
-		#expect(Chart.tooltip(week, title: "KW02, from 11 Jan") == "KW02, from 11 Jan\nMedian: 42 min\nLongest: 2 h 10 min\nResponses: 3")
+	@Test func theTooltipNamesTheWeekTheAverageTheLongestWaitAndTheCount() {
+		let week = Period(date: at(11), times: [600, 2400, 7800])
+		#expect(Chart.tooltip(week, title: "KW02, from 11 Jan") == "KW02, from 11 Jan\nAverage: 1 h\nLongest: 2 h 10 min\nResponses: 3")
 		#expect(Chart.tooltip(Period(date: at(11), times: []), title: "KW02, from 11 Jan") == "KW02, from 11 Jan\nNo responses")
 	}
 
@@ -204,7 +204,7 @@ private let scales: [(Double, Double)] = [(42, 20), (60, 20), (61, 30), (150, 60
 
 	// MARK: Columns
 
-	@Test func aColumnHasTheHeightOfItsMedian() {
+	@Test func aColumnHasTheHeightOfItsAverage() {
 		let columns = model([10, 20, nil, 30]).columns
 		let fractions: [Double?] = [1.0 / 3, 2.0 / 3, nil, 1]
 		#expect(columns.map(\.fraction) == fractions)
@@ -215,15 +215,15 @@ private let scales: [(Double, Double)] = [(42, 20), (60, 20), (61, 30), (150, 60
 		let columns = model([10, 12, 120]).columns
 		#expect(columns.map(\.isCut) == [false, false, true])
 		#expect(columns.last?.fraction == 1)
-		#expect(columns.last?.tooltip.contains("Median: 2 h") == true)
+		#expect(columns.last?.tooltip.contains("Average: 2 h") == true)
 	}
 
-	@Test func aColumnOfAWeekHasTheMedianOfAllItsDays() {
+	@Test func aColumnOfAWeekHasTheAverageOfAllItsDays() {
 		// Monday and Wednesday of one week.
 		var times = SlackResponseTime.Times()
 		for (day, seconds) in [(11, 600.0), (11, 1800), (13, 1200)] { times.add(SlackResponseTime.Place(day: at(day), seconds: seconds, calendar: utcCalendar)) }
 		let model = Chart.model(times, width: 220, now: at(15, 12), calendar: utcCalendar)
-		#expect(model.columns.map(\.tooltip) == ["KW02, from 11 Jan\nMedian: 20 min\nLongest: 30 min\nResponses: 3"])
+		#expect(model.columns.map(\.tooltip) == ["KW02, from 11 Jan\nAverage: 20 min\nLongest: 30 min\nResponses: 3"])
 	}
 
 	// MARK: Axis labels
@@ -360,28 +360,28 @@ private let scales: [(Double, Double)] = [(42, 20), (60, 20), (61, 30), (150, 60
 		#expect(try size(weeks: 300).width == 300)
 	}
 
-	@Test func theHeaderNamesTheMedianOfTheLast14Days() {
+	@Test func theHeaderNamesTheAverageOfTheLast14Days() {
 		let summary = { SlackResponseCard.summary($0, now: $1, calendar: utcCalendar) }
 		#expect(summary(SlackResponseTime.Times(), at(11)) == "No data yet")
 		// The waits are on 11, 18 and 25 Jan. The 14 days of 31 Jan start on 18 Jan.
-		#expect(summary(times([10, 42, 90]), at(31, 12)) == "median 1 h 6 min")
-		#expect(summary(times([10, 42]), at(24, 12)) == "median 26 min")
+		#expect(summary(times([10, 42, 90]), at(31, 12)) == "avg 1 h 6 min")
+		#expect(summary(times([10, 42]), at(24, 12)) == "avg 26 min")
 		#expect(summary(times([10, 42, 90]), at(1 + 31 + 8, 12)) == "No data yet")
 	}
 
-	@Test func theTooltipOfTheHeaderListsTheMediansOf14DaysOf1MonthAndOf3Months() {
+	@Test func theTooltipOfTheHeaderListsTheAveragesOf14DaysOf1MonthAndOf3Months() {
 		let tooltip = { SlackResponseCard.summaryTooltip($0, now: $1, calendar: utcCalendar) }
-		let head = "The median wait, with today: half of the waits are shorter."
+		let head = "The average wait, with today."
 		// The waits are on 11, 18 and 25 Jan. On 22 Feb, the month starts on 23 Jan.
-		#expect(tooltip(times([10, 42, 90]), at(11 + 42, 12))
-			== head + "\nLast 14 days: no responses\nLast month: 1 h 30 min, 1 response\nLast 3 months: 42 min, 3 responses")
-		#expect(tooltip(times([10, 42, 90]), at(31, 12))
-			== head + "\nLast 14 days: 1 h 6 min, 2 responses\nLast month: 42 min, 3 responses\nLast 3 months: 42 min, 3 responses")
+		#expect(tooltip(times([10, 50, 90]), at(11 + 42, 12))
+			== head + "\nLast 14 days: no responses\nLast month: 1 h 30 min, 1 response\nLast 3 months: 50 min, 3 responses")
+		#expect(tooltip(times([10, 50, 90]), at(31, 12))
+			== head + "\nLast 14 days: 1 h 10 min, 2 responses\nLast month: 50 min, 3 responses\nLast 3 months: 50 min, 3 responses")
 	}
 
 	@Test func theTooltipOfTheTitleNamesTheCoreHours() {
 		#expect(SlackResponseCard.titleTooltip.contains("10:30–17:00"))
-		#expect(SlackResponseCard.titleTooltip.contains("the median of a week or of a month."))
+		#expect(SlackResponseCard.titleTooltip.contains("the average of a week or of a month."))
 		#expect(SlackResponseCard.titleTooltip.hasSuffix("so 1 d is 6.5 h."))
 	}
 }
