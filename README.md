@@ -22,7 +22,7 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   asks you or is important, the click also silences it for 3 minutes, or until its state changes. A right-click or a
   ⌃-click on a row opens a submenu next to the card. While the pointer is on a row, the row shows a bell with a line
   through it. A click on this bell opens the same submenu, and a second click closes it. The items of the submenu silence only this session: for 3, 15 or 30 minutes,
-  for 1 hour, until 09:00 on the next day, until 09:00 on the next Monday, or until its state changes. A silent session shows a bell with a line through it and the time until its
+  or for 1 hour. Other items silence it until 09:00 on the next day, until 09:00 on the next Monday, or until its state changes. A silent session shows a bell with a line through it and the time until its
   silence ends. For a silent session, the submenu also names the end and has »End Silence«. A silence stays after a restart of the app. A second right-click closes
   the submenu. The arrow keys move through the rows, and Return opens the chat of the highlighted row.
   Between the texts, each row has a wave like the menu bar: green while the session works, purple for a running
@@ -35,8 +35,7 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   you, then the idle sessions, then the sessions that work. The last line of the card is then a gray hint, for example »6 more ›«. A silent
   session, also an idle one, is only in the full list. A session whose silence ends in less than 3 minutes stays on the
   card. So a click on a row, which silences for 3 minutes, moves no session off the card. A silent session in the full list does not count for the 5 sessions, so the next session moves
-  up. One silent session is enough for a card with a hint. An important session that does not work always stays on the card, also when
-  it is silent, and also when the card has more than 5 important sessions. An important session that works is like each other session that works. The hint counts each session that the card leaves out. A
+  up. One silent session is enough for a card with a hint. An important session that does not work always stays on the card. This is also true for a silent session, and for a card with more than 5 important sessions. An important session that works is like each other session that works. The hint counts each session that the card leaves out. A
   card with only silent sessions says »No sessions to show«. End the silence with the bell of the session in the full
   list. Hold the pointer over
   the card. Then the full list opens next to the menu, with all sessions. Move the pointer into the list: it stays
@@ -192,17 +191,16 @@ one PR. So missing PR data cannot look like a successful update.
 
 Below the Slack card and above the session card, the »Sentry« card shows the issues of one filter of the Sentry issue
 list. Its header has the count of the issues, for example »12 issues«. The card lists the 5 issues with the most
-events in the period of the filter, each with its title, its events and its users in that period. A dot in
-front of the title is red for an error, yellow for a warning, blue for an info, and gray for the other levels. A click on an issue opens it in the browser.
+events in the period of the filter. Each issue shows its title, its events and its users in that period. A dot in
+front of the title shows the level: red for an error, yellow for a warning, blue for an info, and gray for the others. A click on an issue opens it in the browser.
 With more issues, the last line names the count of the others, for example »7 more in Sentry ›«. A click on another
 place of the card opens the issue list with the filter, in the same order. The app updates the card
-every 5 minutes. It also updates the card when the menu opens and its data is older than 1 minute. If the card has
-issues, the icon in the menu bar shows one dot at its left end, left of the purple dot of a new report. The dot has the
+every 5 minutes. When the menu opens and the data of the card is older than 1 minute, the app also updates the card. If the card has
+issues, the icon in the menu bar shows one dot at its left end. This dot is left of the purple dot of a new report. The dot has the
 color of the most urgent issue of the card: red, then yellow, then blue, then gray.
 
 While the pointer is on an issue, a bell shows at its right end. A click on the bell opens a submenu that silences
-this issue: for 3, 15 or 30 minutes, for 1 hour, until 09:00 on the next day, until 09:00 on the next Monday, or
-until it has new events. A silent issue stays in the card. It is gray, and it shows the bell with the time until its
+this issue: for 3, 15 or 30 minutes, or for 1 hour. Other items silence it until 09:00 on the next day, until 09:00 on the next Monday, or until it has new events. A silent issue stays in the card. It is gray, and it shows the bell with the time until its
 silence ends. It does not count for the dot in the menu bar. For a silent issue, the submenu also names the end and
 has »End Silence«. A new event ends only the silence without a time. A silence stays after a restart of the app.
 
@@ -238,10 +236,8 @@ email.
 A »VS Code« tag marks the account that the VS Code sessions use. In the full list, that account comes first. The other
 accounts follow by their reset time, the soonest first.
 
-- **Keyboard:** the key rows of the NuPhy keyboard show a steady red when a limit of the VS Code account is almost
-  used. At 95 %, the bottom row is red, from Ctrl to the right arrow key. Each further percent adds the row above it:
-  the Shift row at 96 %, the Caps Lock row at 97 %, the Tab row at 98 %, the number row at 99 %, and the top row at
-  100 %. The red shows above all other lights but the red ring. Turn it off with »Usage on the Key Rows« in the tab
+- **Keyboard:** while a limit of the VS Code account is almost used, the key rows of the NuPhy keyboard show a steady red. At 95 %, the bottom row is red, from Ctrl to the right arrow key. Each further percent adds the row above it:
+  the Shift row at 96 %, the Caps Lock row at 97 % and the Tab row at 98 %. The number row follows at 99 %, and the top row at 100 %. The red shows above all other lights but the red ring. Turn it off with »Usage on the Key Rows« in the tab
   »Outputs« of the setup window. The light follows the last update of the data, see »When« below.
 - **Accounts:** the default folder `~/.claude`, and each folder `~/.claude-*` with a `.claude.json` in it.
 - **Add an account:** click »Accounts …« in the card, then »Add Account …«. The narrow card has no »Accounts …«:
@@ -294,7 +290,7 @@ dark outline.
   in Slack or click »Done«, they end. The channels are `alarmChannels` in `Sources/SlackReplies.swift`.
 - **#bitbucket-merge-watch:** each unread message in #bitbucket-merge-watch is a merge. A post of yours in this channel
   does not read the merges before it: Slack moves its read mark to your post, but the app keeps the mark from before.
-  The merges go when you read a later post of another person in Slack, or with »Done«. Its item comes last, with gray
+  After you read a later post of another person in Slack, the merges go. »Done« removes them too. Its item comes last, with gray
   merge arrows as its icon. The item names the merge, for example »@Mui merged pull request #12«, and below it the
   title and the branches of the pull request. A merge is only in the list: it has no light, no sound and no place in the
   bubble. You can silence it like each other item, see »Silence«. Each merge has its own silence, so a new merge
@@ -311,13 +307,12 @@ dark outline.
   its name, for example »:party-parrot:«. Without the scope `reactions:read`, the list has no reactions.
 - **Done:** the button on the right removes the item, and the menu and the full list stay open. If another person
   writes a new message in the conversation, the item comes back.
-- **Failure:** If the search in Slack fails, an orange line with a warning sign in the card, below the conversations, names the reason. Its
+- **Failure:** an orange line with a warning sign names the reason of a failed search in Slack. The line is in the card, below the conversations. Its
   tooltip has the full text.
 - **Silence:** a silent conversation is only in the full list, behind the hint »N more ›« of the card. A conversation whose silence ends in less than 3 minutes stays on the card. A card with only silent conversations says »No conversations to show«. A silent conversation plays no sound and does not count in the bubble. Its item shows a bell with a line
   through it and the time until the silence ends. A right-click or a ⌃-click on an item opens the same submenu as the
   row of a session. While the pointer is on an item, the item shows the bell, and a click on the bell opens the submenu
-  too. The items of the submenu silence only this conversation: for 3, 15 or 30 minutes, for 1 hour, until 09:00 on the
-  next day, until 09:00 on the next Monday, or until a new message comes. For a silent conversation, the submenu also names the end and has »End Silence«. A new message of
+  too. The items of the submenu silence only this conversation: for 3, 15 or 30 minutes, or for 1 hour. Other items silence it until 09:00 on the next day, until 09:00 on the next Monday, or until a new message comes. For a silent conversation, the submenu also names the end and has »End Silence«. A new message of
   another person in the conversation ends each silence. A silence stays after a restart of the app. A merge, a channel
   post and a reaction of a colleague have the same bell and the same submenu. They play no sound and do not count in the bubble,
   so their silence only moves them into the full list.
@@ -343,7 +338,7 @@ The app uses the token of DiDi, see below. Without `SLACK_USER_TOKEN`, the menu 
 Below the session card, a card shows how long persons wait for you in Slack. The usage card is right of it, see
 »Usage of your accounts«. It is a chart with one column for each
 week. The height of a column is the median wait of the week: half of the waits of the week are shorter. The header
-names the median of the waits of the last 14 days. Hover over it to see the medians of the last 14 days, the last month and the last 3 months, each with the number of its waits. Below each column is its calendar week, for example »KW50«. Hover over a column to see
+names the median of the waits of the last 14 days. Hover over it to see the medians of the last 14 days, the last month and the last 3 months. Each median has the number of its waits. Below each column is its calendar week, for example »KW50«. Hover over a column to see
 its week, its median, its longest wait and the number of your responses. A week without a response has a gray dot. While the pointer is on the card, each column shows how good its median is: green up to 1 hour, yellow above 1 hour, red above 2 hours. Without `SLACK_USER_TOKEN`, the menu has no such card.
 
 - **Wait:** the time from a message of a person to your response. The same messages count as in the Slack card, see
@@ -357,7 +352,7 @@ its week, its median, its longest wait and the number of your responses. A week 
 - **Time of a reaction:** Slack names no time for a reaction. So the app uses the time of the update that sees the
   reaction first. This time is usually at most 5 minutes late. After a failed update or a short sleep of the Mac, it
   can be up to 10 core minutes late. If the app did not read Slack for more than 10 core minutes before that update,
-  the reaction has no time. Then its wait counts only when your reply came before the reaction for sure. This also
+  the reaction has no time. Then its wait counts only with a reply of yours that came before the reaction for sure. This also
   holds for the first update.
 - **Done:** a message that you remove with »Done« starts no wait.
 - **Not in the chart:** a message without a response, an unread message of #general that does not mention you, and
@@ -374,29 +369,24 @@ its week, its median, its longest wait and the number of your responses. A week 
   is much higher than the other columns is cut, with a small gap near its top. Its tooltip names the real time.
 - **History:** each update reads only the last 7 days of Slack. So the app keeps each wait in
   `~/Library/Application Support/local.claude-code-notifier.app/slack-response-times.json`. It never removes a wait
-  that started more than 7 days ago. A newer wait follows what Slack shows now, for example it goes away when you
-  remove your reaction. If the app cannot read the file, it renames the file to `slack-response-times.broken.json`
+  that started more than 7 days ago. A newer wait follows what Slack shows now. For example, it goes away after you remove your reaction. If the app cannot read the file, it renames the file to `slack-response-times.broken.json`
   and starts a new one.
 - **Start of the history:** a new history starts with the waits of the last 730 days, which are 24 months. The app
   reads them from Slack one time, after its first update, in 12 parts with the newest first. The chart shows the
-  time of a part when the app read it. The read is slow, about 8 pages of 100 messages in a minute, because Slack
-  allows only about 20 searches in a minute and the updates of the Slack card need some of them. With many messages,
+  time of a part after the app read that part. The read is slow, about 8 pages of 100 messages in a minute. Slack allows only about 20 searches in a minute, and the updates of the Slack card need some of them. With many messages,
   it takes 30 minutes or more. A history with a shorter start gets the 730 days too. If the read fails, the app
   tries again after an hour. A reaction from before the first update has no time, so in these months mostly your
   replies end a wait. The app keeps your »Done« marks for 730 days. Without its mark, a message that you removed
   with »Done« can still start a wait in these months. The read removes each stored wait of more than 7 days, because
   no rule gives such a wait. To start again, quit the app and delete the file. The app then reads the 730 days
   again.
-- **Limits:** a holiday and a vacation day count as a workday. A message that is older than 7 days when you respond
-  gives no wait. If newer messages wait for the same response, the wait starts with the oldest message of the last
-  7 days. The column of a past week changes when you answer an old message of that week. If a search of Slack has
-  more than 500 messages in 7 days, the app records only the waits of the days that it read in full.
+- **Limits:** a holiday and a vacation day count as a workday. A message that is older than 7 days at the time of your response gives no wait. If newer messages wait for the same response, the wait starts with the oldest message of the last
+  7 days. An answer to an old message of a past week changes the column of that week. A search of Slack can have more than 500 messages in 7 days. Then the app records only the waits of the days that it read in full.
 - **Remove:** delete `Sources/SlackResponseTime.swift`, `Sources/SlackResponseCard.swift`,
   `Tests/SlackResponseTimeTests.swift` and `Tests/SlackResponseCardTests.swift`. Then remove
   the `StatsPair` in `StatsItem` of `Sources/StatsPair.swift`, so that it shows only the usage card. In `Sources/SlackReplies.swift`, remove `responses`,
-  `responseTimes`, `places`, `history`, `historyPause`, `filling`, `fillFailed`, `doneMarks`,
-  `record(_:me:now:since:complete:)`, `waitRules`, `keep(_:)`, `times(of:known:calendar:)` and
-  `fillHistory(_:me:now:)` with their tests in `Tests/SlackRepliesTests.swift`. Only they use the parameters `pages`,
+  `responseTimes`, `places`, `history`, `historyPause`, `filling`, `fillFailed` and `doneMarks`. Also remove `record(_:me:now:since:complete:)`, `waitRules`, `keep(_:)`, `times(of:known:calendar:)` and
+  `fillHistory(_:me:now:)`. Remove the tests of all of them in `Tests/SlackRepliesTests.swift`. Only they use the parameters `pages`,
   `pause` and `withChannels` and the result `complete` of `SlackReplies.search`, and `pause` with `searchRetries` in
   `Sources/Slack.swift`.
 
@@ -491,8 +481,7 @@ web pages.
 - `~/Library/Application Support/local.claude-code-notifier.app/slack-response-times.json` holds the waits of the
   Slack response time, see above. The settings file holds the times of your Slack reactions of the last 7 days, in
   `seenOwnSlackReactions`, `ownSlackReactionsAfter` and `ownSlackReactionsRead`. It also holds the messages that you
-  removed with »Done« in the last 730 days, in `slackResponseDoneMarks`, and the days that the start of the history
-  read, in `slackResponseHistoryFilled`.
+  removed with »Done« in the last 730 days, in `slackResponseDoneMarks`. The days that the start of the history read are in `slackResponseHistoryFilled`.
 - `~/Library/Application Support/local.claude-code-notifier.app/morning-overview/` holds the last overview that the app
   wrote. It also holds these files of the last run. `pull-request-heads.json` has the newest commit of each open PR,
   and `pull-request-states.json` has the state of each open PR. `outdated-files.json` has the outdated plans and
