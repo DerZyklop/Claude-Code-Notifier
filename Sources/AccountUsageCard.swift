@@ -167,7 +167,7 @@ struct AccountUsageRows: View {
 						Text(isCompact ? SessionCard.elapsed(from: now, to: reset, largestUnitOnly: true) : AccountUsageCard.resetText(reset, now: now))
 							.monospacedDigit()
 							.foregroundStyle(.secondary)
-							.menuTooltip("Resets \(reset.formatted(date: .abbreviated, time: .shortened))", alignment: .trailing)
+							.menuTooltip("Resets \(reset.formatted(.dateTime.weekday(.wide).hour().minute()))", alignment: .trailing)
 					}
 				}
 				.font(.system(size: NSFont.smallSystemFontSize))
