@@ -22,9 +22,10 @@ struct SlackResponseCard: View {
 			HStack(spacing: 4) {
 				Text(Self.title).cardTitle().menuTooltip(Self.titleTooltip)
 				Spacer(minLength: 16)
-				Text(Self.summary(times))
+				Text(Self.summary(times, now: now, calendar: replies.calendar))
 					.monospacedDigit()
 					.foregroundStyle(.secondary)
+					.menuTooltip(Self.summaryTooltip(times, now: now, calendar: replies.calendar))
 			}
 			.lineLimit(1)
 			.frame(height: Self.headerHeight)
@@ -45,9 +46,27 @@ struct SlackResponseCard: View {
 			+ "so 1 d is \(day) h."
 	}
 
-	/// The median of all waits, e.g. »median 42 min«, or that the chart has no data.
-	static func summary(_ times: SlackResponseTime.Times) -> String {
-		SlackResponseTime.median(times.all).map { "median " + SlackResponseChart.duration($0) } ?? "No data yet"
+	/// The header counts the waits of these last days.
+	static let summaryDays = 14
+
+	/// The median of the waits of the last ``summaryDays`` days, e.g. »median 42 min«, or that these days have no wait.
+	static func summary(_ times: SlackResponseTime.Times, now: Date, calendar: Calendar) -> String {
+		let recent = times.last(days: summaryDays, now: now, calendar: calendar)
+		return SlackResponseTime.median(recent).map { "median " + SlackResponseChart.duration($0) } ?? "No data yet"
+	}
+
+	/// The medians of the last ``summaryDays`` days, the last month and the last 3 months, each with the number of its waits.
+	static func summaryTooltip(_ times: SlackResponseTime.Times, now: Date, calendar: Calendar) -> String {
+		let ranges = [
+			("Last \(summaryDays) days", times.last(days: summaryDays, now: now, calendar: calendar)),
+			("Last month", times.last(months: 1, now: now, calendar: calendar)),
+			("Last 3 months", times.last(months: 3, now: now, calendar: calendar)),
+		]
+		let lines = ranges.map { title, waits in
+			guard let median = SlackResponseTime.median(waits) else { return title + ": no responses" }
+			return "\(title): \(SlackResponseChart.duration(median)), \(waits.count) \(waits.count == 1 ? "response" : "responses")"
+		}
+		return (["The median wait, with today: half of the waits are shorter."] + lines).joined(separator: "\n")
 	}
 }
 
@@ -62,7 +81,6 @@ struct SlackResponseChart: View {
 	let now: Date
 	/// The calendar of the weeks and the months in ``times``.
 	var calendar: Calendar = .current
-
 	/// The y axis: three lines at `step`, two steps and three steps.
 	struct Scale: Equatable {
 		var step: TimeInterval

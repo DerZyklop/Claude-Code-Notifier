@@ -343,7 +343,7 @@ The app uses the token of DiDi, see below. Without `SLACK_USER_TOKEN`, the menu 
 Below the session card, a card shows how long persons wait for you in Slack. The usage card is right of it, see
 »Usage of your accounts«. It is a chart with one column for each
 week. The height of a column is the median wait of the week: half of the waits of the week are shorter. The header
-names the median of all waits. Below each column is its calendar week, for example »KW50«. Hover over a column to see
+names the median of the waits of the last 14 days. Hover over it to see the medians of the last 14 days, the last month and the last 3 months, each with the number of its waits. Below each column is its calendar week, for example »KW50«. Hover over a column to see
 its week, its median, its longest wait and the number of your responses. A week without a response has a gray dot. Without `SLACK_USER_TOKEN`, the menu has no such card.
 
 - **Wait:** the time from a message of a person to your response. The same messages count as in the Slack card, see

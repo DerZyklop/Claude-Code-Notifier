@@ -339,9 +339,23 @@ private let scales: [(Double, Double)] = [(42, 20), (60, 20), (61, 30), (150, 60
 		#expect(try size(weeks: 300).width == 300)
 	}
 
-	@Test func theHeaderNamesTheMedianOfAllWaits() {
-		#expect(SlackResponseCard.summary(SlackResponseTime.Times()) == "No data yet")
-		#expect(SlackResponseCard.summary(times([10, nil, 42, 90])) == "median 42 min")
+	@Test func theHeaderNamesTheMedianOfTheLast14Days() {
+		let summary = { SlackResponseCard.summary($0, now: $1, calendar: utcCalendar) }
+		#expect(summary(SlackResponseTime.Times(), at(11)) == "No data yet")
+		// The waits are on 11, 18 and 25 Jan. The 14 days of 31 Jan start on 18 Jan.
+		#expect(summary(times([10, 42, 90]), at(31, 12)) == "median 1 h 6 min")
+		#expect(summary(times([10, 42]), at(24, 12)) == "median 26 min")
+		#expect(summary(times([10, 42, 90]), at(1 + 31 + 8, 12)) == "No data yet")
+	}
+
+	@Test func theTooltipOfTheHeaderListsTheMediansOf14DaysOf1MonthAndOf3Months() {
+		let tooltip = { SlackResponseCard.summaryTooltip($0, now: $1, calendar: utcCalendar) }
+		let head = "The median wait, with today: half of the waits are shorter."
+		// The waits are on 11, 18 and 25 Jan. On 22 Feb, the month starts on 23 Jan.
+		#expect(tooltip(times([10, 42, 90]), at(11 + 42, 12))
+			== head + "\nLast 14 days: no responses\nLast month: 1 h 30 min, 1 response\nLast 3 months: 42 min, 3 responses")
+		#expect(tooltip(times([10, 42, 90]), at(31, 12))
+			== head + "\nLast 14 days: 1 h 6 min, 2 responses\nLast month: 42 min, 3 responses\nLast 3 months: 42 min, 3 responses")
 	}
 
 	@Test func theTooltipOfTheTitleNamesTheCoreHours() {

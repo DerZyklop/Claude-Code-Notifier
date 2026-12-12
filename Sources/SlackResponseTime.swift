@@ -48,29 +48,48 @@ enum SlackResponseTime {
 		var unit: Calendar.Component { self == .week ? .weekOfYear : .month }
 	}
 
-	/// Where a wait counts in the chart: the starts of its week and its month in the calendar, and its core seconds.
+	/// Where a wait counts in the chart: the starts of its day, its week and its month in the calendar, and its core
+	/// seconds.
 	struct Place: Equatable {
+		var day: Date
 		var week: Date
 		var month: Date
 		var seconds: TimeInterval
 
 		/// The place of a wait of `seconds` that belongs to `day`.
 		init(day: Date, seconds: TimeInterval, calendar: Calendar) {
+			self.day = calendar.startOfDay(for: day)
 			week = SlackResponseTime.start(of: .week, for: day, calendar: calendar)
 			month = SlackResponseTime.start(of: .month, for: day, calendar: calendar)
 			self.seconds = seconds
 		}
 	}
 
-	/// The core seconds of the waits, by the start of their week and by the start of their month.
+	/// The core seconds of the waits, by the start of their day, of their week and of their month.
 	struct Times: Equatable {
+		var days: [Date: [TimeInterval]] = [:]
 		var weeks: [Date: [TimeInterval]] = [:]
 		var months: [Date: [TimeInterval]] = [:]
 
 		/// The core seconds of all waits.
 		var all: [TimeInterval] { weeks.values.flatMap { $0 } }
 
+		/// The core seconds of the waits of the last `count` days, with the day of `now`.
+		func last(days count: Int, now: Date, calendar: Calendar) -> [TimeInterval] {
+			guard let first = calendar.date(byAdding: .day, value: 1 - count, to: calendar.startOfDay(for: now)) else { return [] }
+			return days.filter { $0.key >= first }.values.flatMap { $0 }
+		}
+
+		/// The core seconds of the waits of the last `count` months, with the day of `now`.
+		func last(months count: Int, now: Date, calendar: Calendar) -> [TimeInterval] {
+			let today = calendar.startOfDay(for: now)
+			guard let before = calendar.date(byAdding: .month, value: -count, to: today),
+				let first = calendar.date(byAdding: .day, value: 1, to: before) else { return [] }
+			return days.filter { $0.key >= first }.values.flatMap { $0 }
+		}
+
 		mutating func add(_ place: Place) {
+			days[place.day, default: []].append(place.seconds)
 			weeks[place.week, default: []].append(place.seconds)
 			months[place.month, default: []].append(place.seconds)
 		}
