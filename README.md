@@ -27,27 +27,24 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   the submenu. The arrow keys move through the rows, and Return opens the chat of the highlighted row.
   Between the texts, each row has a wave like the menu bar: green while the session works, purple for a running
   report, and still in a muted menu bar color for the other sessions.
-- **Icon rule:** only a row of a short card changes the icon in the menu bar. A row that only a full list shows
+- **Icon rule:** only a row of a short card changes the icon in the menu bar. A row that a card hides behind its fold row
   has no bubble, no red ring, no wave and no sound. This rule is the same for the session card and the Slack card.
   A silent session has no bubble.
-- **Full list:** the card shows at most 5 sessions, so that the menu stays short. With more sessions, the card keeps
+- **Fold row:** the card shows at most 5 sessions, so that the menu stays short. With more sessions, the card keeps
   the sessions that need you most, whatever their project is: first the important sessions that do not work, then the sessions that ask
-  you, then the idle sessions, then the sessions that work. The last line of the card is then a gray hint, for example »6 more ›«. A silent
-  session, also an idle one, is only in the full list. A session whose silence ends in less than 3 minutes stays on the
-  card. So a click on a row, which silences for 3 minutes, moves no session off the card. A silent session in the full list does not count for the 5 sessions, so the next session moves
-  up. One silent session is enough for a card with a hint. An important session that does not work always stays on the card. This is also true for a silent session, and for a card with more than 5 important sessions. An important session that works is like each other session that works. The hint counts each session that the card leaves out. A
-  card with only silent sessions says »No sessions to show«. End the silence with the bell of the session in the full
-  list. Hold the pointer over
-  the card. Then the full list opens next to the menu, with all sessions. Move the pointer into the list: it stays
-  open, and its rows work like the rows of the card. In a card with a hint, a click on a row,
-  the bell and the check box work. The submenu of the bell then takes the place of the full list until it closes.
-  The arrow keys work only in the full list, and a right-click or a ⌃-click on a row of the card does nothing. When the menu opens, it decides whether the card has a hint. A card without a hint shows
-  each new session until the menu closes.
-- **Keys:** the arrow keys stop at each session and each Slack item. At a card with a hint, they stop only once, and
-  the hint lights up. There, → opens the full list, and ← closes it. → on the row of a report opens its submenu.
+  you, then the idle sessions, then the sessions that work. The last line of the card is then a gray fold row with a chevron, for example »6 more ⌄«. A silent
+  session, also an idle one, is hidden behind the fold row. A session whose silence ends in less than 3 minutes stays on the
+  card. So a click on a row, which silences for 3 minutes, moves no session off the card. A hidden silent session does not count for the 5 sessions, so the next session moves
+  up. One silent session is enough for a card with a fold row. An important session that does not work always stays on the card. This is also true for a silent session, and for a card with more than 5 important sessions. An important session that works is like each other session that works. The fold row counts each session that the card leaves out. A
+  card with only silent sessions says »No sessions to show«. Click the fold row. Then the card shows all
+  sessions, each at its place below the subheadline of its project. The fold row stays the last line and says
+  »Show less ⌃«. A second click on the fold row hides the sessions again. The card also hides them again when the
+  menu closes. End the silence of a session with its bell in the expanded card.
+- **Keys:** the arrow keys stop at each session, each Slack item, each Sentry issue and each fold row. Return on a
+  fold row shows or hides its rows. → on the row of a report opens its submenu.
 - **Notifications:** one for each session. A newer one replaces the older one. A click opens the chat of the session in VS Code, like a
   click on its row.
-- **Sound:** the ring of the bubble. It stops after 5 minutes without an answer. The bubble then has a slash across it, as the sign that it is muted. When you open the menu, the 5 minutes start again. A new morning overview plays »Funk«
+- **Sound:** the ring of the bubble. It stops after 5 minutes without an answer. The bubble then is gray, as the sign that it is muted. When you open the menu, the 5 minutes start again. A new morning overview plays »Funk«
   once. An important session that waits for you plays a sound every 15 s. You choose this sound in the setup window:
   one of three knocks of the app or a sound of macOS. Silent mode and »Sound« › »Off« in »Setup …« › »Outputs« turn all sounds off.
 - **Silent mode:** ⌥-click on the icon turns it on for 1 hour, or off. A right-click on the icon opens a menu. Its first item
@@ -193,6 +190,7 @@ Below the Slack card and above the session card, the »Sentry« card shows the i
 list. Its header has the count of the issues, for example »12 issues«. The card lists the 5 issues with the most
 events in the period of the filter. Each issue shows its title, its events and its users in that period. A dot in
 front of the title shows the level: red for an error, yellow for a warning, blue for an info, and gray for the others. A click on an issue opens it in the browser.
+The card hides a silent issue. A gray fold row with a chevron names the count, for example »2 silent ⌄«. A click on the fold row shows the silent issues at their places, and a second click hides them again. A card with only silent issues says »✓ Inbox empty«.
 With more issues, the last line names the count of the others, for example »7 more in Sentry ›«. A click on another
 place of the card opens the issue list with the filter, in the same order. The app updates the card
 every 5 minutes. When the menu opens and the data of the card is older than 1 minute, the app also updates the card. If the card has
@@ -264,9 +262,8 @@ accounts follow by their reset time, the soonest first.
 
 At the top of the menu, the »Slack« card lists the conversations that wait for your reply. It looks like the session
 card. The card shows at most 3 conversations, the alarms first, and the merges, the channel posts and the reactions last. With more conversations, its last
-line is a gray hint, for example »7 more ›«. Hold the pointer over the card. Then the full list opens next to the
-menu, as for the session card. When the menu opens, it also decides whether the card has a hint. Until the menu
-closes, a card without a hint can show more than 3 conversations.
+line is a gray fold row with a chevron, for example »7 more ⌄«. A click on the fold row shows all conversations
+in their order, as for the session card.
 
 Each item names the person,
 the place and the age of the newest message. Below it, the item shows the start of that message. Hover over the item
@@ -315,20 +312,20 @@ dark outline.
   20 newest messages with a reaction. Slack names no time for a reaction, so the age counts from the update that saw
   it first. The first update shows no reactions, because all of them are old. An emoji of your workspace shows as
   its name, for example »:party-parrot:«. Without the scope `reactions:read`, the list has no reactions.
-- **Done:** the button on the right removes the item, and the menu and the full list stay open. If another person
+- **Done:** the button on the right removes the item, and the menu stays open. If another person
   writes a new message in the conversation, the item comes back.
 - **Failure:** an orange line with a warning sign names the reason of a failed search in Slack. The line is in the card, below the conversations. Its
   tooltip has the full text.
-- **Silence:** a silent conversation is only in the full list, behind the hint »N more ›« of the card. A conversation whose silence ends in less than 3 minutes stays on the card. A card with only silent conversations says »✓ Inbox empty«. A silent conversation plays no sound and does not count in the bubble. Its item has pale texts and shows a bell with a line
+- **Silence:** the card hides a silent conversation behind its fold row »N more ⌄«. A conversation whose silence ends in less than 3 minutes stays on the card. A card with only silent conversations says »✓ Inbox empty«. A silent conversation plays no sound and does not count in the bubble. Its item has pale texts and shows a bell with a line
   through it and the time until the silence ends. A right-click or a ⌃-click on an item opens the same submenu as the
   row of a session. While the pointer is on an item, the item shows the bell, and a click on the bell opens the submenu
   too. The items of the submenu silence only this conversation: for 3, 15 or 30 minutes, or for 1 hour. Other items silence it until 09:00 on the next day, until 09:00 on the next Monday, or until a new message comes. For a silent conversation, the submenu also names the end and has »End Silence«. A new message of
   another person in the conversation ends each silence. A silence stays after a restart of the app. A merge, a channel
   post and a reaction of a colleague have the same bell and the same submenu. They play no sound and do not count in the bubble,
-  so their silence only moves them into the full list.
+  so their silence only hides them behind the fold row.
 - **Keys:** the arrow keys stop at each item. ← and → move the focus ring between the item and »Done«, and Return
-  presses the one with the ring. In the full list, ← on the item closes the list. In a card with a hint, the keys work
-  only in the full list, and only the bell opens the silence choices.
+  presses the one with the ring. The arrow keys also stop at the fold row, and Return on it shows or hides the
+  other conversations.
 - **When:** at the start of the app, every 5 minutes and after a wake. If the list is older than 1 minute, an open of
   the menu also updates it. The app searches the messages of the last 7 days.
 - **Reminder:** while a conversation waits, the app reminds you in three ways. You set them in the »Slack« section of

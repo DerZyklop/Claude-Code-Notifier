@@ -27,10 +27,8 @@ final class AttentionBubble {
 	private weak var button: NSView?
 	/// The count that the bubble shows, 0 while it is hidden.
 	private(set) var shownCount = 0
-	/// The color of the shown bubble in silent mode, `nil` while it rings, see ``show(count:tint:image:in:)``.
+	/// The gray of the shown bubble in silent mode or with its muted look, `nil` while it rings, see ``show(count:tint:image:in:)``.
 	private(set) var shownTint: NSColor?
-	/// Whether the shown bubble has its muted look.
-	private(set) var shownMuted = false
 	/// The bubble in its normal and in its glow color, for the color animation.
 	private var contents: (normal: Any, glow: Any)?
 
@@ -48,13 +46,12 @@ final class AttentionBubble {
 
 	/// Shows the bubble for `count` waiting sessions in the given frame of the button, or hides it when the count is 0.
 	/// - Parameters:
-	///   - tint: The color of the bubble in silent mode, see ``SilentMode``. The bubble then only pops in. It does not
+	///   - tint: The color of the bubble in silent mode, see ``SilentMode``, and of the muted bubble. The bubble then only pops in. It does not
 	///     ring, and the chime and the light ring stop.
 	///   - rings: Without it, the bubble also only pops in, in its normal color, e.g. while the user silenced each
 	///     session that asks, see ``SessionStore/ringsBubble``.
-	///   - isMuted: The bubble has its muted look, so `image` gives another picture.
 	///   - image: The bubble in the given color.
-	func show(count: Int, tint: NSColor? = nil, rings: Bool = true, isMuted: Bool = false, image: (NSColor) -> NSImage, in frame: NSRect?) {
+	func show(count: Int, tint: NSColor? = nil, rings: Bool = true, image: (NSColor) -> NSImage, in frame: NSRect?) {
 		guard count > 0, let frame else {
 			for sublayer in [halo, layer] {
 				sublayer.isHidden = true
@@ -62,7 +59,6 @@ final class AttentionBubble {
 			}
 			shownCount = 0
 			shownTint = nil
-			shownMuted = false
 			stopRings()
 			return
 		}
@@ -77,7 +73,7 @@ final class AttentionBubble {
 			sublayer.isHidden = false
 		}
 		halo.path = CGPath(ellipseIn: CGRect(x: (frame.width - diameter) / 2, y: (frame.height - diameter) / 2, width: diameter, height: diameter), transform: nil)
-		let isNewLook = count != shownCount || tint != shownTint || isMuted != shownMuted
+		let isNewLook = count != shownCount || tint != shownTint
 		if isNewLook {
 			let normal = image(tint ?? Self.color).layerContents(forContentsScale: scale)
 			contents = (normal, image(Self.glowColor).layerContents(forContentsScale: scale))
@@ -90,7 +86,6 @@ final class AttentionBubble {
 		if isNewLook || isRinging != (ringStart != nil) { attract(isNew: shownCount == 0, rings: isRinging) }
 		shownCount = count
 		shownTint = tint
-		shownMuted = isMuted
 	}
 
 	/// Pops in, then rings once per round: it grows and swings to both sides while it glows red and the halo pings,

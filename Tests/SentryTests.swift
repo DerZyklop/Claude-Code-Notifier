@@ -276,6 +276,31 @@ import Testing
 		])
 	}
 
+	@Test func theFoldRowShowsTheSilentIssuesAtTheirPlaces() {
+		typealias Part = SentryCard.Part
+		let list = Self.list(12, shown: 4)
+		let isSilent = { (issue: Sentry.Issue) in ["1", "3"].contains(issue.id) }
+		#expect(SentryCard.parts(of: .list(list), isSilent: isSilent) == [
+			Part(content: .header), Part(content: .row(list.issues[0])), Part(content: .row(list.issues[2]), hasDivider: true),
+			Part(content: .fold(2)), Part(content: .more("8 more in Sentry ›"), isLast: true),
+		])
+		#expect(SentryCard.parts(of: .list(list), isExpanded: true, isSilent: isSilent) == [
+			Part(content: .header), Part(content: .row(list.issues[0])), Part(content: .row(list.issues[1]), hasDivider: true),
+			Part(content: .row(list.issues[2]), hasDivider: true), Part(content: .row(list.issues[3]), hasDivider: true),
+			Part(content: .fold(2)), Part(content: .more("8 more in Sentry ›"), isLast: true),
+		])
+		// A card with only silent issues says that it has none. Its fold row is its last part.
+		let few = Self.list(2, shown: 2)
+		#expect(SentryCard.parts(of: .list(few)) { _ in true } == [
+			Part(content: .header), Part(content: .text(SentryCard.noIssues)), Part(content: .fold(2), isLast: true),
+		])
+		// A card without a silent issue has no fold row.
+		#expect(SentryCard.parts(of: .list(list), isExpanded: true).filter(\.isFold).isEmpty)
+		#expect(SentryCard.foldText(2) == "2 silent")
+		#expect(Part(content: .fold(2)).isFold && !Part(content: .fold(2)).isRow)
+		#expect(Part(content: .row(list.issues[0])).isRow)
+	}
+
 	@Test func aRowNamesTheEventsAndTheUsers() {
 		#expect(SentryCard.eventsText(1234) == "1.2k events")
 		#expect(SentryCard.eventsText(1) == "1 event")

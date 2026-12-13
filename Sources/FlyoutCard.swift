@@ -136,3 +136,59 @@ struct MoreHint: View {
 			.padding(.vertical, 2)
 	}
 }
+
+/// Whether a card with a fold row shows its hidden rows, see ``FoldHint``.
+@MainActor
+final class FoldState: ObservableObject {
+	@Published var isExpanded = false
+}
+
+/// The fold row of a cut card: the count of the rows that the card hides, and a chevron, e.g. »6 more ⌄«. A click on
+/// it shows the hidden rows at their places in the card. The row then says »Show less ⌃«, and a second click hides
+/// them again. It is gray, and it has the text color while the menu highlights it.
+struct FoldHint: View {
+	/// The ID of the row as a button of the keys, see ``MenuButtonsItem``.
+	static let buttonID = "fold"
+
+	/// The text while the card hides rows.
+	let text: String
+	let isExpanded: Bool
+	var isHighlighted = false
+
+	init(text: String, isExpanded: Bool, isHighlighted: Bool = false) {
+		self.text = text
+		self.isExpanded = isExpanded
+		self.isHighlighted = isHighlighted
+	}
+
+	init(count: Int, isExpanded: Bool, isHighlighted: Bool = false) {
+		self.init(text: MenuSplit.foldText(count), isExpanded: isExpanded, isHighlighted: isHighlighted)
+	}
+
+	var body: some View {
+		HStack(spacing: 4) {
+			Text(isExpanded ? MenuSplit.unfoldedText : text).monospacedDigit()
+			Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+				.imageScale(.small)
+		}
+		.font(.system(size: NSFont.smallSystemFontSize))
+		.foregroundStyle(isHighlighted ? .primary : .secondary)
+		.frame(maxWidth: .infinity, alignment: .trailing)
+		.cardRow(isHighlighted: isHighlighted)
+	}
+}
+
+/// The fold row of a card that is a stack of menu items, in an item of its own, see ``FoldHint``. The pointer and the
+/// arrow keys highlight it.
+struct FoldRow: View {
+	let text: String
+	@ObservedObject var fold: FoldState
+	/// The row itself is the button ``FoldHint/buttonID`` of the keys, see ``MenuButtonsItem``.
+	@ObservedObject var focus: MenuButtonFocus
+	@State private var isHovered = false
+
+	var body: some View {
+		FoldHint(text: text, isExpanded: fold.isExpanded, isHighlighted: isHovered || focus.buttonID == FoldHint.buttonID)
+			.onHover { isHovered = $0 }
+	}
+}

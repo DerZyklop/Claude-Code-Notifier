@@ -469,7 +469,7 @@ final class SlackReplies: ObservableObject {
 	}
 
 	/// The conversations of the short card, see ``SlackCard/short(_:max:isSilent:)``. Only they change the icon of the
-	/// menu bar. A conversation that only the full list shows does not change it.
+	/// menu bar. A conversation that only the expanded card shows does not change it.
 	var first: [SlackWaiting] {
 		Array(shown.filter { !leavesShortCard($0) }.prefix(MenuSplit.maxSlack))
 	}

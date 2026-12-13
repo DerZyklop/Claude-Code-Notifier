@@ -358,8 +358,10 @@ final class SentryIssues: ObservableObject {
 /// of the filter, e.g. »12 issues«, and one ``SentryRow`` for each of the ``Sentry/shownIssues`` issues with the most
 /// events. The card is a stack of menu items, one for each ``Part``, so that the arrow keys reach each issue, like in
 /// ``SlackCard``. A click on a row or Return opens its issue in the browser. A click on another place of the card
-/// opens the issue list. With more issues, the last line names the count of the others. A silent issue is gray and
-/// shows a bell with the time until its silence ends, see ``SentryIssues/silence(_:for:)``.
+/// opens the issue list. With more issues, the last line names the count of the others. A silent issue is pale and
+/// shows a bell with the time until its silence ends, see ``SentryIssues/silence(_:for:)``. The card hides the
+/// silent issues. A fold row names their count, e.g. »2 silent ⌄«, and a click on it shows them at their places, see
+/// ``FoldHint``.
 enum SentryCard {
 	/// One menu item of the card.
 	struct Part: Equatable {
@@ -372,6 +374,8 @@ enum SentryCard {
 			case failure(String)
 			/// The last line of a card that does not show all issues, see ``SentryCard/moreText(of:)``.
 			case more(String)
+			/// The fold row: the count of the silent issues that the card hides.
+			case fold(Int)
 		}
 
 		var content: Content
@@ -379,11 +383,21 @@ enum SentryCard {
 		var hasDivider = false
 		/// The last part has the bottom edge of the card.
 		var isLast = false
+
+		var isRow: Bool {
+			if case .row = content { true } else { false }
+		}
+
+		var isFold: Bool {
+			if case .fold = content { true } else { false }
+		}
 	}
 
-	/// The parts of the card from the top: the header, then a text, the failure, or one row for each issue and the
-	/// line with the count of the others.
-	static func parts(of state: SentryIssues.State) -> [Part] {
+	/// The parts of the card from the top: the header, then a text, the failure, or one row for each issue that is
+	/// not silent, the fold row with the count of the silent issues, and the line with the count of the others. A card
+	/// with only silent issues has the text ``noIssues``.
+	/// - Parameter isExpanded: The silent issues then have their rows too, each at its place.
+	static func parts(of state: SentryIssues.State, isExpanded: Bool = false, isSilent: (Sentry.Issue) -> Bool = { _ in false }) -> [Part] {
 		var parts = [Part(content: .header)]
 		switch state {
 		case .loading:
@@ -391,16 +405,24 @@ enum SentryCard {
 		case .failure(let reason):
 			parts.append(Part(content: .failure(reason)))
 		case .list(let list):
-			if list.issues.isEmpty { parts.append(Part(content: .text(noIssues))) }
-			for (index, issue) in list.issues.enumerated() { parts.append(Part(content: .row(issue), hasDivider: index > 0)) }
+			let silent = list.issues.filter(isSilent).count
+			let shown = isExpanded ? list.issues : list.issues.filter { !isSilent($0) }
+			if shown.isEmpty { parts.append(Part(content: .text(noIssues))) }
+			for (index, issue) in shown.enumerated() { parts.append(Part(content: .row(issue), hasDivider: index > 0)) }
+			if silent > 0 { parts.append(Part(content: .fold(silent))) }
 			if let more = moreText(of: list) { parts.append(Part(content: .more(more))) }
 		}
 		parts[parts.count - 1].isLast = true
 		return parts
 	}
 
-	/// The text of a card without issues.
+	/// The text of a card without issues, or with only silent issues.
 	static let noIssues = "✓ Inbox empty"
+
+	/// The text of the fold row, e.g. »2 silent«. A chevron follows it, see ``FoldHint``.
+	static func foldText(_ count: Int) -> String {
+		"\(count) silent"
+	}
 
 	/// The ID and the full title, e.g. »FRONTEND-1A: TypeError: x is undefined«.
 	static func tooltip(of issue: Sentry.Issue) -> String {
@@ -444,10 +466,14 @@ struct SentryCardPart: View {
 	@ObservedObject var clock: MenuClock
 	/// The button of a row that the keys press, see ``MenuButtonsItem``.
 	let focus: MenuButtonFocus
+	/// Whether the card shows its silent issues. The fold row follows it.
+	let fold: FoldState
 	/// Opens the issue list, or the page of one issue.
 	var open: (URL) -> Void = { _ in }
 	/// Opens or closes the silence choices of the issue, for the bell of its row.
 	var silence: (Sentry.Issue) -> Void = { _ in }
+	/// Shows or hides the silent issues, for the fold row.
+	var toggleFold: () -> Void = {}
 
 	var body: some View {
 		VStack(spacing: 0) {
@@ -458,7 +484,13 @@ struct SentryCardPart: View {
 		// The menu highlights the full item, so the full item of a row takes the click, except its bell.
 		.contentShape(Rectangle())
 		.onTapGesture {
-			if case .row(let issue) = part.content { open(issue.url) } else if let page = issues.page { open(page) }
+			if case .row(let issue) = part.content {
+				open(issue.url)
+			} else if part.isFold {
+				toggleFold()
+			} else if let page = issues.page {
+				open(page)
+			}
 		}
 	}
 
@@ -475,6 +507,8 @@ struct SentryCardPart: View {
 			FailureLabel(text: reason).cardFailure()
 		case .more(let text):
 			MoreHint(text: text)
+		case .fold(let count):
+			FoldRow(text: SentryCard.foldText(count), fold: fold, focus: focus)
 		}
 	}
 }

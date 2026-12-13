@@ -246,14 +246,6 @@ private func isClose(_ a: [Double], _ b: [Double]) -> Bool {
 	}
 }
 
-@Suite @MainActor struct MutedBubbleTests {
-	@Test func mutedBubbleHasTheSizeOfTheBubbleAndAnotherPicture() {
-		let muted = StatusMenu.bubble(count: 3, isMuted: true)
-		#expect(muted.size == StatusMenu.bubble(count: 3).size)
-		#expect(muted.tiffRepresentation != StatusMenu.bubble(count: 1).tiffRepresentation)
-	}
-}
-
 @Suite @MainActor struct SentryDotTests {
 	@Test func sentryDotIsRightOfTheDotOfAnUnreadReport() throws {
 		let layout = StatusMenu.layout(working: 0, waiting: 0, hasUnread: true, sentry: .warning)

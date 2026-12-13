@@ -16,8 +16,9 @@ protocol CardPart {
 }
 
 /// The cut of a card of the menu, see ``StatusMenu``. A card shows only a part of its rows, so that the menu stays short.
-/// A hint at its bottom names the count of the other rows, and the full list opens next to the menu, see
-/// ``FlyoutCard``.
+/// A hint at its bottom names the count of the other rows. The hint of the session card, the Slack card and the Sentry
+/// card is a fold row: it shows the other rows at their places in the card, see ``FoldHint``. The full list of the usage card opens next
+/// to the menu, see ``FlyoutCard``.
 enum MenuSplit {
 	/// The most session rows in the session card.
 	static let maxSessions = 5
@@ -35,7 +36,7 @@ enum MenuSplit {
 	/// row directly below it goes. If the first headline goes, the first headline that stays takes its place. Parts
 	/// with `max` rows or fewer stay as they are.
 	/// - Parameter keeps: Tells whether a row stays, for a card whose first rows are not the rows that need the user
-	///   most, or with silent rows that only the full list shows. It keeps `max` rows at most. With a `max` of 0, it
+	///   most, or with silent rows that only the expanded card shows. It keeps `max` rows at most. With a `max` of 0, it
 	///   alone decides. Without it, the first `max` rows stay.
 	static func short<Part: CardPart>(_ parts: [Part], max: Int, keeps: ((Part) -> Bool)? = nil) -> [Part] {
 		guard rest(of: parts, max: max) > 0 else { return parts }
@@ -57,8 +58,16 @@ enum MenuSplit {
 		return short
 	}
 
-	/// The text of the hint, e.g. »6 more ›«.
+	/// The text of the hint of a card with a flyout, e.g. »6 more ›«.
 	static func moreText(_ count: Int) -> String {
 		"\(count) more ›"
 	}
+
+	/// The text of a fold row, e.g. »6 more«. A chevron follows it, see ``FoldHint``.
+	static func foldText(_ count: Int) -> String {
+		"\(count) more"
+	}
+
+	/// The text of the fold row of a card that shows all its rows.
+	static let unfoldedText = "Show less"
 }

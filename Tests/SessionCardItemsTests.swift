@@ -109,7 +109,7 @@ import Testing
 		#expect(SessionCard.parts(of: store).map(\.content) == [.header, .empty(hasHidden: true)])
 	}
 
-	@Test func theFlyoutCardShowsAllSessionsWithoutAHeader() throws {
+	@Test func theCardWithoutAHeaderShowsAllSessions() throws {
 		let count = 9
 		let fixture = try SessionCardFixture(states: Array(repeating: .yourTurn, count: count),
 			cwds: (0..<count).map { $0 < 6 ? "/tmp/one" : "/tmp/two" })
@@ -123,7 +123,7 @@ import Testing
 		#expect(parts.last?.isLast == true)
 	}
 
-	@Test func theFlyoutCardWithoutSessionsShowsTheEmptyText() throws {
+	@Test func theCardWithoutAHeaderAndWithoutSessionsShowsTheEmptyText() throws {
 		let fixture = try SessionCardFixture(states: [])
 		#expect(SessionCard.parts(of: fixture.store, hasHeader: false) == [.init(content: .empty(hasHidden: false), isLast: true)])
 		// The text names the hidden sessions.
@@ -142,19 +142,25 @@ import Testing
 		#expect(!hint.hasHeight(of: .init(content: .empty(hasHidden: false))))
 	}
 
-	@Test func theShortCardIsAsHighAsItsParts() throws {
-		let fixture = try SessionCardFixture(states: [.working, .yourTurn, .asksYou], cwds: ["/tmp/one", "/tmp/two", "/tmp/one"])
-		let model = SessionCardModel()
-		model.parts = SessionCard.shortParts(of: fixture.store, max: 2)
-		#expect(model.parts.last?.content == .more(1))
-		let clock = MenuClock()
-		let card = NSHostingView(rootView: ShortSessionCard(model: model, store: fixture.store, setup: fixture.setup, clock: clock)).fittingSize
-		let heights = model.parts.indices.map {
-			NSHostingView(rootView: SessionCard(model: model, slot: $0, setup: fixture.setup, clock: clock)).fittingSize.height
-		}
-		#expect(heights.allSatisfy { $0 > 0 })
-		#expect(abs(card.height - heights.reduce(0, +)) < 0.5)
-		#expect(card.width >= 300)
+	@Test func theExpandedCardHasEachSessionAtItsPlace() throws {
+		let fixture = try SessionCardFixture(states: Array(repeating: .yourTurn, count: 4), cwds: ["/tmp/one", "/tmp/one", "/tmp/two", "/tmp/two"])
+		let store = fixture.store
+		store.silence("session-1", for: 900)
+		let short = SessionCard.shortParts(of: store)
+		#expect(short.last == .init(content: .more(1), isLast: true))
+		// The card that is not expanded is the short card.
+		#expect(SessionCard.foldedParts(of: store, isExpanded: false) == short)
+		// The expanded card is the full card, and the fold row is its last part.
+		var all = SessionCard.parts(of: store)
+		all[all.count - 1].isLast = false
+		let expanded = SessionCard.foldedParts(of: store, isExpanded: true)
+		#expect(expanded == all + [.init(content: .more(1), isLast: true)])
+		// Each project has its headline only once.
+		#expect(expanded.filter(\.isHeadline).count == 2)
+		// A card that hides no session has no fold row.
+		store.unsilence("session-1")
+		#expect(SessionCard.foldedParts(of: store, isExpanded: true) == SessionCard.parts(of: store))
+		#expect(SessionCard.Part.more(1).isFold && !SessionCard.Part(content: .header).isFold)
 	}
 
 	@Test func theShortCardKeepsASessionThatAsksYouInALaterProject() throws {
@@ -188,13 +194,6 @@ import Testing
 		#expect(short == MenuSplit.short(parts, max: MenuSplit.maxSessions))
 		#expect(short.map(\.content) == [.header] + fixture.store.sortedSessions.prefix(5).map { SessionCard.Part.Content.session($0) } + [.more(4)])
 		#expect(short.last?.isLast == true)
-		// The hint makes the card of six sessions higher than the card of five.
-		let model = SessionCardModel()
-		let height = { (parts: [SessionCard.Part]) in
-			model.parts = parts
-			return NSHostingView(rootView: ShortSessionCard(model: model, store: fixture.store, setup: fixture.setup, clock: MenuClock())).fittingSize.height
-		}
-		#expect(height(short) > height(Array(parts.prefix(6))))
 	}
 
 	@Test func theShortCardKeepsAnIdleSessionBeforeAWorkingOne() throws {
@@ -380,8 +379,10 @@ import Testing
 		let model = SessionCardModel()
 		model.parts = SessionCard.shortParts(of: fixture.store)
 		#expect(model.parts.map(\.content) == [.header, .empty(hasHidden: true), .more(2)])
-		let card = NSHostingView(rootView: ShortSessionCard(model: model, store: fixture.store, setup: fixture.setup, clock: MenuClock())).fittingSize
-		#expect(card.height > 0)
+		let heights = model.parts.indices.map {
+			NSHostingView(rootView: SessionCard(model: model, slot: $0, setup: fixture.setup, clock: MenuClock())).fittingSize.height
+		}
+		#expect(heights.allSatisfy { $0 > 0 })
 	}
 }
 
@@ -404,10 +405,10 @@ private struct ItemsFixture {
 		var reports: [(title: String, started: Date?)] = []
 	}
 
-	init(states: [SessionState], cwds: [String]? = nil) throws {
+	init(states: [SessionState], cwds: [String]? = nil, folds: Bool = false) throws {
 		sessions = try SessionCardFixture(states: states, cwds: cwds)
 		items = SessionCardItems(store: sessions.store, setup: sessions.setup, clock: MenuClock(), running: { [running] in running.reports },
-			open: { [opened] in opened.ids.append($0.id) })
+			open: { [opened] in opened.ids.append($0.id) }, folds: folds)
 		menu.addItem(NSMenuItem(title: "Above", action: nil, keyEquivalent: ""))
 		items.add(to: menu)
 		menu.addItem(below)
@@ -450,6 +451,53 @@ private func show(_ items: [NSMenuItem]) -> NSWindow {
 		#expect(fixture.menu.items.map(\.title) == ["Above", "", "one", "one", "Below"])
 		#expect(fixture.items.items.allSatisfy { $0.view is MenuItemKeyView })
 		#expect(fixture.heights.allSatisfy { $0 > 0 && $0 == $0.rounded() })
+	}
+
+	@Test func theFoldRowShowsAndHidesTheHiddenSessions() throws {
+		let fixture = try ItemsFixture(states: Array(repeating: .yourTurn, count: 7), cwds: Array(repeating: "/tmp/one", count: 7), folds: true)
+		let items = fixture.items
+		// The header, five sessions and the fold row.
+		#expect(items.model.parts.map(\.content).last == .more(2))
+		#expect(items.items.count == 7)
+		// The arrow keys stop at the sessions and at the fold row.
+		#expect(items.items.map(\.isEnabled) == [false, true, true, true, true, true, true])
+		// Return on the fold row shows all sessions. The fold row is the last part again.
+		items.highlight(items.items[6])
+		#expect(items.model.highlightedSlot == 6)
+		try fixture.press(36, on: items.items[6])
+		#expect(items.model.isExpanded)
+		#expect(items.items.count == 9)
+		#expect(items.model.parts.map(\.content).last == .more(2))
+		#expect(items.model.parts.compactMap(\.session) == fixture.sessions.store.sortedSessions)
+		#expect(items.items.map(\.isEnabled) == [false] + Array(repeating: true, count: 8))
+		#expect(fixture.opened.ids.isEmpty)
+		#expect(fixture.menu.items.last === fixture.below)
+		// Return on the fold row hides them again.
+		items.highlight(items.items[8])
+		try fixture.press(36, on: items.items[8])
+		#expect(!items.model.isExpanded)
+		#expect(items.items.count == 7)
+		#expect(fixture.menu.items.count == 9)
+		// The card folds again when the menu closes.
+		items.toggleFold()
+		items.close()
+		#expect(!items.model.isExpanded)
+	}
+
+	@Test func aSessionThatGetsSilentLeavesTheCardThatIsNotExpanded() throws {
+		let fixture = try ItemsFixture(states: [.yourTurn, .yourTurn, .yourTurn], cwds: Array(repeating: "/tmp/one", count: 3), folds: true)
+		let items = fixture.items
+		#expect(items.items.count == 4)
+		fixture.sessions.store.silence("session-1", for: 900)
+		items.sync()
+		#expect(items.model.parts.map(\.content).last == .more(1))
+		#expect(items.items.compactMap { items.session(of: $0)?.id }.sorted() == ["session-0", "session-2"])
+		items.toggleFold()
+		#expect(items.items.compactMap { items.session(of: $0)?.id }.sorted() == ["session-0", "session-1", "session-2"])
+		// The silence ends: the card has no fold row.
+		fixture.sessions.store.unsilence("session-1")
+		items.sync()
+		#expect(items.model.parts == SessionCard.parts(of: fixture.sessions.store))
 	}
 
 	@Test func aRightClickGivesTheRowTheSilenceChoicesAsItsSubmenu() throws {
@@ -602,7 +650,11 @@ private func show(_ items: [NSMenuItem]) -> NSWindow {
 		try fixture.sessions.set(.working, session: 1, cwd: "/tmp/project-0", title: title)
 		fixture.items.sync()
 		#expect(fixture.items.items.count == old.count + 1)
-		#expect(fixture.items.items.prefix(old.count).elementsEqual(old) { $0 === $1 })
+		// The header keeps its item. The row that is not the bottom of the card now has another height, so it gets a
+		// new item: the open menu does not always follow a new height of a view.
+		#expect(fixture.items.items[0] === old[0])
+		#expect(fixture.items.items[1] !== old[1])
+		#expect(old[1].menu == nil)
 		#expect(fixture.menu.items.map(\.title) == ["Above", "", title, "project-0", "Below"])
 		// The new item does not make the menu wider.
 		#expect(fixture.items.items.map { $0.view?.frame.width } == [300, 300, 300])

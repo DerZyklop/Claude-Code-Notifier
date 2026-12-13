@@ -5,9 +5,9 @@ import SwiftUI
 
 /// The menu bar item and its menu. AppKit instead of a SwiftUI `MenuBarExtra`, because only an `NSMenuItem` can hold
 /// a custom view like ``SessionCard``. From the top, the menu has the Slack card, the Sentry card, the session card, the card of the Slack
-/// response time, the usage card, one row for each report, and the items of the app. A card with more rows than its limit, or with a silent row, is one item with a part
-/// of its rows, and the full list opens next to the menu, see ``MenuSplit`` and ``FlyoutCard``. The usage card shows only the account of VS Code, with all accounts in its full list. The arrow keys stop only at
-/// the enabled items: the sessions, the Slack rows, a card with a full list, the rows of the reports and the items
+/// response time, the usage card, one row for each report, and the items of the app. A card with more rows than its limit, or with a silent row, shows a part
+/// of its rows and a fold row, and a click on the fold row shows the other rows at their places, see ``MenuSplit`` and ``FoldHint``. The cards fold again when the menu closes. The usage card shows only the account of VS Code, with all accounts in its full list next to the menu, see ``FlyoutCard``. The arrow keys stop only at
+/// the enabled items: the sessions, the Slack rows, the Sentry rows, the fold rows, a card with a full list, the rows of the reports and the items
 /// with an action.
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
@@ -23,32 +23,16 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	/// The silence choices of the session rows and the Slack rows, for a right-click on a row and for a press on its
 	/// bell.
 	private let silenceMenu = SilenceMenu()
-	/// The session card of a menu in which all sessions fit: one item for each part.
+	/// The session card: one item for each part. It hides the silent sessions and the sessions above its limit, and
+	/// its fold row shows them.
 	private lazy var card = SessionCardItems(store: .shared, setup: .shared, clock: clock, running: { Self.running() },
-		silenceMenu: silenceMenu, open: { [weak self] in self?.open($0) })
-	/// The parts of the short session card.
-	private let shortSessions = SessionCardModel()
-	/// The session card of a menu with more sessions than ``MenuSplit/maxSessions`` or with a silent session: the
-	/// sessions that need you most and are not silent, and all sessions in its flyout.
-	private lazy var sessionFlyout = FlyoutCard(title: "Sessions") { [shortSessions, clock, weak self] in
-		ShortSessionCard(model: shortSessions, store: .shared, setup: .shared, clock: clock, open: { self?.open($0) },
-			silence: { self?.toggleSilence(of: $0) })
-	}
-	/// All sessions, in the flyout of the session card.
-	private lazy var allSessions = SessionCardItems(store: .shared, setup: .shared, clock: clock, silenceMenu: silenceMenu,
-		open: { [weak self] in self?.open($0) }, hasHeader: false, isBoxed: false)
-	/// The parts of the short Slack card.
-	private let shortSlack = SlackCardModel()
-	/// The Slack card of a menu with more conversations than ``MenuSplit/maxSlack``: its first rows, and all
-	/// conversations in its flyout.
-	private lazy var slackFlyout = FlyoutCard(title: "Slack") { [shortSlack, clock, weak self] in
-		ShortSlackCard(model: shortSlack, replies: .shared, clock: clock, open: { self?.openSlack($0) }, done: { self?.done($0) },
-			silence: { self?.toggleSilence(of: $0, inShortCard: true) })
-	}
+		silenceMenu: silenceMenu, open: { [weak self] in self?.open($0) }, folds: true)
+	/// Whether the Slack card shows its hidden conversations.
+	private let slackFold = FoldState()
+	/// The fold row of the Slack card in the menu, with its part.
+	private var slackFoldItem: (item: NSMenuItem, part: SlackCard.Part)?
 	/// The Slack card in the menu.
 	private let slackSection = MenuSection()
-	/// All conversations, in the flyout of the Slack card.
-	private let allSlack = MenuSection()
 	/// Whether the menu highlights the usage card.
 	private let usageModel = AccountUsageCardModel()
 	/// The usage card: the account that VS Code uses, and all accounts in its flyout. With a Slack token, the card of
@@ -67,20 +51,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	}
 	/// The count of the accounts in the flyout of the usage card.
 	private var usageListCount: Int?
-	private var flyoutCards: [FlyoutCard] { [sessionFlyout, slackFlyout, usageFlyout] }
-	/// Whether each card is one item with a flyout, from the time the menu opens until it closes. So no item changes
-	/// its kind below the pointer.
-	private var sessionsAreCut = false
-	private var slackIsCut = false
+	private var flyoutCards: [FlyoutCard] { [usageFlyout] }
 	/// The row of each report, see ``ReportMenu``.
 	private lazy var reportMenus = Report.all.map { ReportMenu(report: $0) }
 	/// The card with the issues of the Sentry filter, see ``SentryCard``.
 	private let sentrySection = MenuSection()
 	/// The parts of the Sentry card in the menu, see ``SentryCard/parts(of:)``.
 	private var sentryParts: [SentryCard.Part]?
+	/// Whether the Sentry card shows its silent issues.
+	private let sentryFold = FoldState()
+	/// The fold row of the Sentry card in the menu, with its part.
+	private var sentryFoldItem: (item: NSMenuItem, part: SentryCard.Part)?
 	/// The items of the issues of the Sentry card in the menu.
 	private var sentryRows: [(item: NSMenuItem, issue: Sentry.Issue)] = []
-	/// The Slack rows of the open menu and of the flyout that have silence choices, with their conversations.
+	/// The Slack rows of the open menu that have silence choices, with their conversations.
 	private var slackRows: [(item: NSMenuItem, waiting: SlackWaiting)] = []
 	private lazy var spinner = Spinner(button: statusItem.button!)
 	/// Above the waves, because ``updateIcon()`` creates it after ``spinner``.
@@ -101,9 +85,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		// Each flyout tells its own highlight.
 		for card in flyoutCards { card.flyout.delegate = self }
 		highlights.add(card, of: menu)
-		highlights.add(allSessions, of: sessionFlyout.flyout)
-		sessionFlyout.onHighlight = { [shortSessions] in shortSessions.isMoreHighlighted = $0 }
-		slackFlyout.onHighlight = { [shortSlack] in shortSlack.isMoreHighlighted = $0 }
 		usageFlyout.onHighlight = { [usageModel] in usageModel.isMoreHighlighted = $0 }
 		statusItem.menu = menu
 		statusItem.button?.title = ""
@@ -167,7 +148,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		guard let button = statusItem.button else { return }
 		let hasProblem = HookSetup.shared.hasProblem
 		let simulation = LightSimulation.shared
-		// Only the rows of the short cards change the icon. A row that only a full list shows does not change it.
+		// Only the rows of the short cards change the icon. A row that only an expanded card shows does not change it.
 		let askingSessions = SessionStore.shared.asking
 		var asking = hasProblem ? 0 : askingSessions.count
 		attention.track(asking: Set(askingSessions.map(\.id)))
@@ -213,7 +194,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		// The simulation plays no sound.
 		let held: HoldSound.Kind? = holdsRing ? .important : !isSilent && SlackReplies.shared.holdsSound ? .slack : nil
 		attention.hold(held)
-		// Muted: the chime of each asking session is over, and no other sound repeats.
+		// Muted: the chime of each asking session is over, and no other sound repeats. The bubble is then gray, like in
+		// silent mode.
 		let isMuted = held == nil && attention.isChimeOver()
 		// The bubble is centered vertically, so its frame is the same with and without a flipped y axis.
 		let bubbleSize = Self.bubble(count: 1).size
@@ -221,9 +203,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			layout.bubbleX.map { NSRect(x: frame.minX + $0, y: frame.midY - bubbleSize.height / 2, width: bubbleSize.width, height: bubbleSize.height) }
 		}
 		// Each session of the bubble rings it, with its sound. Slack does not ring it: a Slack message has its own sound.
-		attention.show(count: layout.waiting, tint: isSilent ? Self.silentBubbleColor(isDark: isDark) : nil,
-			rings: asking > 0 && (store.ringsBubble || simulation.waiting), isMuted: isMuted,
-			image: { Self.bubble(count: layout.waiting, color: $0, isMuted: isMuted) }, in: bubbleFrame)
+		attention.show(count: layout.waiting, tint: isSilent || isMuted ? Self.silentBubbleColor(isDark: isDark) : nil,
+			rings: asking > 0 && (store.ringsBubble || simulation.waiting),
+			image: { Self.bubble(count: layout.waiting, color: $0) }, in: bubbleFrame)
 		spinner.glow(with: attention)
 	}
 
@@ -406,7 +388,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		textColor(isDark: isDark)
 	}
 
-	/// The color of the bubble in silent mode: dark gray, so that the white number stays readable. A dark menu bar gets
+	/// The color of the bubble in silent mode, and of the muted bubble, whose sound is over, see
+	/// ``AttentionBubble/chimeLimit``: dark gray, so that the white number stays readable. A dark menu bar gets
 	/// a lighter gray.
 	static func silentBubbleColor(isDark: Bool) -> NSColor {
 		NSColor(white: isDark ? 0.5 : 0.3, alpha: 1)
@@ -447,9 +430,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
 	/// An orange speech bubble with the count in white inside it from two sessions on, in the color of »asks you« in the card. Space above
 	/// the bubble makes the middle of its body the middle of the image, so the body lines up with the spinner and the
-	/// tail hangs below. The muted bubble has a slash across it and no count: its sound is over, see
-	/// ``AttentionBubble/chimeLimit``.
-	static func bubble(count: Int, color: NSColor = .systemOrange, isMuted: Bool = false) -> NSImage {
+	/// tail hangs below.
+	static func bubble(count: Int, color: NSColor = .systemOrange) -> NSImage {
 		let configuration = NSImage.SymbolConfiguration(pointSize: NSFont.menuBarFont(ofSize: 0).pointSize + 4, weight: .regular)
 			.applying(NSImage.SymbolConfiguration(paletteColors: [color]))
 		guard let bubble = NSImage(systemSymbolName: "bubble.left.fill", accessibilityDescription: "\(count) asking")?.withSymbolConfiguration(configuration) else { return NSImage() }
@@ -457,22 +439,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		let size = NSSize(width: bubble.size.width, height: (bodyMiddle * 2).rounded(.up))
 		return NSImage(size: size, flipped: false) { rect in
 			bubble.draw(in: NSRect(origin: rect.origin, size: bubble.size))
-			if isMuted {
-				// A gap on both sides of the slash, like the slash of an SF Symbol.
-				let middle = NSPoint(x: rect.midX, y: rect.minY + bodyMiddle)
-				let reach = min(rect.width / 2, bodyMiddle) - 1.5
-				let slash = NSBezierPath()
-				slash.move(to: NSPoint(x: middle.x - reach, y: middle.y + reach))
-				slash.line(to: NSPoint(x: middle.x + reach, y: middle.y - reach))
-				slash.lineCapStyle = .round
-				NSGraphicsContext.current?.compositingOperation = .destinationOut
-				slash.lineWidth = 4.5
-				slash.stroke()
-				NSGraphicsContext.current?.compositingOperation = .sourceOver
-				color.setStroke()
-				slash.lineWidth = 1.6
-				slash.stroke()
-			} else if count > 1 {
+			if count > 1 {
 				// One waiting session needs no number: the bubble alone says it.
 				Spinner.drawCount(count, at: NSPoint(x: rect.midX, y: rect.minY + bodyMiddle), color: .white)
 			}
@@ -568,14 +535,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		timer = nil
 		silenceMenu.close()
 		card.close()
-		allSessions.close()
 		highlights.resetAll()
 		for card in flyoutCards {
 			card.closed()
 			card.highlight(nil)
 		}
-		sessionsAreCut = false
-		slackIsCut = false
+		slackFold.isExpanded = false
+		sentryFold.isExpanded = false
 	}
 
 	/// The pointer and the arrow keys highlight an item. The row of a session draws its highlight itself, a row of
@@ -594,53 +560,18 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		VSCodeWindows.shared.open(session)
 	}
 
-	/// The parts of the full session card now.
-	private var sessionParts: [SessionCard.Part] {
-		SessionCard.parts(of: .shared, running: Self.running())
-	}
-
-	/// The parts of the short session card now, see ``SessionCard/shortParts(of:running:max:)``.
-	private var shortSessionParts: [SessionCard.Part] {
-		SessionCard.shortParts(of: .shared, running: Self.running())
-	}
-
-	/// Adds the session card. With more sessions than ``MenuSplit/maxSessions``, or with a silent session, the card is
-	/// one item with the sessions that need you most and are not silent, and its flyout has all sessions. Else the card
-	/// is a stack of items, so that the arrow keys reach each session.
+	/// Adds the session card: a stack of items, so that the arrow keys reach each session. With more sessions than
+	/// ``MenuSplit/maxSessions``, or with a silent session, the card shows the sessions that need you most and are not
+	/// silent, and its fold row shows the others, see ``SessionCardItems``.
 	private func addSessionCard(to menu: NSMenu) {
-		sessionsAreCut = shortSessionParts != sessionParts
-		if sessionsAreCut {
-			sessionFlyout.flyout.removeAllItems()
-			allSessions.add(to: sessionFlyout.flyout)
-			menu.addItem(sessionFlyout.item)
-			syncSessionCard()
-		} else {
-			card.add(to: menu)
-		}
+		card.add(to: menu)
 	}
 
 	/// Makes the session card match the sessions, their silences and the running reports, also while the menu is open.
-	/// A session that gets silent leaves the cut card and the next one moves up, and a session whose silence ends comes
-	/// back. A cut card that shows all its sessions now stays one item and loses its hint. The rows of a stack show
-	/// their silence themselves: the stack stays a stack until the menu closes.
+	/// A session that gets silent leaves the card that is not expanded and the next one moves up, and a session whose
+	/// silence ends comes back.
 	private func syncSessionCard() {
-		guard sessionsAreCut else { return card.sync() }
-		let short = shortSessionParts
-		if shortSessions.parts != short { shortSessions.parts = short }
-		let silenceEnds = SessionStore.shared.silences.mapValues(\.end)
-		if shortSessions.silenceEnds != silenceEnds { shortSessions.silenceEnds = silenceEnds }
-		// The session with the silence choices can leave the short card, e.g. when it gets silent.
-		if silenceMenu.row === sessionFlyout.item, !short.contains(where: { $0.session?.id == silenceMenu.rowID }) { silenceMenu.remove() }
-		sessionFlyout.show(hasMore: short != sessionParts)
-		allSessions.sync()
-	}
-
-	/// Opens or closes the silence choices of a row of the short session card, for its bell. The row has no item of its
-	/// own. So the item of the card has the choices in place of its flyout, see ``FlyoutCard/replaceFlyout(with:)``.
-	private func toggleSilence(of session: Session) {
-		silenceMenu.toggle(on: sessionFlyout.item, rowID: session.id, target: allSessions.silenceTarget(for: session)) { [sessionFlyout] in
-			sessionFlyout.replaceFlyout(with: $0)
-		}
+		card.sync()
 	}
 
 	/// Makes the session card and the rows of the reports match the sessions and the reports.
@@ -655,28 +586,52 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		for row in reportMenus { row.refresh(now: clock.now) }
 	}
 
-	/// Makes the Sentry card match its issues, also while the menu is open. The card gets new items only for other
-	/// parts: the rows show their silence themselves.
-	private func syncSentry() {
+	/// The parts of the Sentry card now. Only the expanded card shows a silent issue.
+	private var sentryPartsNow: [SentryCard.Part] {
+		SentryCard.parts(of: SentryIssues.shared.state, isExpanded: sentryFold.isExpanded) { SentryIssues.shared.silenceEnd(of: $0) != nil }
+	}
+
+	/// Makes the Sentry card match its issues and their silences, also while the menu is open. The card gets new items
+	/// only for other parts. An issue that gets silent leaves the card that is not expanded.
+	/// - Parameter keepsFold: The fold row then keeps its item, so the menu keeps its highlight on it.
+	private func syncSentry(keepsFold: Bool = false) {
 		guard sentrySection.anchor.menu != nil else { return }
-		let parts = SentryCard.parts(of: SentryIssues.shared.state)
+		let parts = sentryPartsNow
 		guard parts != sentryParts else { return }
 		sentryParts = parts
 		if let row = silenceMenu.row, sentryRows.contains(where: { $0.item === row }) { silenceMenu.remove() }
 		sentryRows = []
-		sentrySection.replace(with: sentryItems(for: parts))
+		let fold = keepsFold ? sentryFoldItem : nil
+		sentryFoldItem = nil
+		sentrySection.replace(with: sentryItems(for: parts, fold: fold))
 		// The old rows are in no menu now.
 		highlights.prune()
 	}
 
-	/// One item for each part of the Sentry card, see ``SentryCardPart``. The arrow keys stop only at the rows. A
-	/// click on a row or Return opens its issue. A right-click on a row and a press on its bell open its silence
-	/// choices, see ``SilenceMenu``.
-	private func sentryItems(for parts: [SentryCard.Part]) -> [NSMenuItem] {
+	/// Shows or hides the silent issues of the Sentry card.
+	private func toggleSentryFold() {
+		sentryFold.isExpanded.toggle()
+		syncSentry(keepsFold: true)
+	}
+
+	/// One item for each part of the Sentry card, see ``SentryCardPart``. The arrow keys stop only at the rows and at
+	/// the fold row. A click on a row or Return opens its issue. A right-click on a row and a press on its bell open
+	/// its silence choices, see ``SilenceMenu``. A click on the fold row or Return shows or hides the silent issues.
+	/// - Parameter fold: The item of the fold row of the card until now. The same fold row keeps it.
+	private func sentryItems(for parts: [SentryCard.Part], fold: (item: NSMenuItem, part: SentryCard.Part)?) -> [NSMenuItem] {
 		parts.enumerated().map { index, part in
 			let focus = MenuButtonFocus()
-			let view = partView(SentryCardPart(part: part, isFirst: index == 0, issues: .shared, clock: clock, focus: focus,
-				open: { [weak self] in self?.openSentry($0) }, silence: { [weak self] in self?.toggleSilence(of: $0) }))
+			let view = { [weak self, clock, sentryFold] in
+				self?.partView(SentryCardPart(part: part, isFirst: index == 0, issues: .shared, clock: clock, focus: focus, fold: sentryFold,
+					open: { self?.openSentry($0) }, silence: { self?.toggleSilence(of: $0) }, toggleFold: { self?.toggleSentryFold() }))
+			}
+			if part.isFold {
+				let item = fold.flatMap { $0.part == part ? $0.item : nil }
+					?? foldItem(view() ?? NSView(), focus: focus) { [weak self] in self?.toggleSentryFold() }
+				sentryFoldItem = (item, part)
+				return item
+			}
+			guard let view = view() else { return NSMenuItem() }
 			guard case .row(let issue) = part.content else {
 				// Each part has a tap. So its window lives for a press too, see ``MenuItemKeyView/pressHold``.
 				let held = MenuItemKeyView(content: view)
@@ -694,6 +649,17 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			highlights.buttons.append(buttons)
 			return buttons.item
 		}
+	}
+
+	/// The item of the fold row of a card that is a stack of menu items, see ``FoldRow``. The arrow keys stop at it,
+	/// and Return calls `toggle`.
+	/// - Parameter content: The view of the row. It follows the ``FoldState`` of its card.
+	private func foldItem(_ content: NSView, focus: MenuButtonFocus, toggle: @escaping @MainActor () -> Void) -> NSMenuItem {
+		let buttons = MenuButtonsItem(title: "", content: content, focus: focus, main: FoldHint.buttonID) {
+			[MenuKeyButton(id: FoldHint.buttonID, isEnabled: true, press: toggle)]
+		}
+		highlights.buttons.append(buttons)
+		return buttons.item
 	}
 
 	/// The view of one part of a card that is a stack of menu items, with its size.
@@ -750,63 +716,63 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		return viewItem(view)
 	}
 
-	/// The parts of the full Slack card now.
+	/// The parts of the Slack card now, see ``SlackCard/folded(_:isExpanded:max:isSilent:)``.
 	private var slackParts: [SlackCard.Part] {
-		SlackCard.parts(shown: SlackReplies.shared.shown, failure: SlackReplies.shared.failure)
+		SlackCard.folded(SlackCard.parts(shown: SlackReplies.shared.shown, failure: SlackReplies.shared.failure), isExpanded: slackFold.isExpanded) {
+			SlackReplies.shared.leavesShortCard($0)
+		}
 	}
 
-	/// The parts of the short Slack card now, see ``SlackCard/short(_:max:isSilent:)``.
-	private func shortSlackParts(of parts: [SlackCard.Part]) -> [SlackCard.Part] {
-		SlackCard.short(parts) { SlackReplies.shared.leavesShortCard($0) }
-	}
-
-	/// Adds the Slack card, see ``SlackCard``. With more conversations than ``MenuSplit/maxSlack``, or with a silent
-	/// conversation, the card is one item with the first conversations that are not silent, and its flyout has all of them. Else the card is a stack of items, so that
-	/// the arrow keys reach each conversation. Without a Slack token, the menu has no Slack card.
+	/// Adds the Slack card, see ``SlackCard``: a stack of items, so that the arrow keys reach each conversation. With
+	/// more conversations than ``MenuSplit/maxSlack``, or with a silent conversation, the card shows the first
+	/// conversations that are not silent, and its fold row shows all of them. Without a Slack token, the menu has no
+	/// Slack card.
 	private func addSlackCard(to menu: NSMenu) {
 		slackSection.add(to: menu)
-		guard SlackReplies.shared.hasToken else { return }
-		let parts = slackParts
-		slackIsCut = shortSlackParts(of: parts) != parts
-		if slackIsCut {
-			slackFlyout.flyout.removeAllItems()
-			allSlack.add(to: slackFlyout.flyout)
-			slackSection.replace(with: [slackFlyout.item])
-		}
 		rebuildSlack()
 	}
 
-	/// Makes the Slack card and its flyout match the conversations that show now, so that the next conversation moves
-	/// up after »Done«. The menu and the flyout can be open. A cut card that shows all its conversations now stays one
-	/// item and loses its hint.
-	private func rebuildSlack() {
+	/// Makes the Slack card match the conversations that show now, so that the next conversation moves up after
+	/// »Done«. The menu can be open.
+	/// - Parameter keepsFold: The fold row then keeps its item, so the menu keeps its highlight on it.
+	private func rebuildSlack(keepsFold: Bool = false) {
 		slackRows = []
+		let fold = keepsFold ? slackFoldItem : nil
+		slackFoldItem = nil
 		guard SlackReplies.shared.hasToken else { return }
-		let parts = slackParts
-		if slackIsCut {
-			let short = shortSlackParts(of: parts)
-			if shortSlack.parts != short { shortSlack.parts = short }
-			slackFlyout.show(hasMore: short != parts)
-			allSlack.replace(with: slackItems(for: SlackCard.parts(shown: SlackReplies.shared.shown, failure: nil, rowsOnly: true), inFlyout: true))
-		} else {
-			slackSection.replace(with: slackItems(for: parts, inFlyout: false))
-		}
+		slackSection.replace(with: slackItems(for: slackParts, fold: fold))
 		// The old rows are in no menu now.
 		highlights.prune()
+	}
+
+	/// Shows or hides the hidden conversations of the Slack card.
+	private func toggleSlackFold() {
+		slackFold.isExpanded.toggle()
+		if let row = silenceMenu.row, slackRows.contains(where: { $0.item === row }) { silenceMenu.remove() }
+		rebuildSlack(keepsFold: true)
 	}
 
 	/// One item for each part of a Slack card, see ``SlackCardPart``. The arrow keys stop only at the rows. A click
 	/// on a row opens the newest message, silences the conversation for a time and closes the menu, like a click on the
 	/// row of a session. A right-click on a row and a press on its bell open its silence choices, see ``SilenceMenu``.
-	/// »Done« hides the conversation until a new message comes, and the menu stays open.
-	/// - Parameter inFlyout: The ← key on a row then closes the flyout, see ``MenuButtonsItem/leavesLeft``. The parts
-	///   then have no border and no fill.
-	private func slackItems(for parts: [SlackCard.Part], inFlyout: Bool) -> [NSMenuItem] {
+	/// »Done« hides the conversation until a new message comes, and the menu stays open. A click on the fold row or
+	/// Return shows or hides the hidden conversations.
+	/// - Parameter fold: The item of the fold row of the card until now. The same fold row keeps it.
+	private func slackItems(for parts: [SlackCard.Part], fold: (item: NSMenuItem, part: SlackCard.Part)? = nil) -> [NSMenuItem] {
 		parts.enumerated().map { index, part in
 			let focus = MenuButtonFocus()
-			let view = partView(SlackCardPart(part: part, isFirst: index == 0, replies: .shared, clock: clock, focus: focus,
-				open: { [weak self] in self?.openSlack($0) }, done: { [weak self] in self?.done($0) },
-				silence: { [weak self] in self?.toggleSilence(of: $0, inShortCard: false) }, isBoxed: !inFlyout))
+			let view = { [weak self, clock, slackFold] in
+				self?.partView(SlackCardPart(part: part, isFirst: index == 0, replies: .shared, clock: clock, focus: focus, fold: slackFold,
+					open: { self?.openSlack($0) }, done: { self?.done($0) }, silence: { self?.toggleSilence(of: $0) },
+					toggleFold: { self?.toggleSlackFold() }))
+			}
+			if part.isFold {
+				let item = fold.flatMap { $0.part == part ? $0.item : nil }
+					?? foldItem(view() ?? NSView(), focus: focus) { [weak self] in self?.toggleSlackFold() }
+				slackFoldItem = (item, part)
+				return item
+			}
+			guard let view = view() else { return NSMenuItem() }
 			guard case .row(let waiting) = part.content else {
 				// Each part has the tap of a row. So its window lives for a press too, see ``MenuItemKeyView/pressHold``.
 				let held = MenuItemKeyView(content: view)
@@ -816,7 +782,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			let buttons = MenuButtonsItem(title: waiting.user, content: view, focus: focus, main: SlackReplyRow.openID) { [weak self] in
 				SlackReplyRow.keyButtons(open: { self?.openSlack(waiting) }, done: { self?.done(waiting) })
 			}
-			buttons.leavesLeft = inFlyout
 			// A ⌃-click reaches the view. The menu keeps a right-click for itself, see ``SilenceMenu/watchRightButton()``.
 			buttons.rightClick = { [weak self, weak buttons] _ in
 				if let buttons { self?.silenceMenu.toggle(on: buttons.item) }
@@ -835,29 +800,21 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		SlackReplies.shared.open(waiting)
 	}
 
-	/// Hides the conversation and builds the Slack card again, so that the next conversation moves up. The menu and
-	/// an open flyout stay open.
+	/// Hides the conversation and builds the Slack card again, so that the next conversation moves up. The menu
+	/// stays open.
 	private func done(_ waiting: SlackWaiting) {
 		SlackReplies.shared.hide(waiting)
 		silenceMenu.remove()
 		rebuildSlack()
 	}
 
-	/// Opens or closes the silence choices of a Slack row, for its bell. A row of the stack and of the flyout has them
-	/// as the submenu of its own item, like for a ⌃-click. A row of the short card has no item of its own. So the item
-	/// of the card has the choices in place of its flyout, see ``FlyoutCard/replaceFlyout(with:)``.
-	private func toggleSilence(of waiting: SlackWaiting, inShortCard: Bool) {
-		if inShortCard {
-			silenceMenu.toggle(on: slackFlyout.item, rowID: waiting.conversation, target: silenceTarget(for: waiting)) { [slackFlyout] in
-				slackFlyout.replaceFlyout(with: $0)
-			}
-		} else if let row = slackRows.first(where: { $0.waiting.conversation == waiting.conversation }) {
-			silenceMenu.toggle(on: row.item)
-		}
+	/// Opens or closes the silence choices of a Slack row, for its bell, like for a ⌃-click on the row.
+	private func toggleSilence(of waiting: SlackWaiting) {
+		if let row = slackRows.first(where: { $0.waiting.conversation == waiting.conversation }) { silenceMenu.toggle(on: row.item) }
 	}
 
 	/// What a Slack row silences: its conversation, see ``SlackReplies/silenceTarget(for:)``. After a choice, the
-	/// short card follows the silence, see ``followSlackSilence()``.
+	/// card follows the silence, see ``followSlackSilence()``.
 	private func silenceTarget(for waiting: SlackWaiting) -> SilenceTarget {
 		let target = SlackReplies.shared.silenceTarget(for: waiting)
 		return SilenceTarget(kind: target.kind, end: target.end, silence: { [weak self] in
@@ -869,11 +826,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		})
 	}
 
-	/// Builds the cut Slack card again after a silence choice: a silent conversation is only in the full list, so it
-	/// leaves the short card, and a conversation that is not silent now comes back. The rows of a stack show their
-	/// silence themselves, and a closed menu has no cut card.
+	/// Builds the Slack card again after a silence choice: a silent conversation leaves the card that is not expanded, and
+	/// a conversation that is not silent now comes back.
 	private func followSlackSilence() {
-		guard slackIsCut else { return }
 		silenceMenu.remove()
 		rebuildSlack()
 	}

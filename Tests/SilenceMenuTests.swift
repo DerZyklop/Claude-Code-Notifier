@@ -611,7 +611,7 @@ private struct BellRow {
 	/// The width of the row of `waiting` in the Slack card.
 	private func width(of waiting: SlackWaiting, in replies: SlackReplies) -> CGFloat {
 		NSHostingView(rootView: SlackCardPart(part: .init(content: .row(waiting)), isFirst: false, replies: replies, clock: MenuClock(),
-			focus: MenuButtonFocus())).fittingSize.width
+			focus: MenuButtonFocus(), fold: FoldState())).fittingSize.width
 	}
 
 	@Test func eachSlackRowHasThePlaceOfTheBell() {

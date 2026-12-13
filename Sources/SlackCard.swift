@@ -4,9 +4,9 @@ import SwiftUI
 /// and one ``SlackReplyRow`` for each conversation. The alarms come first and the merges last, see
 /// ``SlackReplies/shown``. A gray text says that nobody waits, and a line below the rows names a failure of
 /// Slack, see ``FailureLabel``. The card is a stack of menu items, one for each ``Part``, so that the arrow keys reach each conversation.
-/// A card with more conversations than ``MenuSplit/maxSlack``, or with a silent conversation, is one view with the
-/// first rows that are not silent and a hint, see ``ShortSlackCard``. The full list is then in a submenu, see
-/// ``FlyoutCard``.
+/// A card with more conversations than ``MenuSplit/maxSlack``, or with a silent conversation, shows the first rows
+/// that are not silent and a fold row, see ``FoldHint``. A click on the fold row shows all conversations, see
+/// ``folded(_:isExpanded:max:isSilent:)``.
 enum SlackCard {
 	static let nobodyWaits = "Nobody waits for your reply"
 	/// The text of a short card whose conversations are all silent.
@@ -21,7 +21,7 @@ enum SlackCard {
 			case text(String, full: String?)
 			/// The reason why the last update of Slack failed.
 			case failure(String)
-			/// The hint of a cut card: the count of the conversations that the card does not show.
+			/// The fold row of a cut card: the count of the conversations that the card hides.
 			case more(Int)
 		}
 
@@ -37,6 +37,10 @@ enum SlackCard {
 
 		var isHeadline: Bool { false }
 
+		var isFold: Bool {
+			if case .more = content { true } else { false }
+		}
+
 		/// The card has no headlines.
 		func inPlace(of headline: Part) -> Part { self }
 
@@ -47,19 +51,18 @@ enum SlackCard {
 
 	/// The parts of the card from the top: the header, the text ``nobodyWaits`` when no conversation of `shown`
 	/// reminds you and Slack has no failure, one row for each conversation, and the failure.
-	/// - Parameter rowsOnly: For the flyout: no header and no failure. Without conversations, it has only the text.
-	static func parts(shown: [SlackWaiting], failure: String?, rowsOnly: Bool = false) -> [Part] {
-		var parts = rowsOnly ? [] : [Part(content: .header)]
+	static func parts(shown: [SlackWaiting], failure: String?) -> [Part] {
+		var parts = [Part(content: .header)]
 		let hasReminders = shown.contains { !$0.isQuiet }
-		if rowsOnly ? shown.isEmpty : !hasReminders && failure == nil { parts.append(Part(content: .text(nobodyWaits, full: nil))) }
+		if !hasReminders && failure == nil { parts.append(Part(content: .text(nobodyWaits, full: nil))) }
 		for (index, waiting) in shown.enumerated() { parts.append(Part(content: .row(waiting), hasDivider: index > 0)) }
-		if !rowsOnly, let failure { parts.append(Part(content: .failure(failure))) }
+		if let failure { parts.append(Part(content: .failure(failure))) }
 		parts[parts.count - 1].isLast = true
 		return parts
 	}
 
-	/// `parts` as the short card: the first `max` conversations that are not silent, and the hint with the count of
-	/// the others. A silent conversation is only in the full list, also a silent merge or reaction, see
+	/// `parts` as the short card: the first `max` conversations that are not silent, and the fold row with the count of
+	/// the others. A silent conversation shows only in the expanded card, also a silent merge or reaction, see
 	/// ``SlackReplies/leavesShortCard(_:)``. A card without a
 	/// row and without a text has the text ``allSilent``. Parts without a silent conversation and with `max` rows or fewer stay as they are.
 	static func short(_ parts: [Part], max: Int = MenuSplit.maxSlack, isSilent: (SlackWaiting) -> Bool) -> [Part] {
@@ -82,16 +85,17 @@ enum SlackCard {
 		if !hasContent { short.insert(Part(content: .text(allSilent, full: nil)), at: short.count - 1) }
 		return short
 	}
-}
 
-/// The parts of the short Slack card, see ``ShortSlackCard``.
-@MainActor
-final class SlackCardModel: ObservableObject {
-	@Published var parts: [SlackCard.Part] = []
-	/// Whether the menu highlights the item of the card. Then the hint of the card has the text color, see ``MoreHint``.
-	@Published var isMoreHighlighted = false
-	/// No key reaches a row of the short card, so its rows share a focus that never has a button.
-	let focus = MenuButtonFocus()
+	/// `parts` as the card with its fold row, see ``short(_:max:isSilent:)``. The card that is not expanded is the
+	/// short card. The expanded card has all parts of `parts`, each conversation at its place, and the fold row as
+	/// its last part.
+	static func folded(_ parts: [Part], isExpanded: Bool, max: Int = MenuSplit.maxSlack, isSilent: (SlackWaiting) -> Bool) -> [Part] {
+		let short = short(parts, max: max, isSilent: isSilent)
+		guard isExpanded, let fold = short.last, fold.isFold else { return short }
+		var all = parts
+		for index in all.indices { all[index].isLast = false }
+		return all + [fold]
+	}
 }
 
 /// One part of the Slack card. Alone in a menu item, it fills the item.
@@ -103,25 +107,28 @@ struct SlackCardPart: View {
 	@ObservedObject var clock: MenuClock
 	/// The button of a row that the keys press, see ``MenuButtonsItem``.
 	let focus: MenuButtonFocus
-	var isMoreHighlighted = false
+	/// Whether the card shows its hidden conversations. The fold row follows it.
+	let fold: FoldState
 	/// Opens the newest message of the conversation in Slack.
 	var open: (SlackWaiting) -> Void = { _ in }
 	/// Hides the conversation until a new message comes.
 	var done: (SlackWaiting) -> Void = { _ in }
 	/// Opens or closes the silence choices of the conversation, for the bell of its row.
 	var silence: (SlackWaiting) -> Void = { _ in }
-	/// Without it, the part has no border and no fill, see ``cardPart(isFirst:isLast:isBoxed:)``.
-	var isBoxed = true
+	/// Shows or hides the hidden conversations, for the fold row.
+	var toggleFold: () -> Void = {}
 
 	var body: some View {
 		VStack(spacing: 0) {
 			if part.hasDivider { Divider().padding(.horizontal, 6) }
 			content
 		}
-		.cardPart(isFirst: isFirst, isLast: part.isLast, isBoxed: isBoxed)
+		.cardPart(isFirst: isFirst, isLast: part.isLast)
 		// The menu highlights the full item, so the full item of a row takes the click, except its buttons.
 		.contentShape(Rectangle())
-		.onTapGesture { if case .row(let waiting) = part.content { open(waiting) } }
+		.onTapGesture {
+			if case .row(let waiting) = part.content { open(waiting) } else if part.isFold { toggleFold() }
+		}
 	}
 
 	@ViewBuilder
@@ -141,7 +148,7 @@ struct SlackCardPart: View {
 		case .failure(let reason):
 			FailureLabel(text: reason).cardFailure()
 		case .more(let count):
-			MoreHint(count: count, isHighlighted: isMoreHighlighted)
+			FoldRow(text: MenuSplit.foldText(count), fold: fold, focus: focus)
 		}
 	}
 }
@@ -160,30 +167,5 @@ struct SlackCardHeader: View {
 			}
 		}
 		.cardHeader()
-	}
-}
-
-/// The Slack card as one view: the parts of `model` from the top. The menu shows it in place of the stack of items
-/// when the card has more conversations than ``MenuSplit/maxSlack``, see ``FlyoutCard``. A click on a row, its bell
-/// and »Done« work as in the stack.
-struct ShortSlackCard: View {
-	@ObservedObject var model: SlackCardModel
-	let replies: SlackReplies
-	let clock: MenuClock
-	var open: (SlackWaiting) -> Void = { _ in }
-	var done: (SlackWaiting) -> Void = { _ in }
-	var silence: (SlackWaiting) -> Void = { _ in }
-
-	var body: some View {
-		VStack(spacing: 0) {
-			ForEach(Array(model.parts.enumerated()), id: \.offset) { index, part in
-				SlackCardPart(part: part, isFirst: index == 0, replies: replies, clock: clock, focus: model.focus,
-					isMoreHighlighted: model.isMoreHighlighted, open: open, done: done, silence: silence)
-					// Each part keeps its own height. Alone in a menu item, a part fills the item.
-					.fixedSize(horizontal: false, vertical: true)
-			}
-		}
-		// The item has a height in whole points. The parts stay at its top.
-		.frame(maxHeight: .infinity, alignment: .top)
 	}
 }

@@ -56,22 +56,6 @@ import Testing
 		#expect(SlackCard.parts(shown: [a], failure: "No network").map(\.content) == [.header, .row(a), .failure("No network")])
 	}
 
-	@Test func theFlyoutHasOnlyTheRows() {
-		let (a, b) = (waiting("a"), waiting("merge", isMerge: true))
-		#expect(SlackCard.parts(shown: [a, b], failure: "No network", rowsOnly: true) == [
-			.init(content: .row(a)),
-			.init(content: .row(b), hasDivider: true, isLast: true),
-		])
-		// Only merges: the flyout has no text.
-		#expect(SlackCard.parts(shown: [b], failure: nil, rowsOnly: true) == [.init(content: .row(b), isLast: true)])
-	}
-
-	@Test func theFlyoutWithoutRowsSaysThatNobodyWaits() {
-		let text = [SlackCard.Part(content: .text(SlackCard.nobodyWaits, full: nil), isLast: true)]
-		#expect(SlackCard.parts(shown: [], failure: nil, rowsOnly: true) == text)
-		#expect(SlackCard.parts(shown: [], failure: "No network", rowsOnly: true) == text)
-	}
-
 	@Test func theShortCardHasNoSilentConversation() {
 		let shown = (0..<4).map { waiting("reply-\($0)") }
 		let parts = SlackCard.parts(shown: shown, failure: nil)
@@ -80,7 +64,7 @@ import Testing
 		let few = SlackCard.parts(shown: Array(shown.prefix(3)), failure: nil)
 		#expect(SlackCard.short(few) { _ in false } == few)
 
-		// A silent conversation is behind the hint, and the next one moves up.
+		// The fold row counts a silent conversation, and the next one moves up.
 		let short = SlackCard.short(parts) { $0.conversation == shown[0].conversation }
 		#expect(short == [
 			.init(content: .header),
@@ -97,11 +81,29 @@ import Testing
 		#expect(SlackCard.short(few) { _ in true }.map(\.content) == [.header, .text(SlackCard.allSilent, full: nil), .more(3)])
 	}
 
-	@Test func aSilentMergeOrReactionIsOnlyInTheFullList() {
+	@Test func theExpandedCardHasEachConversationAtItsPlace() {
+		let shown = (0..<5).map { waiting("reply-\($0)") }
+		let parts = SlackCard.parts(shown: shown, failure: "No network")
+		let isSilent = { (waiting: SlackWaiting) in waiting.conversation == shown[1].conversation }
+		// The card that is not expanded is the short card.
+		#expect(SlackCard.folded(parts, isExpanded: false, isSilent: isSilent) == SlackCard.short(parts, isSilent: isSilent))
+		// The expanded card is the full card, and the fold row is its last part.
+		var all = parts
+		all[all.count - 1].isLast = false
+		#expect(SlackCard.folded(parts, isExpanded: true, isSilent: isSilent) == all + [.init(content: .more(2), isLast: true)])
+		#expect(all.compactMap { part in if case .row(let waiting) = part.content { waiting } else { nil } } == shown)
+		// A card that hides no conversation has no fold row.
+		let few = SlackCard.parts(shown: Array(shown.prefix(3)), failure: nil)
+		#expect(SlackCard.folded(few, isExpanded: true) { _ in false } == few)
+		#expect(SlackCard.Part.more(2).isFold)
+		#expect(!SlackCard.Part(content: .header).isFold)
+	}
+
+	@Test func aSilentMergeOrReactionShowsOnlyInTheExpandedCard() {
 		var reaction = waiting("reaction")
 		reaction.reaction = "👍"
 		let (a, b, c, merge) = (waiting("a"), waiting("b"), waiting("c"), waiting("merge", isMerge: true))
-		// The silent merge does not count to the limit: the three other rows stay, and the hint counts the merge.
+		// The silent merge does not count to the limit: the three other rows stay, and the fold row counts the merge.
 		let four = SlackCard.parts(shown: [a, b, c, merge], failure: nil)
 		#expect(SlackCard.short(four) { $0.isMerge }.map(\.content) == [.header, .row(a), .row(b), .row(c), .more(1)])
 		// A merge that is not silent moves up into the place of a silent one.
@@ -116,22 +118,28 @@ import Testing
 		#expect(SlackCard.short(quiet) { _ in true }.map(\.content) == [.header, .text(SlackCard.nobodyWaits, full: nil), .more(2)])
 	}
 
-	@Test func theShortCardIsAsHighAsItsParts() {
+	@Test func theFoldRowIsLowerThanARow() {
 		let replies = replies()
 		let clock = MenuClock()
-		let model = SlackCardModel()
+		let fold = FoldState()
 		let shown = (0..<5).map { waiting("reply-\($0)") }
-		model.parts = MenuSplit.short(SlackCard.parts(shown: shown, failure: "No network"), max: MenuSplit.maxSlack)
-		#expect(model.parts.count == 6)
-		let card = NSHostingView(rootView: ShortSlackCard(model: model, replies: replies, clock: clock)).fittingSize
-		let heights = model.parts.enumerated().map { index, part in
-			NSHostingView(rootView: SlackCardPart(part: part, isFirst: index == 0, replies: replies, clock: clock, focus: model.focus)).fittingSize.height
+		let parts = MenuSplit.short(SlackCard.parts(shown: shown, failure: "No network"), max: MenuSplit.maxSlack)
+		#expect(parts.count == 6)
+		let measure = {
+			parts.enumerated().map { index, part in
+				NSHostingView(rootView: SlackCardPart(part: part, isFirst: index == 0, replies: replies, clock: clock, focus: MenuButtonFocus(),
+					fold: fold)).fittingSize
+			}
 		}
+		let sizes = measure()
+		let heights = sizes.map(\.height)
 		#expect(heights.allSatisfy { $0 > 0 })
-		#expect(abs(card.height - heights.reduce(0, +)) < 0.5)
-		#expect(card.width >= 300)
-		// A row is higher than the hint.
+		#expect(sizes.allSatisfy { $0.width >= 300 })
+		// A row is higher than the fold row.
 		#expect(heights[1] > heights[5])
+		// The fold row of the expanded card is as high.
+		fold.isExpanded = true
+		#expect(measure()[5].height == heights[5])
 	}
 
 	@Test func theKeysPressTheRowAndDone() {

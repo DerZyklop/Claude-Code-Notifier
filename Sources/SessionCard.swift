@@ -14,9 +14,9 @@ final class MenuClock: ObservableObject {
 /// the app on the right. With sessions of more than one project, a subheadline names the project above its sessions. On hover, a check box at the end of the row marks the session as important, see ``Session/holdsRing``. The check box of an important session always shows. A click on a row opens the chat of the session in VS Code, and silences an important session or a session that asks you for a time, see ``SessionStore/silence(_:for:)``. A right-click on a row opens a submenu with the silence choices of the session, see ``SilenceMenu``. On hover, a bell takes the place of the state icon and opens them too, see ``SilenceIcon``. Each row has a wave between its texts, see ``RowWave``: green while the session works, purple for a report, else still.
 /// The card is a stack of menu items, one for each ``Part``, so that the arrow keys reach each session, see
 /// ``SessionCardItems``. This view shows the part at one place of the stack. A card with more sessions than
-/// ``MenuSplit/maxSessions``, or with a silent session, is one view with the sessions that need you most and are not
-/// silent, and a hint, see ``ShortSessionCard`` and ``short(_:order:max:isSilent:)``. The full list is then a card
-/// without a header in a submenu, see ``FlyoutCard``.
+/// ``MenuSplit/maxSessions``, or with a silent session, shows the sessions that need you most and are not silent, and
+/// a fold row, see ``short(_:order:max:isSilent:)`` and ``FoldHint``. A click on the fold row shows all
+/// sessions, see ``foldedParts(of:running:isExpanded:max:now:)``.
 struct SessionCard: View {
 	@ObservedObject var model: SessionCardModel
 	/// The place of the part in ``SessionCardModel/parts``.
@@ -29,6 +29,8 @@ struct SessionCard: View {
 	var toggleImportant: (Session) -> Void = { _ in }
 	/// Opens or closes the silence choices of the session, for the bell of its row.
 	var silence: (Session) -> Void = { _ in }
+	/// Shows or hides the hidden sessions, for the fold row.
+	var toggleFold: () -> Void = {}
 	/// Without it, the part has no border and no fill, see ``cardPart(isFirst:isLast:isBoxed:)``.
 	var isBoxed = true
 	/// Whether the pointer is on the menu item.
@@ -44,7 +46,7 @@ struct SessionCard: View {
 			case empty(hasHidden: Bool)
 			case headline(project: String, isFirst: Bool)
 			case session(Session)
-			/// The hint of a cut card: the count of the sessions that the card does not show.
+			/// The fold row of a cut card: the count of the sessions that the card hides.
 			case more(Int)
 		}
 
@@ -56,6 +58,10 @@ struct SessionCard: View {
 
 		var session: Session? {
 			if case .session(let session) = content { session } else { nil }
+		}
+
+		var isFold: Bool {
+			if case .more = content { true } else { false }
 		}
 
 		/// Whether the part is a row of a session or of a report. Only below such a row, a session has a line above it.
@@ -112,9 +118,9 @@ struct SessionCard: View {
 			hasHeader: hasHeader)
 	}
 
-	/// `parts` as the short card: the first `max` sessions of `order` that are not silent, and the hint with the count
+	/// `parts` as the short card: the first `max` sessions of `order` that are not silent, and the fold row with the count
 	/// of the others, see ``MenuSplit/short(_:max:keeps:)``. The sessions keep their place in the card, whatever their
-	/// project is. A silent session is only in the full list, see ``Silence/leavesShortCard(at:)``. An important session that does not work always stays, also a silent one
+	/// project is. A silent session shows only in the expanded card, see ``Silence/leavesShortCard(at:)``. An important session that does not work always stays, also a silent one
 	/// and also above `max`, see ``Session/staysInShortCard``. An important session that works is like each other working session. A card without a session and without a report has the text of a card whose sessions do not
 	/// show. Parts without a silent session that goes and with `max` sessions or fewer stay as they are.
 	/// - Parameter order: The sessions of `parts`, the ones that need the user most first.
@@ -154,6 +160,19 @@ struct SessionCard: View {
 		}
 	}
 
+	/// The parts of the card with its fold row for the sessions of `store`, see ``shortParts(of:running:max:now:)``.
+	/// The card that is not expanded is the short card. The expanded card is the full card, with each session at its
+	/// place below the subheadline of its project, and the fold row as its last part.
+	@MainActor
+	static func foldedParts(of store: SessionStore, running: [(title: String, started: Date?)] = [], isExpanded: Bool,
+		max: Int = MenuSplit.maxSessions, now: Date = Date()) -> [Part] {
+		let short = shortParts(of: store, running: running, max: max, now: now)
+		guard isExpanded, let fold = short.last, fold.isFold else { return short }
+		var all = parts(of: store, running: running)
+		for index in all.indices { all[index].isLast = false }
+		return all + [fold]
+	}
+
 	/// The order in which the sessions get a place in the short card: the important ones that do not work, then the ones that wait
 	/// for you, then the working ones. Each group keeps the order of `sessions`.
 	static func shortOrder(of sessions: [Session]) -> [Session] {
@@ -172,7 +191,9 @@ struct SessionCard: View {
 			.cardPart(isFirst: slot == 0, isLast: part.isLast, isBoxed: isBoxed)
 			// The menu highlights the full item, so the full item takes the click.
 			.contentShape(Rectangle())
-			.onTapGesture { if let session = part.session { open(session) } }
+			.onTapGesture {
+				if let session = part.session { open(session) } else if part.isFold { toggleFold() }
+			}
 			.onHover { isHovered = $0 }
 		}
 	}
@@ -191,7 +212,7 @@ struct SessionCard: View {
 		case .session(let session):
 			row(session)
 		case .more(let count):
-			MoreHint(count: count, isHighlighted: model.isMoreHighlighted)
+			FoldHint(count: count, isExpanded: model.isExpanded, isHighlighted: isHighlighted)
 		}
 	}
 
@@ -415,34 +436,6 @@ extension SessionCard.Part: CardPart {
 
 	static func more(_ count: Int) -> SessionCard.Part {
 		SessionCard.Part(content: .more(count))
-	}
-}
-
-/// The session card as one view: the parts of `model` from the top. The menu shows it in place of the stack of items
-/// when the card has more sessions than ``MenuSplit/maxSessions`` or a silent session, see ``FlyoutCard``. A click on a row, its hide
-/// button, its bell and its check box work as in the stack. The pointer alone highlights a row: the menu highlights
-/// the card as one item.
-struct ShortSessionCard: View {
-	@ObservedObject var model: SessionCardModel
-	let store: SessionStore
-	let setup: HookSetup
-	let clock: MenuClock
-	/// Opens the chat of the session, see ``VSCodeWindows/open(_:)``.
-	var open: (Session) -> Void = { _ in }
-	/// Opens or closes the silence choices of the session, for the bell of its row.
-	var silence: (Session) -> Void = { _ in }
-
-	var body: some View {
-		VStack(spacing: 0) {
-			ForEach(model.parts.indices, id: \.self) { slot in
-				SessionCard(model: model, slot: slot, setup: setup, clock: clock, open: open,
-					toggleImportant: { store.toggleImportant($0.id) }, silence: silence)
-					// Each part keeps its own height. Alone in a menu item, a part fills the item.
-					.fixedSize(horizontal: false, vertical: true)
-			}
-		}
-		// The item has a height in whole points. The parts stay at its top.
-		.frame(maxHeight: .infinity, alignment: .top)
 	}
 }
 

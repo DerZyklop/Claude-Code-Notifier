@@ -482,7 +482,7 @@ final class SessionStore: ObservableObject {
 	}
 
 	/// The sessions of the short card, see ``SessionCard/first(of:max:isSilent:)``. Only they change the icon of the
-	/// menu bar. A session that only the full list shows, or that the user removed from the card, does not change it.
+	/// menu bar. A session that only the expanded card shows, or that the user removed from the card, does not change it.
 	var firstSessions: [Session] {
 		let now = Date()
 		return SessionCard.first(of: SessionCard.shortOrder(of: sortedSessions)) { silences[$0.id]?.leavesShortCard(at: now) == true }

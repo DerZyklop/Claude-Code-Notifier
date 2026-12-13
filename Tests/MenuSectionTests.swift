@@ -117,4 +117,18 @@ private struct SectionFixture {
 		#expect(section.items == [item])
 		#expect(item.menu == nil)
 	}
+
+	@Test func anItemOfBothSetsStaysInTheMenu() {
+		let fixture = SectionFixture()
+		let (a, fold) = (fixture.item("a"), fixture.item("fold"))
+		fixture.section.replace(with: [a, fold])
+		// The menu removes only the items that go. So it keeps its highlight on the item that stays.
+		let (b, c) = (fixture.item("b"), fixture.item("c"))
+		fixture.section.replace(with: [b, c, fold])
+		#expect(fixture.titles == ["Above", "b", "c", "fold", "Below"])
+		#expect(fixture.section.items == [b, c, fold])
+		#expect(a.menu == nil && fold.menu === fixture.menu)
+		fixture.section.replace(with: [fixture.item("d"), fold])
+		#expect(fixture.titles == ["Above", "d", "fold", "Below"])
+	}
 }
