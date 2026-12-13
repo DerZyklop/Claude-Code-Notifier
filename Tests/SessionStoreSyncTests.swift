@@ -391,6 +391,24 @@ private func waitUntil(_ condition: () -> Bool) async throws -> Bool {
 			#expect(fixture.fake[\.removed].isEmpty)
 		}
 
+		@Test func interruptedSubagentsLeaveTheSession() throws {
+			let fixture = try Fixture()
+			defer { fixture.cleanUp() }
+			let subagents = fixture.folder.appendingPathComponent("s/subagents")
+			let run = subagents.appendingPathComponent("workflows/wf_1")
+			try FileManager.default.createDirectory(at: run, withIntermediateDirectories: true)
+			let lines = [prompt("Find the issues"), answer, interrupt].joined(separator: "\n") + "\n"
+			try Data(lines.utf8).write(to: subagents.appendingPathComponent("agent-task.jsonl"))
+			try Data(lines.utf8).write(to: run.appendingPathComponent("agent-workflow.jsonl"))
+			try Data((prompt("Find the issues") + "\n" + answer + "\n").utf8).write(to: run.appendingPathComponent("agent-running.jsonl"))
+			try fixture.add(.yourTurn, id: "a", transcript: fixture.transcript([prompt("Fix the bug"), answer], name: "s"),
+				agents: ["task", "workflow", "running", "noTranscript"])
+
+			fixture.store.checkSessions()
+
+			#expect(fixture.store.sessions["a"]?.agents == ["running", "noTranscript"])
+		}
+
 		@Test func archivedSessionsLeaveTheStore() throws {
 			let fixture = try Fixture()
 			defer { fixture.cleanUp() }

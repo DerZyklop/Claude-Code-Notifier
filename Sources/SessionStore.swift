@@ -542,6 +542,15 @@ final class SessionStore: ObservableObject {
 			removeNotification(of: session.id)
 		}
 
+		// A stopped workflow or task interrupts its subagents with no `SubagentStop`.
+		for session in sessions.values where !session.agents.isEmpty {
+			guard let path = session.transcriptPath else { continue }
+			let stopped = session.agents.filter { agent in
+				Self.agentTranscript(of: agent, sessionTranscript: path).map(Self.endsWithInterrupt) ?? false
+			}
+			if !stopped.isEmpty { sessions[session.id]?.agents.subtract(stopped) }
+		}
+
 		guard let archived else { return }
 		importantIDs.subtract(archived)
 		for id in sessions.keys where archived.contains(id) {
@@ -597,6 +606,15 @@ final class SessionStore: ObservableObject {
 			let count = session.pid.flatMap { commands[$0] } ?? 0
 			if session.shellCommands != count { sessions[id]?.shellCommands = count }
 		}
+	}
+
+	/// The transcript of a subagent, `nil` when there is none. Claude Code keeps it in the `subagents` folder next to
+	/// the transcript of the session, and the one of a workflow agent in `subagents/workflows/<run>`.
+	static func agentTranscript(of agent: String, sessionTranscript: String) -> String? {
+		let folder = URL(fileURLWithPath: sessionTranscript).deletingPathExtension().appendingPathComponent("subagents")
+		let name = "agent-\(agent).jsonl"
+		let runs = (try? FileManager.default.contentsOfDirectory(at: folder.appendingPathComponent("workflows"), includingPropertiesForKeys: nil)) ?? []
+		return ([folder] + runs).map { $0.appendingPathComponent(name).path }.first { FileManager.default.fileExists(atPath: $0) }
 	}
 
 	/// Whether the last message in the transcript is the interrupt marker. Reads only the end of the file, and skips
