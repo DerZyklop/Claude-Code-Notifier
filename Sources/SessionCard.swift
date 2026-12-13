@@ -245,15 +245,17 @@ struct SessionCard: View {
 	}
 
 	private func row(_ session: Session) -> some View {
-		HStack(alignment: .center, spacing: 8) {
+		let isSilent = model.silenceEnds[session.id] != nil
+		return HStack(alignment: .center, spacing: 8) {
 			// Not while the arrow keys highlight another item.
 			SilenceIcon(kind: .session, end: model.silenceEnds[session.id], isButton: isHovered && isHighlighted, toggle: { silence(session) }) {
-				stateIcon(session)
+				stateIcon(session).silentLook(isSilent)
 			}
 			// The name gets its room before the wave, and is the only part of the row that gets shorter.
 			Text(session.name)
 				.help(session.project)
 				.cardRowTitle()
+				.silentLook(isSilent)
 			wave(color: session.shownState == .working ? Spinner.color : nil)
 			if !session.agents.isEmpty { agentCount(session.agents.count) }
 			// Only a silent session shows the bell and the time until its silence ends here.
@@ -524,6 +526,12 @@ extension View {
 	/// digits of equal width. Only this code decides the look of a value.
 	func cardRowValue() -> some View {
 		monospacedDigit().foregroundStyle(.secondary)
+	}
+
+	/// The look of a part of a row whose owner is silent, e.g. the title of a silent session, Slack conversation or
+	/// Sentry issue: pale. Only this code decides the look of a silent row.
+	func silentLook(_ isSilent: Bool) -> some View {
+		opacity(isSilent ? 0.5 : 1)
 	}
 
 	/// A row of a card that takes a click, e.g. a session, a Slack conversation or a Sentry issue: its space, and its

@@ -22,7 +22,7 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   asks you or is important, the click also silences it for 3 minutes, or until its state changes. A right-click or a
   ⌃-click on a row opens a submenu next to the card. While the pointer is on a row, a bell with a line
   through it takes the place of the state icon. A click on this bell opens the same submenu, and a second click closes it. The items of the submenu silence only this session: for 3, 15 or 30 minutes,
-  or for 1 hour. Other items silence it until 09:00 on the next day, until 09:00 on the next Monday, or until its state changes. A silent session shows a bell with a line through it and the time until its
+  or for 1 hour. Other items silence it until 09:00 on the next day, until 09:00 on the next Monday, or until its state changes. A silent session has a pale icon and a pale title. It shows a bell with a line through it and the time until its
   silence ends. For a silent session, the submenu also names the end and has »End Silence«. A silence stays after a restart of the app. A second right-click closes
   the submenu. The arrow keys move through the rows, and Return opens the chat of the highlighted row.
   Between the texts, each row has a wave like the menu bar: green while the session works, purple for a running
@@ -319,7 +319,7 @@ dark outline.
   writes a new message in the conversation, the item comes back.
 - **Failure:** an orange line with a warning sign names the reason of a failed search in Slack. The line is in the card, below the conversations. Its
   tooltip has the full text.
-- **Silence:** a silent conversation is only in the full list, behind the hint »N more ›« of the card. A conversation whose silence ends in less than 3 minutes stays on the card. A card with only silent conversations says »✓ Inbox empty«. A silent conversation plays no sound and does not count in the bubble. Its item shows a bell with a line
+- **Silence:** a silent conversation is only in the full list, behind the hint »N more ›« of the card. A conversation whose silence ends in less than 3 minutes stays on the card. A card with only silent conversations says »✓ Inbox empty«. A silent conversation plays no sound and does not count in the bubble. Its item has pale texts and shows a bell with a line
   through it and the time until the silence ends. A right-click or a ⌃-click on an item opens the same submenu as the
   row of a session. While the pointer is on an item, the item shows the bell, and a click on the bell opens the submenu
   too. The items of the submenu silence only this conversation: for 3, 15 or 30 minutes, or for 1 hour. Other items silence it until 09:00 on the next day, until 09:00 on the next Monday, or until a new message comes. For a silent conversation, the submenu also names the end and has »End Silence«. A new message of

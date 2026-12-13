@@ -519,11 +519,11 @@ struct SentryRow: View {
 				Circle()
 					.fill(issue.level.color)
 					.frame(width: 6, height: 6)
-					.opacity(silenceEnd == nil ? 1 : 0.5)
+					.silentLook(silenceEnd != nil)
 			}
 			Text(issue.title)
 				.cardRowTitle()
-				.opacity(silenceEnd == nil ? 1 : 0.5)
+				.silentLook(silenceEnd != nil)
 				.menuTooltip(SentryCard.tooltip(of: issue))
 			Spacer(minLength: 0)
 			HStack(spacing: 8) {

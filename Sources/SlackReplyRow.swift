@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A Slack conversation that waits for your reply, as a row of the Slack card, see ``SlackCard``: who, where and how long ago, the start of the newest
 /// message below it, and »Done« on the right. An alarm has a red bubble with an exclamation mark as its icon, because it counts in the bubble of the menu bar, see ``SlackReplies/alarmChannels``, a merge has gray merge arrows, see ``SlackReplies/mergeChannels``, and a reaction on a message of yours has its emoji, or a gray face for an emoji of the workspace. Else the icon is a filled orange bubble, and an outline while the conversation is silent. A click on the row opens the message in Slack, see ``SlackCardPart``. The tooltip of the texts
-/// shows all messages since your last one. A silent conversation shows a bell with the time until its silence ends,
+/// shows all messages since your last one. A silent conversation has pale texts and shows a bell with the time until its silence ends,
 /// like a silent session. On hover, a bell takes the place of the icon and opens the silence choices of the conversation, see ``SilenceIcon``. A
 /// merge and a reaction have the bell too. See ``SlackReplies``.
 struct SlackReplyRow: View {
@@ -26,7 +26,7 @@ struct SlackReplyRow: View {
 			SilenceIcon(kind: .slack, end: silenceEnd, isButton: isHovered, size: 13, toggle: silence) {
 				if let emoji = item.reactionIcon {
 					// The emoji of the reaction is the icon. A silent row shows it pale.
-					Text(emoji).opacity(silenceEnd == nil ? 1 : 0.5)
+					Text(emoji).silentLook(silenceEnd != nil)
 				} else {
 					Image(systemName: item.isAlarm ? silenceEnd == nil ? "exclamationmark.bubble.fill" : "exclamationmark.bubble" : item.isMerge ? "arrow.triangle.merge" : item.isPost ? "number" : item.reaction != nil ? "face.smiling" : silenceEnd == nil ? "bubble.left.fill" : "bubble.left")
 						.foregroundStyle(item.isAlarm ? AnyShapeStyle(.red) : item.isQuiet || silenceEnd != nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(nsColor: AttentionBubble.color)))
@@ -41,6 +41,7 @@ struct SlackReplyRow: View {
 					.lineLimit(1)
 					.truncationMode(.tail)
 			}
+			.silentLook(silenceEnd != nil)
 			// The menu gets no wider for a long text.
 			.frame(maxWidth: cardRowTitleWidth, alignment: .leading)
 			.menuTooltip(item.texts.joined(separator: "\n\n").cut(to: 1000))
