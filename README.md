@@ -221,7 +221,7 @@ Claude never gets `SENTRY_AUTH_TOKEN`.
 
 ## Work goal
 
-The first line of the menu is a small bar for your work of the last 7 days. The full width of the bar is the goal of
+Below the session card and a separator line, the statistics start with a small bar for your work of the last 7 days. The Slack response time and the usage follow. The full width of the bar is the goal of
 30 hours. Behind the bar, a text shows the hours that are missing to the goal, for example »8.5 h left«. If the goal is reached, a check mark is in its place. The 7 days are today and the 6 days
 before it. A day goes from the time of the schedule of the morning overview to the same time on the next date, like
 in the time tracking.
@@ -251,8 +251,8 @@ Each day with work is one segment of the bar, the oldest on the left. The color 
   times and the ledger. If Dr. Plano has no such rule for you, the text is not there.
 - **Login:** enter your email of Dr. Plano in »Setup …« › »Work Goal«. The app never asks for your password. The tab
   shows a `security` command with a copy button. Run it in the Terminal. macOS then asks for the password and stores
-  it in your login keychain, and the app reads it from there, see »Keychain« below. Without an email, the first
-  line of the menu is the item »Work Goal – Set Up Dr. Plano …«. The email goes into the settings file.
+  it in your login keychain, and the app reads it from there, see »Keychain« below. Without an email, the
+  item in its place is »Work Goal – Set Up Dr. Plano …«. The email goes into the settings file.
 - **Requests:** the app asks the backend of Dr. Plano at most once per hour, also after a restart of the app. If
   less than 8 hours are missing to the goal, it asks every 15 minutes. If less than 2 hours are missing, it also asks
   each time you open the menu. If the goal is reached, it asks once per hour again. After a failure, it waits 1 hour. A click on the arrow
@@ -409,7 +409,7 @@ The app uses the token of DiDi, see below. Without `SLACK_USER_TOKEN`, the menu 
 
 ## Slack response time
 
-Below the session card, a card shows how long persons wait for you in Slack. The usage card is below it, see
+Below the bar of the work goal, a card shows how long persons wait for you in Slack. The usage card is below it, see
 »Usage of your accounts«. It is a chart with one column for each
 week. The height of a column is the average wait of the week. The header
 names the average of the waits of the last 14 days, for example »avg 42 min«. Hover over it to see the averages of the last 14 days, the last month and the last 3 months. Each average has the number of its waits. Below each column is its calendar week, for example »KW50«. Hover over a column to see

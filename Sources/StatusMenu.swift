@@ -479,7 +479,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			menu.addItem(item)
 		}
 		clock.tick()
-		addWorkGoal(to: menu)
 		SlackReplies.shared.refreshIfStale()
 		addSlackCard(to: menu)
 		SentryIssues.shared.refreshIfStale()
@@ -487,6 +486,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		sentryParts = nil
 		syncSentry()
 		addSessionCard(to: menu)
+
+		// What needs you now comes first. The statistics follow as one block.
+		menu.addItem(.separator())
+		addWorkGoal(to: menu)
 		addResponseCard(to: menu)
 		addUsageCard(to: menu)
 
