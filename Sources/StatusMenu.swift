@@ -148,7 +148,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		guard let button = statusItem.button else { return }
 		let hasProblem = HookSetup.shared.hasProblem
 		let simulation = LightSimulation.shared
-		// Only the rows of the short cards change the icon. A row that only an expanded card shows does not change it.
+		// Only the rows of the short cards change the icon. A row that only an expanded card shows does not change it,
+		// but a working session behind the fold row moves the wave.
 		let askingSessions = SessionStore.shared.asking
 		var asking = hasProblem ? 0 : askingSessions.count
 		attention.track(asking: Set(askingSessions.map(\.id)))
@@ -157,7 +158,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		let waiting = asking + (SettingsKey.isOn(SettingsKey.slackInBubble) ? slackInBubble : 0)
 		let runningReports = Report.all.filter(\.isRunning).count
 		let workingSessions = hasProblem ? 0 : SessionStore.shared.firstSessions.filter { $0.shownState == .working }.count
-		let isWorking = workingSessions > 0 || simulation.work
+		let isWorking = !hasProblem && SessionStore.shared.isWorking || simulation.work
 		let isReporting = runningReports > 0 || simulation.report
 		let working = max(workingSessions + runningReports, isWorking || isReporting ? 1 : 0)
 		let hasUnread = Report.all.contains { $0.isUnread } || simulation.unread

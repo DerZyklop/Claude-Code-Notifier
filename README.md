@@ -28,7 +28,8 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   Between the texts, each row has a wave like the menu bar: green while the session works, purple for a running
   report, and still in a muted menu bar color for the other sessions.
 - **Icon rule:** only a row of a short card changes the icon in the menu bar. A row that a card hides behind its fold row
-  has no bubble, no red ring, no wave and no sound. This rule is the same for the session card and the Slack card.
+  has no bubble, no red ring, no number and no sound. The wave is the exception: a session that works behind the fold row
+  moves the wave too. This rule is the same for the session card and the Slack card.
   A silent session has no bubble.
 - **Fold row:** the card shows at most 5 sessions, so that the menu stays short. With more sessions, the card keeps
   the sessions that need you most, whatever their project is: first the important sessions that do not work, then the sessions that ask

@@ -941,6 +941,16 @@ private struct Fixture {
 		#expect(fixture.store.asking.count == MenuSplit.maxSessions)
 	}
 
+	@Test func aWorkingSessionBehindTheFoldRowMovesTheWave() throws {
+		let fixture = try Fixture()
+		defer { fixture.cleanUp() }
+		for index in 0..<MenuSplit.maxSessions { try fixture.add(.asksYou, id: "s\(index)") }
+		#expect(!fixture.store.isWorking)
+		try fixture.add(.working, id: "hidden")
+		#expect(!fixture.store.firstSessions.contains { $0.id == "hidden" })
+		#expect(fixture.store.isWorking)
+	}
+
 	@Test func silentSessionHasNoBubble() throws {
 		let fixture = try Fixture()
 		defer { fixture.cleanUp() }
