@@ -48,8 +48,16 @@ enum Tint {
 	static let bad = Color.red
 	/// A note without urgency.
 	static let info = Color.blue
-	/// A measured value without a rating, e.g. a bar of hours.
-	static let data = Color.teal
+	/// A measured value without a rating, e.g. a bar of hours. The teal of macOS is too pale on a light menu, so the
+	/// light look has a darker teal.
+	static let data = Color(nsColor: dynamic(light: NSColor(srgbRed: 0x17 / 255, green: 0xa2 / 255, blue: 0xb8 / 255, alpha: 1), dark: .systemTeal))
 	/// A second measured value next to ``data``.
-	static let dataDark = Color(nsColor: NSColor.systemTeal.blended(withFraction: 0.3, of: .black) ?? .systemTeal)
+	static let dataDark = Color(nsColor: dynamic(
+		light: NSColor(srgbRed: 0x11 / 255, green: 0x7a / 255, blue: 0x8b / 255, alpha: 1),
+		dark: NSColor.systemTeal.blended(withFraction: 0.3, of: .black) ?? .systemTeal))
+
+	/// A color that follows the look of macOS.
+	private static func dynamic(light: NSColor, dark: NSColor) -> NSColor {
+		NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }
+	}
 }
