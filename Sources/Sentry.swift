@@ -417,7 +417,7 @@ enum SentryCard {
 	}
 
 	/// The text of a card without issues, or with only silent issues.
-	static let noIssues = "✓ Inbox empty"
+	static let noIssues = inboxEmptyText
 
 	/// The text of the fold row, e.g. »2 silent«. A chevron follows it, see ``FoldHint``.
 	static func foldText(_ count: Int) -> String {
@@ -449,11 +449,11 @@ enum SentryCard {
 		return String(count)
 	}
 
-	/// The last line of a card that does not show all issues, e.g. »7 more in Sentry ›«, else `nil`.
+	/// The last line of a card that does not show all issues, e.g. »7 more in Sentry«, else `nil`. A chevron follows it, see ``MoreHint``.
 	static func moreText(of list: Sentry.List) -> String? {
 		let rest = list.count.issues - list.issues.count
 		guard rest > 0, !list.issues.isEmpty else { return nil }
-		return "\(rest)\(list.count.isCut ? "+" : "") more in Sentry ›"
+		return "\(rest)\(list.count.isCut ? "+" : "") more in Sentry"
 	}
 }
 
@@ -502,7 +502,7 @@ struct SentryCardPart: View {
 		case .row(let issue):
 			SentryRow(issue: issue, silenceEnd: issues.silenceEnd(of: issue), now: clock.now, focus: focus, silence: { silence(issue) })
 		case .text(let text):
-			Text(text).cardText()
+			DoneText(text: text).cardText()
 		case .failure(let reason):
 			FailureLabel(text: reason).cardFailure()
 		case .more(let text):

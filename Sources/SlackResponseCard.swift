@@ -93,7 +93,7 @@ struct SlackResponseItem: View {
 	@ObservedObject var clock: MenuClock
 	@ObservedObject var model: SlackResponseItemModel
 
-	static let hint = "Colleagues ›"
+	static let hint = "Colleagues"
 
 	var body: some View {
 		SlackResponseCard(replies: replies, now: clock.now, hint: Self.hint, isHintHighlighted: model.isHighlighted)

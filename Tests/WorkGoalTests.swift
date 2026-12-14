@@ -98,7 +98,7 @@ private func days(_ workingTimes: [DrPlano.WorkingTime], today: [TimeTracking.En
 			Dr. Plano data from Mon 09:05
 			""")
 		#expect(WorkGoalBar.remaining(days([booked(8, 9, 17), booked(10, 9, 17)], today: timing)) == "4.5 h left")
-		#expect(WorkGoalBar.remaining(days([booked(8, 0, 23), booked(9, 0, 23)])) == "✓")
+		#expect(WorkGoalBar.remaining(days([booked(8, 0, 23), booked(9, 0, 23)])) == nil)
 		#expect(WorkGoalBar.tooltip(nil, failure: "No network.", updated: nil, calendar: utcCalendar) == "No network.")
 		#expect(WorkGoalBar.tooltip(days([booked(8, 0, 23), booked(9, 0, 23)]), failure: "No network.", updated: nil, calendar: utcCalendar)
 			.contains("The goal is reached.\nThe last update failed: No network."))

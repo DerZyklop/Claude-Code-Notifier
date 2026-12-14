@@ -106,10 +106,14 @@ struct WorkGoalBar: View {
 	private func label(_ days: [WorkGoal.Day]?) -> some View {
 		if let days {
 			HStack(spacing: 3) {
-				if store.failure != nil { Text("⚠︎").foregroundStyle(.orange) }
-				Text(Self.remaining(days))
-					.monospacedDigit()
-					.foregroundStyle(.secondary)
+				if store.failure != nil { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+				if let remaining = Self.remaining(days) {
+					Text(remaining)
+						.monospacedDigit()
+						.foregroundStyle(.secondary)
+				} else {
+					Image(systemName: "checkmark").foregroundStyle(.secondary)
+				}
 			}
 		} else if let failure = store.failure {
 			FailureLabel(text: "Work goal failed", full: failure, alignment: .trailing)
@@ -118,10 +122,11 @@ struct WorkGoalBar: View {
 		}
 	}
 
-	/// The time that is missing to the goal, for example »8.5 h left«, or »✓« when the goal is reached.
-	static func remaining(_ days: [WorkGoal.Day]) -> String {
+	/// The time that is missing to the goal, for example »8.5 h left«, or `nil` when the goal is reached. The bar then shows
+	/// a check mark.
+	static func remaining(_ days: [WorkGoal.Day]) -> String? {
 		let total = WorkGoal.total(days)
-		return total >= WorkGoal.goal ? "✓" : "\(WorkGoal.hours(WorkGoal.goal - total)) left"
+		return total >= WorkGoal.goal ? nil : "\(WorkGoal.hours(WorkGoal.goal - total)) left"
 	}
 
 	static func color(of source: WorkGoal.Day.Source, isReached: Bool) -> Color {

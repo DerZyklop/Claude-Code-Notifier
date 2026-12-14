@@ -87,7 +87,7 @@ struct WorkGoalView: View {
 			FailureLabel(text: failure, wraps: true)
 		} else if let workingTimes = store.workingTimes {
 			let seconds = workingTimes.reduce(0) { $0 + $1.duration }
-			Text("✓ \(WorkGoal.hours(seconds)) in Dr. Plano for the last 7 days").foregroundStyle(.secondary)
+			Label("\(WorkGoal.hours(seconds)) in Dr. Plano for the last 7 days", systemImage: "checkmark").foregroundStyle(.secondary)
 		}
 	}
 }

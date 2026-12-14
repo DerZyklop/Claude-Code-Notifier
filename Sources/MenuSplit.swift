@@ -58,9 +58,9 @@ enum MenuSplit {
 		return short
 	}
 
-	/// The text of the hint of a card with a flyout, e.g. »6 more ›«.
+	/// The text of the hint of a card with a flyout, e.g. »6 more«. A chevron follows it, see ``MoreHint``.
 	static func moreText(_ count: Int) -> String {
-		"\(count) more ›"
+		"\(count) more"
 	}
 
 	/// The text of a fold row, e.g. »6 more«. A chevron follows it, see ``FoldHint``.

@@ -15,7 +15,7 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
 | The setup has a problem | A gap in the wave | None |
 
 - **Menu bar icon:** always 70 pt wide. With two or more sessions, the icon shows their number, for example »×2«.
-- **Card:** one row for each session, with its state, title and a time. »⏎« marks the time since your last input. »↧« marks the time since the start of a session without an input. Sessions that ask you come first.
+- **Card:** one row for each session, with its state, title and a time. A return key sign marks the time since your last input. An arrow down to a line marks the time since the start of a session without an input. Sessions that ask you come first.
   With sessions of more than one project, a headline names each project above its sessions. The projects have the
   order of the alphabet.
   Archived sessions are not in the card. A click on a row opens the chat of the session in VS Code. If the session
@@ -222,7 +222,7 @@ Claude never gets `SENTRY_AUTH_TOKEN`.
 ## Work goal
 
 The first line of the menu is a small bar for your work of the last 7 days. The full width of the bar is the goal of
-30 hours. Behind the bar, a text shows the hours that are missing to the goal, for example »8.5 h left«. If the goal is reached, the text is »✓«. The 7 days are today and the 6 days
+30 hours. Behind the bar, a text shows the hours that are missing to the goal, for example »8.5 h left«. If the goal is reached, a check mark is in its place. The 7 days are today and the 6 days
 before it. A day goes from the time of the schedule of the morning overview to the same time on the next date, like
 in the time tracking.
 
@@ -258,7 +258,7 @@ Each day with work is one segment of the bar, the oldest on the left. The color 
   each time you open the menu. If the goal is reached, it asks once per hour again. After a failure, it waits 1 hour. A click on the arrow
   behind the bars asks now. It
   reads the working times of the page »Auswertung« with GET requests and changes nothing. After a failure, the bar
-  keeps the older data and shows »⚠︎«, and the tooltip names the reason.
+  keeps the older data and shows an orange warning sign, and the tooltip names the reason.
 - **API version:** the backend only answers a request with its exact API version. The app reads the version from the
   branch `origin/master` of the project folder `~/S/plano`, with `git show`. When the backend refuses the version, the
   app runs `git fetch origin master` and tries one more time.
@@ -533,7 +533,7 @@ update fails and does not change the file. To get the token:
    in the window of the session. Without the extension, VS Code opens the folder of the session, and it can open a
    new window for it.
 
-If the wave shows a gap later, select »⚠︎ … – Open Setup …« at the top of the menu. The app honors `CLAUDE_CONFIG_DIR`.
+If the wave shows a gap later, select »… – Open Setup …« with the warning sign at the top of the menu. The app honors `CLAUDE_CONFIG_DIR`.
 
 ## How it works
 

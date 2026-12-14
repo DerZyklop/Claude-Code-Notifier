@@ -10,7 +10,7 @@ import SwiftUI
 enum SlackCard {
 	static let nobodyWaits = "Nobody waits for your reply"
 	/// The text of a short card whose conversations are all silent.
-	static let allSilent = "✓ Inbox empty"
+	static let allSilent = inboxEmptyText
 
 	/// One menu item of the card.
 	struct Part: Equatable, CardPart {
@@ -140,8 +140,7 @@ struct SlackCardPart: View {
 			SlackReplyRow(item: waiting, title: SlackReplies.title(of: waiting, now: clock.now), focus: focus, replies: replies,
 				clock: clock, done: { done(waiting) }, silence: { silence(waiting) })
 		case .text(let text, let full):
-			Text(text)
-				.lineLimit(1)
+			DoneText(text: text)
 				// An empty text shows no tooltip.
 				.menuTooltip(full ?? "")
 				.cardText()

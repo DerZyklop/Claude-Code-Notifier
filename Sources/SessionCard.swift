@@ -293,7 +293,7 @@ struct SessionCard: View {
 			if let end = model.silenceEnds[session.id] {
 				SilenceBell(kind: .session, end: end, now: clock.now, isButton: isHovered && isHighlighted) { silence(session) }
 			}
-			Text("\(Self.timeSymbol(session)) \(Self.elapsed(from: session.interacted ?? session.started, to: clock.now))")
+			Text("\(Image(systemName: Self.timeSymbol(session))) \(Self.elapsed(from: session.interacted ?? session.started, to: clock.now))")
 				.cardRowValue()
 				.fixedSize()
 				.menuTooltip(Self.timeTooltip(session, now: clock.now), alignment: .trailing)
@@ -395,9 +395,10 @@ struct SessionCard: View {
 			.help(session.stateTitle)
 	}
 
-	/// The sign of what the time of the row counts from: »⏎« for your last input, »↧« for the start of the session.
+	/// The SF Symbol of what the time of the row counts from: a return key for your last input, an arrow down to a
+	/// line for the start of the session.
 	static func timeSymbol(_ session: Session) -> String {
-		session.interacted == nil ? "↧" : "⏎"
+		session.interacted == nil ? "arrow.down.to.line" : "return"
 	}
 
 	/// The tooltip of the time: the time, what it counts from, and how long ago the session started.

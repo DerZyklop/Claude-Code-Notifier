@@ -474,7 +474,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
 		// A problem gets a clickable item above the card. The card header names the problem too.
 		if let problem = HookSetup.shared.problem {
-			menu.addItem(action("⚠︎ \(problem) – Open Setup …", #selector(showSetup)))
+			let item = action("\(problem) – Open Setup …", #selector(showSetup))
+			item.image = Self.symbol("exclamationmark.triangle.fill")
+			menu.addItem(item)
 		}
 		clock.tick()
 		addWorkGoal(to: menu)

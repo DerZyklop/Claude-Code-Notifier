@@ -108,9 +108,9 @@ private func cardSize(states: [SessionState], cwds: [String]? = nil) throws -> N
 	@Test func timeSymbolNamesWhatTheTimeCountsFrom() {
 		let start = Date(timeIntervalSince1970: 1_000_000)
 		var session = Session(id: "s", cwd: "/tmp/p", started: start, state: .yourTurn, updated: start)
-		#expect(SessionCard.timeSymbol(session) == "↧")
+		#expect(SessionCard.timeSymbol(session) == "arrow.down.to.line")
 		session.interacted = start.addingTimeInterval(3000)
-		#expect(SessionCard.timeSymbol(session) == "⏎")
+		#expect(SessionCard.timeSymbol(session) == "return")
 	}
 
 	@Test func cardWithoutSessionsHasASize() throws {

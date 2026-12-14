@@ -74,7 +74,7 @@ import Testing
 			+ one.prefix(4).map { SessionCard.Part.Content.session($0) }
 			+ [.headline(project: "two", isFirst: false), .session(two[0]), .more(1)])
 		#expect(short.map(\.isLast) == [false, false, false, false, false, false, false, false, true])
-		#expect(MenuSplit.moreText(1) == "1 more ›")
+		#expect(MenuSplit.moreText(1) == "1 more")
 		// Without the rule, the first rows stay.
 		#expect(MenuSplit.short(parts, max: MenuSplit.maxSessions).compactMap(\.session) == one)
 		// Parts that fit ignore the rule.
@@ -167,7 +167,7 @@ import Testing
 	}
 
 	@Test func theHintNamesTheCount() {
-		#expect(MenuSplit.moreText(1) == "1 more ›")
-		#expect(MenuSplit.moreText(6) == "6 more ›")
+		#expect(MenuSplit.moreText(1) == "1 more")
+		#expect(MenuSplit.moreText(6) == "6 more")
 	}
 }

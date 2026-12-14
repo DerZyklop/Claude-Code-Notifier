@@ -111,7 +111,7 @@ final class FlyoutCard {
 	}
 }
 
-/// The hint at the bottom of a cut card: the count of the rows that the card does not show, e.g. »6 more ›«. It is
+/// The hint at the bottom of a cut card: the count of the rows that the card does not show, and a chevron, e.g. »6 more ›«. It is
 /// gray, and it has the text color while the menu highlights the card.
 struct MoreHint: View {
 	let text: String
@@ -127,13 +127,31 @@ struct MoreHint: View {
 	}
 
 	var body: some View {
-		Text(text)
-			.monospacedDigit()
+		HStack(spacing: 4) {
+			Text(text).monospacedDigit()
+			Image(systemName: "chevron.right")
+				.imageScale(.small)
+		}
 			.font(.system(size: NSFont.smallSystemFontSize))
 			.foregroundStyle(isHighlighted ? .primary : .secondary)
 			.frame(maxWidth: .infinity, alignment: .trailing)
 			.padding(.horizontal, 6)
 			.padding(.vertical, 2)
+	}
+}
+
+/// The text of a card whose rows are all silent or gone. ``DoneText`` puts a check mark in front of it.
+let inboxEmptyText = "Inbox empty"
+
+/// A gray text of a card. The text ``inboxEmptyText`` gets a check mark in front of it.
+struct DoneText: View {
+	let text: String
+
+	var body: some View {
+		HStack(spacing: 4) {
+			if text == inboxEmptyText { Image(systemName: "checkmark").imageScale(.small) }
+			Text(text).lineLimit(1)
+		}
 	}
 }
 

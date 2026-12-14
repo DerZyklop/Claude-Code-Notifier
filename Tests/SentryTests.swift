@@ -258,8 +258,8 @@ import Testing
 	}
 
 	@Test func theLastLineNamesTheIssuesThatTheCardDoesNotShow() {
-		#expect(SentryCard.moreText(of: Self.list(12, shown: 5)) == "7 more in Sentry ›")
-		#expect(SentryCard.moreText(of: Self.list(1000, shown: 5, isCut: true)) == "995+ more in Sentry ›")
+		#expect(SentryCard.moreText(of: Self.list(12, shown: 5)) == "7 more in Sentry")
+		#expect(SentryCard.moreText(of: Self.list(1000, shown: 5, isCut: true)) == "995+ more in Sentry")
 		#expect(SentryCard.moreText(of: Self.list(5, shown: 5)) == nil)
 		#expect(SentryCard.moreText(of: Self.list(0, shown: 0)) == nil)
 	}
@@ -272,7 +272,7 @@ import Testing
 		let list = Self.list(12, shown: 2)
 		#expect(SentryCard.parts(of: .list(list)) == [
 			Part(content: .header), Part(content: .row(list.issues[0])), Part(content: .row(list.issues[1]), hasDivider: true),
-			Part(content: .more("10 more in Sentry ›"), isLast: true),
+			Part(content: .more("10 more in Sentry"), isLast: true),
 		])
 	}
 
@@ -282,12 +282,12 @@ import Testing
 		let isSilent = { (issue: Sentry.Issue) in ["1", "3"].contains(issue.id) }
 		#expect(SentryCard.parts(of: .list(list), isSilent: isSilent) == [
 			Part(content: .header), Part(content: .row(list.issues[0])), Part(content: .row(list.issues[2]), hasDivider: true),
-			Part(content: .fold(2)), Part(content: .more("8 more in Sentry ›"), isLast: true),
+			Part(content: .fold(2)), Part(content: .more("8 more in Sentry"), isLast: true),
 		])
 		#expect(SentryCard.parts(of: .list(list), isExpanded: true, isSilent: isSilent) == [
 			Part(content: .header), Part(content: .row(list.issues[0])), Part(content: .row(list.issues[1]), hasDivider: true),
 			Part(content: .row(list.issues[2]), hasDivider: true), Part(content: .row(list.issues[3]), hasDivider: true),
-			Part(content: .fold(2)), Part(content: .more("8 more in Sentry ›"), isLast: true),
+			Part(content: .fold(2)), Part(content: .more("8 more in Sentry"), isLast: true),
 		])
 		// A card with only silent issues says that it has none. Its fold row is its last part.
 		let few = Self.list(2, shown: 2)
