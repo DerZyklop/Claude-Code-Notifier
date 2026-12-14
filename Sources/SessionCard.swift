@@ -501,7 +501,6 @@ extension View {
 			.padding(.horizontal, Space.s)
 			.padding(.top, isFirst ? Space.s : 0)
 			.padding(.bottom, isLast ? Space.xs : 0)
-			.overlay(alignment: .top) { if isFirst { CardSeparator() } }
 			.font(Typo.body)
 			.frame(minWidth: 300)
 	}
@@ -569,14 +568,13 @@ extension View {
 			.padding(.vertical, Space.xs)
 	}
 
-	/// The card of a menu item, like ``AccountUsageCard``. It has no border and no fill: a line above it, see
-	/// ``CardSeparator``, and its header set it apart from the card before it.
+	/// The card of a menu item, like ``AccountUsageCard``. It has no border and no fill: the space above it and its
+	/// header set it apart from the card before it.
 	func menuCard() -> some View {
 		menuBox()
 			.padding(.horizontal, Space.s)
 			.padding(.top, Space.s)
 			.padding(.bottom, Space.xs)
-			.overlay(alignment: .top) { CardSeparator() }
 			.frame(minWidth: 300)
 	}
 
@@ -590,13 +588,6 @@ extension View {
 	/// The inner space and the font of a card, without the space around it.
 	func menuBox() -> some View {
 		padding(Space.xs).font(Typo.body)
-	}
-}
-
-/// The line above a card of the menu. It starts and ends at the content of the card.
-struct CardSeparator: View {
-	var body: some View {
-		Divider().padding(.horizontal, Space.m)
 	}
 }
 
