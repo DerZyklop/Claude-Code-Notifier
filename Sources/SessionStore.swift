@@ -55,6 +55,8 @@ enum SettingsKey {
 	static let slackHidesBots = "slackHidesBots"
 	/// The texts that hide a post in a Slack channel, see ``SlackFilters/blockedTexts``.
 	static let slackBlockedTexts = "slackBlockedTexts"
+	/// The texts that hide a post in one Slack channel, by the name of the channel, see ``SlackFilters/channelBlockedTexts``.
+	static let slackChannelBlockedTexts = "slackChannelBlockedTexts"
 	/// The value of each setting while the user has not changed it. Only other values are stored.
 	static let defaultValues = [muted: false, playsSound: true, updatesMorningOverview: true, updatesDiDi: true,
 		mutesSoundWithLights: false, usesBlink1: true, blinksAtEnd: true, usesKeyboard: true, showsSessionsOnKeyboard: true, showsUsageOnKeyboard: true,

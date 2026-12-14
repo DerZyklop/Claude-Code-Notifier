@@ -293,7 +293,8 @@ dark outline.
   it reads your channels from Slack. A DM, a thread of yours and a mention of you always wait.
   - **Channels:** each channel has a mode. »All Posts« is the default. »Only Mentions« keeps the posts that mention
     you, @here, @channel or @everyone. »Off« hides all unread messages of the channel, also in #feueralarm and
-    #bitbucket-merge-watch.
+    #bitbucket-merge-watch. »Add Filter« opens a field for the texts to block in this channel only, with commas
+    between them. The rules of »Blocked Texts« apply.
   - **Hide Posts of Bots and Apps:** hides the posts of bots and apps. An alarm and a merge stay.
   - **Blocked Texts:** a post or a merge that contains one of the texts does not show. The case does not count. An
     alarm stays.

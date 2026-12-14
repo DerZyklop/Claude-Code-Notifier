@@ -23,11 +23,24 @@ struct SlackFilters: Equatable {
 	var hidesBots = false
 	/// A post or a merge with one of these texts does not wait. The case does not count. An alarm stays.
 	var blockedTexts: [String] = []
+	/// The texts that hide a post or a merge of one channel only, by the name of the channel without »#«. The same
+	/// rules as for ``blockedTexts`` apply.
+	var channelBlockedTexts: [String: [String]] = [:]
+
+	/// The texts of a list with commas between them, without spaces around them, each text one time.
+	static func texts(in list: String) -> [String] {
+		var texts: [String] = []
+		for text in list.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) where !text.isEmpty && !texts.contains(text) {
+			texts.append(text)
+		}
+		return texts
+	}
 
 	static func load(from defaults: UserDefaults = .standard) -> SlackFilters {
 		let stored = defaults.dictionary(forKey: SettingsKey.slackChannelModes) as? [String: String] ?? [:]
 		return SlackFilters(modes: stored.compactMapValues(Mode.init), hidesBots: SettingsKey.isOn(SettingsKey.slackHidesBots, in: defaults),
-			blockedTexts: defaults.stringArray(forKey: SettingsKey.slackBlockedTexts) ?? [])
+			blockedTexts: defaults.stringArray(forKey: SettingsKey.slackBlockedTexts) ?? [],
+			channelBlockedTexts: defaults.dictionary(forKey: SettingsKey.slackChannelBlockedTexts) as? [String: [String]] ?? [:])
 	}
 
 	/// Only a changed filter is stored, see ``SettingsKey/set(_:to:in:)``.
@@ -36,6 +49,8 @@ struct SlackFilters: Equatable {
 		if changed.isEmpty { defaults.removeObject(forKey: SettingsKey.slackChannelModes) } else { defaults.set(changed, forKey: SettingsKey.slackChannelModes) }
 		SettingsKey.set(SettingsKey.slackHidesBots, to: hidesBots, in: defaults)
 		if blockedTexts.isEmpty { defaults.removeObject(forKey: SettingsKey.slackBlockedTexts) } else { defaults.set(blockedTexts, forKey: SettingsKey.slackBlockedTexts) }
+		let texts = channelBlockedTexts.filter { !$0.value.isEmpty }
+		if texts.isEmpty { defaults.removeObject(forKey: SettingsKey.slackChannelBlockedTexts) } else { defaults.set(texts, forKey: SettingsKey.slackChannelBlockedTexts) }
 	}
 
 	func mode(of channel: String) -> Mode {
@@ -44,14 +59,15 @@ struct SlackFilters: Equatable {
 
 	/// Whether a filter hides the unread message.
 	func hides(_ message: SlackSearchMessage) -> Bool {
-		switch mode(of: String(message.channel.dropFirst())) {
+		let channel = String(message.channel.dropFirst())
+		switch mode(of: channel) {
 		case .off: return true
 		case .mentions: if !message.mentionsYou && !message.mentionsAll { return true }
 		case .all: break
 		}
 		if message.isAlarm { return false }
 		if hidesBots && message.isBot && !message.isMerge { return true }
-		return blockedTexts.contains { message.text.localizedCaseInsensitiveContains($0) }
+		return (blockedTexts + (channelBlockedTexts[channel] ?? [])).contains { message.text.localizedCaseInsensitiveContains($0) }
 	}
 
 	/// The messages without the unread mark of the ones that a filter hides.
