@@ -253,7 +253,9 @@ Each day with work is one segment of the bar, the oldest on the left. The color 
   shows a `security` command with a copy button. Run it in the Terminal. macOS then asks for the password and stores
   it in your login keychain, and the app reads it from there, see »Keychain« below. Without an email, the first
   line of the menu is the item »Work Goal – Set Up Dr. Plano …«. The email goes into the settings file.
-- **Requests:** the app asks the backend of Dr. Plano at most once per hour, also after a restart of the app. A click on the arrow
+- **Requests:** the app asks the backend of Dr. Plano at most once per hour, also after a restart of the app. If
+  less than 8 hours are missing to the goal, it asks every 15 minutes. If less than 2 hours are missing, it also asks
+  each time you open the menu. If the goal is reached, it asks once per hour again. After a failure, it waits 1 hour. A click on the arrow
   behind the bars asks now. It
   reads the working times of the page »Auswertung« with GET requests and changes nothing. After a failure, the bar
   keeps the older data and shows »⚠︎«, and the tooltip names the reason.

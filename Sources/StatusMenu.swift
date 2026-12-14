@@ -696,7 +696,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			return
 		}
 		store.refreshToday()
-		store.refreshIfStale()
+		store.refreshIfStale(isOpen: true)
 		menu.addItem(cardItem(WorkGoalBar(store: store, clock: clock)))
 	}
 

@@ -142,15 +142,21 @@ enum WorkGoal {
 	}
 }
 
-/// The data for ``WorkGoalBar``. The app asks Dr. Plano at most once per ``maxAge``, also after a restart: the
+/// The data for ``WorkGoalBar``. The app asks Dr. Plano at most once per ``maxAge(total:isOpen:)``, also after a restart: the
 /// request loads much data from the backend of production. The entries of Timing.app are local, so the store reads
-/// them at each open of the menu.
+/// them at each open of the menu and at each check.
 @MainActor
 final class WorkGoalStore: ObservableObject {
 	static let shared = WorkGoalStore()
+	/// The usual time between two requests, also after a failure.
 	static let maxAge: TimeInterval = 60 * 60
-	/// The store looks this often whether the data is older than ``maxAge``. A timer of one hour would be late after a sleep.
-	static let checkInterval: TimeInterval = 5 * 60
+	/// The time between two requests when less than ``nearGoal`` is missing to the goal.
+	static let nearAge: TimeInterval = 15 * 60
+	static let nearGoal: TimeInterval = 8 * 60 * 60
+	/// When less than this is missing to the goal, each open of the menu also asks.
+	static let closeToGoal: TimeInterval = 2 * 60 * 60
+	/// The store looks this often whether the data is too old. A timer of one hour would be late after a sleep.
+	static let checkInterval: TimeInterval = 60
 	static let workingTimesKey = "workGoalWorkingTimes"
 	static let updatedKey = "workGoalUpdated"
 	static let evaluationsKey = "workGoalEvaluations"
@@ -218,12 +224,26 @@ final class WorkGoalStore: ObservableObject {
 		WorkGoal.balance(evaluations, days: days(at: now) ?? [], now: now)
 	}
 
+	/// The time between two requests for `total` seconds of work in the 7 days: ``nearAge`` when less than
+	/// ``nearGoal`` is missing to ``WorkGoal/goal``, else ``maxAge``. At the goal, nothing is missing, so ``maxAge`` holds.
+	/// - Parameter isOpen: The user opens the menu. Then the time is zero when less than ``closeToGoal`` is missing.
+	static func maxAge(total: TimeInterval, isOpen: Bool = false) -> TimeInterval {
+		let missing = WorkGoal.goal - total
+		guard missing > 0 else { return maxAge }
+		if isOpen, missing < closeToGoal { return 0 }
+		return missing < nearGoal ? nearAge : maxAge
+	}
+
 	/// Updates the data now if it is old, and then looks every ``checkInterval``.
 	func start() {
 		refreshToday()
 		refreshIfStale()
 		timer = Timer.scheduledTimer(withTimeInterval: Self.checkInterval, repeats: true) { [weak self] _ in
-			Task { @MainActor in self?.refreshIfStale() }
+			Task { @MainActor in
+				// The work of today moves the total, and so the time between two requests.
+				self?.refreshToday()
+				self?.refreshIfStale()
+			}
 		}
 	}
 
@@ -234,12 +254,15 @@ final class WorkGoalStore: ObservableObject {
 		todayEntries = timingEntries(TimeTracking.interval(of: today, schedule: schedule, calendar: calendar))
 	}
 
-	/// Asks Dr. Plano when the last try is older than ``maxAge``. A failed try counts too, so that a wrong password
-	/// does not send a request every few minutes.
-	func refreshIfStale() {
+	/// Asks Dr. Plano when the data is older than ``maxAge(total:isOpen:)``. After a failed try, the store waits the
+	/// full ``maxAge``, so that a wrong password does not send a request every few minutes.
+	/// - Parameter isOpen: The user opens the menu.
+	func refreshIfStale(isOpen: Bool = false) {
 		guard hasLogin, !isRefreshing else { return }
-		if let lastTry, now().timeIntervalSince(lastTry) < Self.maxAge { return }
-		if let updated, now().timeIntervalSince(updated) < Self.maxAge { return }
+		let moment = now()
+		if failure != nil, let lastTry, moment.timeIntervalSince(lastTry) < Self.maxAge { return }
+		let age = Self.maxAge(total: WorkGoal.total(days(at: moment) ?? []), isOpen: isOpen)
+		if let updated, moment.timeIntervalSince(updated) < age { return }
 		Task { await refresh() }
 	}
 

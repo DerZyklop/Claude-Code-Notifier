@@ -217,6 +217,43 @@ private func days(_ workingTimes: [DrPlano.WorkingTime], today: [TimeTracking.En
 		#expect(paths.update { $0.isEmpty })
 	}
 
+	@Test func nearTheGoalTheStoreAsksMoreOften() {
+		func minutes(_ hours: Double) -> Double { WorkGoalStore.maxAge(total: hours * 3600) / 60 }
+		#expect(minutes(0) == 60)
+		#expect(minutes(22) == 60)
+		#expect(minutes(22.1) == 15)
+		#expect(minutes(29.9) == 15)
+		// At the goal, nothing is missing.
+		#expect(minutes(30) == 60)
+		#expect(minutes(40) == 60)
+	}
+
+	@Test func closeToTheGoalEachOpenOfTheMenuAsks() {
+		func minutes(_ hours: Double) -> Double { WorkGoalStore.maxAge(total: hours * 3600, isOpen: true) / 60 }
+		#expect(minutes(20) == 60)
+		#expect(minutes(28) == 15)
+		#expect(minutes(28.1) == 0)
+		#expect(minutes(30) == 60)
+	}
+
+	@Test func dataNearTheGoalIsOldSooner() async {
+		// 8 booked hours and two assumptions are 24 hours: 6 hours to the goal, so the data is good for 15 minutes.
+		let now = Locked(at(14, 10))
+		let (store, paths) = Self.store(now: now)
+		await store.refresh()
+		paths.update { $0 = [] }
+
+		now.update { $0 = at(14, 10, 14) }
+		store.refreshIfStale(isOpen: true)
+		await Task.yield()
+		#expect(paths.update { $0.isEmpty })
+
+		now.update { $0 = at(14, 10, 15) }
+		store.refreshIfStale()
+		for _ in 0..<100 where paths.update({ $0.isEmpty }) { try? await Task.sleep(nanoseconds: 10_000_000) }
+		#expect(paths.update { $0 } == ["/scheduling"])
+	}
+
 	@Test func aNewLoginDropsTheOldData() async {
 		let (store, paths) = Self.store()
 		await store.refresh()
