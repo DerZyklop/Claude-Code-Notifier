@@ -89,9 +89,9 @@ struct Sentry {
 		/// Red for an error, yellow for a warning, blue for an info, else gray.
 		var color: Color {
 			switch self {
-			case .error: .red
-			case .warning: .yellow
-			case .info: .blue
+			case .error: Tint.bad
+			case .warning: Tint.caution
+			case .info: Tint.info
 			case .other: .secondary
 			}
 		}

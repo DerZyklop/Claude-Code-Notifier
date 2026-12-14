@@ -34,3 +34,22 @@ enum Shade {
 	/// A border and a line of a chart.
 	static let line = Color.primary.opacity(0.2)
 }
+
+/// The colors of the menu and the setup window: the system colors of macOS, one for each meaning. So each one fits the
+/// light and the dark look, and the colors of the lights, see ``Spinner/color`` and ``AttentionBubble/color``.
+enum Tint {
+	/// Done, reached or in order.
+	static let good = Color.green
+	/// Not sure, or not good and not bad.
+	static let caution = Color.yellow
+	/// Something waits for you, or a failure.
+	static let warn = Color.orange
+	/// An alarm, an error or a limit.
+	static let bad = Color.red
+	/// A note without urgency.
+	static let info = Color.blue
+	/// A measured value without a rating, e.g. a bar of hours.
+	static let data = Color.teal
+	/// A second measured value next to ``data``.
+	static let dataDark = Color(nsColor: NSColor.systemTeal.blended(withFraction: 0.3, of: .black) ?? .systemTeal)
+}

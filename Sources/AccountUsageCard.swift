@@ -175,10 +175,10 @@ struct UsagePipe: View {
 	let usage: AccountUsage?
 	let now: Date
 
-	/// Bootstrap 4 info, its darker hover color, and Bootstrap danger.
-	static let weekColor = Color(red: 0x17 / 255, green: 0xa2 / 255, blue: 0xb8 / 255)
-	static let fableColor = Color(red: 0x11 / 255, green: 0x7a / 255, blue: 0x8b / 255)
-	static let fullColor = Color(red: 0xdc / 255, green: 0x35 / 255, blue: 0x45 / 255)
+	/// Teal, a darker teal, and red for a part that is almost full.
+	static let weekColor = Tint.data
+	static let fableColor = Tint.dataDark
+	static let fullColor = Tint.bad
 	/// The free space above and below the pipe in the row, see ``AccountUsageRows``.
 	static let hoverMargin: CGFloat = 4
 	/// The week gets 2/3 of the height, Fable 1/3.

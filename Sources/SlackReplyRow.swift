@@ -29,7 +29,7 @@ struct SlackReplyRow: View {
 					Text(emoji).silentLook(silenceEnd != nil)
 				} else {
 					Image(systemName: item.isAlarm ? silenceEnd == nil ? "exclamationmark.bubble.fill" : "exclamationmark.bubble" : item.isMerge ? "arrow.triangle.merge" : item.isPost ? "number" : item.reaction != nil ? "face.smiling" : silenceEnd == nil ? "bubble.left.fill" : "bubble.left")
-						.foregroundStyle(item.isAlarm ? AnyShapeStyle(.red) : item.isQuiet || silenceEnd != nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(nsColor: AttentionBubble.color)))
+						.foregroundStyle(item.isAlarm ? AnyShapeStyle(Tint.bad) : item.isQuiet || silenceEnd != nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(nsColor: AttentionBubble.color)))
 				}
 			}
 			VStack(alignment: .leading, spacing: 1) {

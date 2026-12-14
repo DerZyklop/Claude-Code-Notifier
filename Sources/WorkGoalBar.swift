@@ -10,14 +10,14 @@ struct WorkGoalBar: View {
 	@ObservedObject var clock: MenuClock
 	var calendar = Calendar.current
 
-	/// Bootstrap 4 info and its darker hover color, as in ``UsagePipe``, and Bootstrap success.
+	/// The colors of ``UsagePipe``, and the green of a reached goal.
 	static let bookedColor = UsagePipe.weekColor
 	static let todayColor = UsagePipe.fableColor
-	static let reachedColor = Color(red: 0x28 / 255, green: 0xa7 / 255, blue: 0x45 / 255)
-	/// Bootstrap warning: the hours of an assumption are not sure.
-	static let assumedColor = Color(red: 0xff / 255, green: 0xc1 / 255, blue: 0x07 / 255)
-	/// Bootstrap orange. Not the yellow of an assumption.
-	static let underworkColor = Color(red: 0xfd / 255, green: 0x7e / 255, blue: 0x14 / 255)
+	static let reachedColor = Tint.good
+	/// The hours of an assumption are not sure.
+	static let assumedColor = Tint.caution
+	/// Not the yellow of an assumption.
+	static let underworkColor = Tint.warn
 	static let height: CGFloat = 8
 	/// The hours of over- or underwork that fill a half of the second pipe: the target of one week.
 	static let balanceScale: Double = 30
@@ -106,7 +106,7 @@ struct WorkGoalBar: View {
 	private func label(_ days: [WorkGoal.Day]?) -> some View {
 		if let days {
 			HStack(spacing: Space.xs) {
-				if store.failure != nil { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+				if store.failure != nil { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tint.warn) }
 				if let remaining = Self.remaining(days) {
 					Text(remaining)
 						.monospacedDigit()

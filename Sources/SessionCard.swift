@@ -448,7 +448,7 @@ extension SessionCard.Part: CardPart {
 extension SessionState {
 	var color: Color {
 		switch self {
-		case .asksYou: .orange
+		case .asksYou: Tint.warn
 		case .yourTurn: .white
 		// The green wave of the row shows the work, so the icon keeps the text color.
 		case .working: .primary
@@ -614,7 +614,7 @@ struct RedCheckbox: ToggleStyle {
 	func makeBody(configuration: Configuration) -> some View {
 		Button { configuration.isOn.toggle() } label: {
 			RoundedRectangle(cornerRadius: 3.5)
-				.fill(configuration.isOn ? Color.red : Color.clear)
+				.fill(configuration.isOn ? Tint.bad : Color.clear)
 				.overlay {
 					RoundedRectangle(cornerRadius: 3.5)
 						.strokeBorder(configuration.isOn ? Color.clear : Color.secondary, lineWidth: 1)

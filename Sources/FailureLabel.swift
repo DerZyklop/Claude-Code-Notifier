@@ -15,7 +15,7 @@ struct FailureLabel: View {
 		let label = Label {
 			Text(text).foregroundStyle(.primary)
 		} icon: {
-			Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+			Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tint.warn)
 		}
 		if wraps {
 			label.fixedSize(horizontal: false, vertical: true)

@@ -197,12 +197,12 @@ struct SlackResponseChart: View {
 			self = average <= Self.goodLimit ? .good : average <= 2 * Self.goodLimit ? .medium : .bad
 		}
 
-		/// Bootstrap 4 success, warning and danger.
+		/// Green, yellow and red.
 		var color: Color {
 			switch self {
-				case .good: Color(red: 0x28 / 255, green: 0xa7 / 255, blue: 0x45 / 255)
-				case .medium: Color(red: 0xff / 255, green: 0xc1 / 255, blue: 0x07 / 255)
-				case .bad: Color(red: 0xdc / 255, green: 0x35 / 255, blue: 0x45 / 255)
+				case .good: Tint.good
+				case .medium: Tint.caution
+				case .bad: Tint.bad
 			}
 		}
 	}
@@ -256,8 +256,8 @@ struct SlackResponseChart: View {
 		var prefix: String?
 	}
 
-	/// Bootstrap 4 info, as in ``UsagePipe``.
-	static let columnColor = Color(red: 0x17 / 255, green: 0xa2 / 255, blue: 0xb8 / 255)
+	/// As in ``UsagePipe``.
+	static let columnColor = Tint.data
 	static let gridColor = Shade.track
 	static let axisColor = Shade.line
 	static let plotHeight: CGFloat = 60

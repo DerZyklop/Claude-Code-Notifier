@@ -257,9 +257,9 @@ enum CheckStatus {
 
 	var color: Color {
 		switch self {
-		case .ok: .green
-		case .waiting: .orange
-		case .failed: .red
+		case .ok: Tint.good
+		case .waiting: Tint.warn
+		case .failed: Tint.bad
 		case .inactive: .secondary
 		}
 	}
