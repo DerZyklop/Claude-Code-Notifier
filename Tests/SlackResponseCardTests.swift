@@ -333,7 +333,7 @@ private let scales: [(Double, Double)] = [(42, 20), (60, 20), (61, 30), (150, 60
 	/// The menu measures the card one time, so the card must not change its height with its data.
 	@Test func theCardHasTheSameHeightForEachNumberOfWeeks() throws {
 		for count in [0, 1, 5, 13, 55, 56, 300] {
-			#expect(try size(weeks: count).height == 120, "\(count)")
+			#expect(try size(weeks: count).height == 124, "\(count)")
 		}
 	}
 

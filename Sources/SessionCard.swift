@@ -10,7 +10,7 @@ final class MenuClock: ObservableObject {
 	}
 }
 
-/// The sessions in the menu: a bordered card with a header and one row per session. The header names a problem of
+/// The sessions in the menu: a card with a header and one row per session. The header names a problem of
 /// the setup on the right. With sessions of more than one project, a subheadline names the project above its sessions. On hover, a check box at the end of the row marks the session as important, see ``Session/holdsRing``. The check box of an important session always shows. A click on a row opens the chat of the session in VS Code, and silences an important session or a session that asks you for a time, see ``SessionStore/silence(_:for:)``. A right-click on a row opens a submenu with the silence choices of the session, see ``SilenceMenu``. On hover, a bell takes the place of the state icon and opens them too, see ``SilenceIcon``. Each row has a wave between its texts, see ``RowWave``: green while the session works, purple for a report, else still.
 /// The card is a stack of menu items, one for each ``Part``, so that the arrow keys reach each session, see
 /// ``SessionCardItems``. This view shows the part at one place of the stack. A card with more sessions than
@@ -31,7 +31,7 @@ struct SessionCard: View {
 	var silence: (Session) -> Void = { _ in }
 	/// Shows or hides the hidden sessions, for the fold row.
 	var toggleFold: () -> Void = {}
-	/// Without it, the part has no border and no fill, see ``cardPart(isFirst:isLast:isBoxed:)``.
+	/// Without it, the part has no space around it, see ``cardPart(isFirst:isLast:isBoxed:)``.
 	var isBoxed = true
 	/// Whether the pointer is on the menu item.
 	@State private var isHovered = false
@@ -480,10 +480,10 @@ extension View {
 		OwnWidth(maxWidth: maxWidth) { self }
 	}
 
-	/// One part of a bordered card that is a stack of menu items, like ``SessionCard``. The parts touch, and together
+	/// One part of a card that is a stack of menu items, like ``SessionCard``. The parts touch, and together
 	/// they look like one ``menuCard()``. The part fills its menu item.
-	/// - Parameter isBoxed: Without it, the parts have no border and no fill, see ``menuPlain()``. A flyout holds only
-	///   one card, so its menu is the box.
+	/// - Parameter isBoxed: Without it, the parts have no space around them, see ``menuPlain()``. A flyout holds only
+	///   one card, so its menu is the frame.
 	@ViewBuilder
 	func cardPart(isFirst: Bool, isLast: Bool, isBoxed: Bool = true) -> some View {
 		if isBoxed {
@@ -494,18 +494,12 @@ extension View {
 	}
 
 	private func boxedCardPart(isFirst: Bool, isLast: Bool) -> some View {
-		let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-		// The shape reaches beyond each side of the part that is no edge of the card. So only the other sides show.
-		let overhang: CGFloat = 24
-		let beyond = EdgeInsets(top: isFirst ? 0 : -overhang, leading: 0, bottom: isLast ? 0 : -overhang, trailing: 0)
-		return padding(.horizontal, Space.xs)
+		padding(.horizontal, Space.xs)
 			.padding(.top, isFirst ? Space.xs : 0)
 			.padding(.bottom, isLast ? Space.xs : 0)
 			.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-			.background(shape.fill(Shade.fill).padding(beyond).clipped())
-			.overlay(shape.strokeBorder(Shade.line).padding(beyond).clipped().allowsHitTesting(false))
 			.padding(.horizontal, Space.s)
-			.padding(.top, isFirst ? Space.xs : 0)
+			.padding(.top, isFirst ? Space.s : 0)
 			.padding(.bottom, isLast ? Space.xs : 0)
 			.font(Typo.body)
 			.frame(minWidth: 300)
@@ -574,28 +568,26 @@ extension View {
 			.padding(.vertical, Space.xs)
 	}
 
-	/// The bordered card of a menu item, like ``AccountUsageCard``.
+	/// The card of a menu item, like ``AccountUsageCard``. It has no border and no fill: the space above it and its
+	/// header set it apart from the card before it.
 	func menuCard() -> some View {
 		menuBox()
 			.padding(.horizontal, Space.s)
-			.padding(.vertical, Space.xs)
+			.padding(.top, Space.s)
+			.padding(.bottom, Space.xs)
 			.frame(minWidth: 300)
 	}
 
-	/// The content of a card without its border and its fill, for a menu that holds only this card, see ``FlyoutCard``.
+	/// The content of a card without the space around it, for a menu that holds only this card, see ``FlyoutCard``.
 	func menuPlain() -> some View {
 		padding(.horizontal, Space.xs)
 			.font(Typo.body)
 			.frame(minWidth: 300)
 	}
 
-	/// The border and the fill of a card, without the space around it.
+	/// The inner space and the font of a card, without the space around it.
 	func menuBox() -> some View {
-		let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-		return padding(Space.xs)
-			.background(shape.fill(Shade.fill))
-			.overlay(shape.strokeBorder(Shade.line))
-			.font(Typo.body)
+		padding(Space.xs).font(Typo.body)
 	}
 }
 

@@ -18,16 +18,14 @@ enum Space {
 
 /// The corner radii of the menu and the setup window.
 enum Radius {
-	/// A card.
-	static let card: CGFloat = 8
-	/// A shape in a card, e.g. the highlight of a row. With ``Space/xs`` around it, it follows the corner of the card.
+	/// A shape in a card, e.g. the highlight of a row.
 	static let inner: CGFloat = 4
 }
 
 /// The grays of the menu and the setup window, as shares of the text color. So each one fits the light and the dark
 /// look.
 enum Shade {
-	/// The fill of a card.
+	/// A faint fill, e.g. of a block of text.
 	static let fill = Color.primary.opacity(0.05)
 	/// The empty part of a bar, a tag and the highlight of a row.
 	static let track = Color.primary.opacity(0.12)
