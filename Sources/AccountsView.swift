@@ -16,6 +16,8 @@ final class AccountLogin: ObservableObject {
 	/// The state of the code that ``send(code:)`` sent: the wait for the command, then the answer of the command, for
 	/// example »Invalid code. Please make sure the full code was copied.«
 	@Published private(set) var codeState: String?
+	/// Whether ``codeState`` is the answer of the command. The command only answers a code that it does not accept.
+	@Published private(set) var isCodeRefused = false
 	/// The result of the last login that did not add an account, for example because the account is in the list.
 	@Published private(set) var notice: String?
 	/// The email of the new folder that the app created for this login, see ``startNew(email:)``.
@@ -104,20 +106,30 @@ final class AccountLogin: ObservableObject {
 		do {
 			try input.write(contentsOf: Data((code + "\n").utf8))
 			codeState = "Claude reads the code …"
+			isCodeRefused = false
 		} catch {
 			codeState = "The code did not reach the command: \(error.localizedDescription)"
+			isCodeRefused = true
 		}
 	}
 
 	func cancel() {
+		stop()
+		finish(success: false)
+	}
+
+	/// Ends the command. The app calls it when it quits, so that the command does not run on without the app.
+	func stop() {
 		process?.terminationHandler = nil
 		process?.terminate()
-		finish(success: false)
 	}
 
 	private func read(_ text: String) {
 		output += text
-		if let answer = Self.promptAnswer(output: output) { codeState = answer }
+		if let answer = Self.promptAnswer(output: output) {
+			codeState = answer
+			isCodeRefused = true
+		}
 		guard url == nil, let range = text.range(of: #"https://\S+oauth/authorize\S*"#, options: .regularExpression) else { return }
 		url = URL(string: String(text[range]))
 	}
@@ -161,6 +173,7 @@ final class AccountLogin: ObservableObject {
 		process = nil
 		input = nil
 		codeState = nil
+		isCodeRefused = false
 		self.directory = nil
 		self.newEmail = nil
 		guard let directory else { return }
@@ -328,8 +341,11 @@ struct AccountsView: View {
 				Button("Cancel") { login.cancel() }
 			}
 			if let state = login.codeState {
-				Text(state).font(.caption).foregroundStyle(.secondary)
-					.fixedSize(horizontal: false, vertical: true)
+				if login.isCodeRefused {
+					FailureLabel(text: state, wraps: true)
+				} else {
+					Text(state).font(.caption).foregroundStyle(.secondary)
+				}
 			}
 		}
 		.padding(10)

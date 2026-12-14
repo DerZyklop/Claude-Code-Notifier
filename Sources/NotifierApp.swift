@@ -64,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 		MainActor.assumeIsolated {
 			Lights.turnOff()
 		}
+			AccountLogin.shared.stop()
 	}
 
 	/// `kill` and `npm run restart` send `SIGTERM`, and Ctrl-C in a terminal sends `SIGINT`. The app then quits the normal
