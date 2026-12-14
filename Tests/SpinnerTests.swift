@@ -891,6 +891,21 @@ private let stillColor = NSColor(srgbRed: 0.2, green: 0.4, blue: 0.6, alpha: 1)
 		#expect(bubble.isChimeOver(at: end))
 	}
 
+	@Test func theEndOfTheChimeIsToldOnce() {
+		let bubble = AttentionBubble(button: makeButton())
+		let start = Date()
+		let end = start.addingTimeInterval(AttentionBubble.chimeLimit)
+		#expect(!bubble.endsChime(at: start))
+		bubble.track(asking: ["a"], at: start)
+		#expect(!bubble.endsChime(at: end.addingTimeInterval(-1)))
+		#expect(bubble.endsChime(at: end))
+		#expect(!bubble.endsChime(at: end.addingTimeInterval(1)))
+		// A restart gives the chime a new end.
+		bubble.restartChime(at: end)
+		#expect(!bubble.endsChime(at: end))
+		#expect(bubble.endsChime(at: end.addingTimeInterval(AttentionBubble.chimeLimit)))
+	}
+
 	@Test func anOldInteractionKeepsTheTimeOfANewQuestion() {
 		let bubble = AttentionBubble(button: makeButton())
 		let start = Date()

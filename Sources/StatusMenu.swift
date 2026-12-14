@@ -204,6 +204,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		// Muted: the chime of each asking session is over, and no other sound repeats. The bubble is then gray, like in
 		// silent mode.
 		let isMuted = held == nil && attention.isChimeOver()
+		// A sound tells the start of the muted look. The sound of what waits for you has priority.
+		if attention.endsChime(), isMuted { AttentionBubble.playSound(AttentionBubble.muteSound) }
 		// The bubble is centered vertically, so its frame is the same with and without a flipped y axis.
 		let bubbleSize = Self.bubble(count: 1).size
 		let bubbleFrame = imageFrame.flatMap { frame in

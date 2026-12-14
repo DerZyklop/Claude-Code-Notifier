@@ -212,6 +212,18 @@ final class AttentionBubble {
 		!askedSince.isEmpty && !allowsChime(at: now)
 	}
 
+	/// The sound at the end of the chime: the bubble gets its muted look and stays quiet from now on.
+	static let muteSound = "Submarine"
+	/// Whether the chime was over at the last call of ``endsChime(at:)``.
+	private var wasChimeOver = false
+
+	/// Whether the chime of each asking session ends now, see ``isChimeOver(at:)``. It is true once for each end.
+	func endsChime(at now: Date = Date()) -> Bool {
+		let isOver = isChimeOver(at: now)
+		defer { wasChimeOver = isOver }
+		return isOver && !wasChimeOver
+	}
+
 	/// When the chime of the last asking session ends, `nil` without a chime.
 	func chimeEnd(at now: Date = Date()) -> Date? {
 		guard allowsChime(at: now) else { return nil }
