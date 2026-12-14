@@ -10,8 +10,8 @@ final class MenuClock: ObservableObject {
 	}
 }
 
-/// The sessions in the menu: a bordered card with a header and one row per session. The header names the status of
-/// the app on the right. With sessions of more than one project, a subheadline names the project above its sessions. On hover, a check box at the end of the row marks the session as important, see ``Session/holdsRing``. The check box of an important session always shows. A click on a row opens the chat of the session in VS Code, and silences an important session or a session that asks you for a time, see ``SessionStore/silence(_:for:)``. A right-click on a row opens a submenu with the silence choices of the session, see ``SilenceMenu``. On hover, a bell takes the place of the state icon and opens them too, see ``SilenceIcon``. Each row has a wave between its texts, see ``RowWave``: green while the session works, purple for a report, else still.
+/// The sessions in the menu: a bordered card with a header and one row per session. The header names a problem of
+/// the setup on the right. With sessions of more than one project, a subheadline names the project above its sessions. On hover, a check box at the end of the row marks the session as important, see ``Session/holdsRing``. The check box of an important session always shows. A click on a row opens the chat of the session in VS Code, and silences an important session or a session that asks you for a time, see ``SessionStore/silence(_:for:)``. A right-click on a row opens a submenu with the silence choices of the session, see ``SilenceMenu``. On hover, a bell takes the place of the state icon and opens them too, see ``SilenceIcon``. Each row has a wave between its texts, see ``RowWave``: green while the session works, purple for a report, else still.
 /// The card is a stack of menu items, one for each ``Part``, so that the arrow keys reach each session, see
 /// ``SessionCardItems``. This view shows the part at one place of the stack. A card with more sessions than
 /// ``MenuSplit/maxSessions``, or with a silent session, shows the sessions that need you most and are not silent, and
@@ -231,13 +231,8 @@ struct SessionCard: View {
 			Text("Claude Sessions").cardTitle()
 			if SilentMode.isOn(at: clock.now) { silentMode }
 			Spacer(minLength: 16)
-			if let problem = setup.problem {
-				FailureLabel(text: problem)
-			} else {
-				Circle().fill(.green).frame(width: 6, height: 6)
-				Text("Listening on 127.0.0.1:\(String(eventPort))")
-					.foregroundStyle(.secondary)
-			}
+			// The setup window names the port. The header only names a problem.
+			if let problem = setup.problem { FailureLabel(text: problem) }
 		}
 		.cardHeader()
 	}
