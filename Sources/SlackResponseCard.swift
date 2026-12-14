@@ -265,7 +265,7 @@ struct SlackResponseChart: View {
 	static let topInset: CGFloat = 6
 	/// The height of the labels below the plot.
 	static let labelHeight: CGFloat = 14
-	static let labelSize = NSFont.smallSystemFontSize - 1
+	static let labelSize = Typo.microSize
 	/// The width of the labels of the y axis, and the space after them.
 	static let gutter: CGFloat = 36
 	static let gutterGap: CGFloat = 4
@@ -330,7 +330,7 @@ struct SlackResponseChart: View {
 			}
 		}
 		.frame(width: Self.gutter, height: Self.height, alignment: .topTrailing)
-		.font(.system(size: Self.labelSize))
+		.font(Typo.micro)
 		.monospacedDigit()
 		.foregroundStyle(.secondary)
 	}
@@ -388,7 +388,7 @@ struct SlackResponseChart: View {
 
 	private func axisLabel(_ label: AxisLabel, slot: CGFloat) -> some View {
 		Text(label.text)
-			.font(.system(size: Self.labelSize))
+			.font(Typo.micro)
 			.monospacedDigit()
 			.foregroundStyle(.secondary)
 			.fixedSize()

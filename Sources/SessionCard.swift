@@ -254,7 +254,7 @@ struct SessionCard: View {
 	/// Small like the header. Below the header or a row, it gets more space above.
 	private func projectHeadline(_ project: String, isFirst: Bool) -> some View {
 		Text(project)
-			.font(.system(size: NSFont.smallSystemFontSize, weight: .semibold))
+			.font(Typo.smallStrong)
 			.foregroundStyle(.secondary)
 			.lineLimit(1)
 			.truncationMode(.tail)
@@ -354,7 +354,7 @@ struct SessionCard: View {
 			Image(systemName: "person.2.fill")
 			Text("\(count)").monospacedDigit()
 		}
-		.font(.system(size: NSFont.smallSystemFontSize, weight: .semibold))
+		.font(Typo.smallStrong)
 		.foregroundStyle(.secondary)
 		.fixedSize()
 		.help(count == 1 ? "1 subagent runs" : "\(count) subagents run")
@@ -507,7 +507,7 @@ extension View {
 			.padding(.horizontal, Space.s)
 			.padding(.top, isFirst ? Space.xs : 0)
 			.padding(.bottom, isLast ? Space.xs : 0)
-			.font(.system(size: NSFont.systemFontSize))
+			.font(Typo.body)
 			.frame(minWidth: 300)
 	}
 
@@ -546,7 +546,7 @@ extension View {
 
 	/// The header line of a card: small, with the title of the card on the left.
 	func cardHeader() -> some View {
-		font(.system(size: NSFont.smallSystemFontSize))
+		font(Typo.small)
 			.padding(.horizontal, Space.s)
 			.padding(.top, Space.xs)
 			.padding(.bottom, Space.xs)
@@ -559,7 +559,7 @@ extension View {
 
 	/// A small gray text in a card, in place of its rows or below them.
 	func cardText() -> some View {
-		font(.system(size: NSFont.smallSystemFontSize))
+		font(Typo.small)
 			.foregroundStyle(.secondary)
 			.frame(maxWidth: .infinity, alignment: .leading)
 			.padding(.horizontal, Space.s)
@@ -568,7 +568,7 @@ extension View {
 
 	/// A ``FailureLabel`` in place of the rows of a card, with the size and the place of ``cardText()``.
 	func cardFailure() -> some View {
-		font(.system(size: NSFont.smallSystemFontSize))
+		font(Typo.small)
 			.frame(maxWidth: .infinity, alignment: .leading)
 			.padding(.horizontal, Space.s)
 			.padding(.vertical, Space.xs)
@@ -585,7 +585,7 @@ extension View {
 	/// The content of a card without its border and its fill, for a menu that holds only this card, see ``FlyoutCard``.
 	func menuPlain() -> some View {
 		padding(.horizontal, Space.xs)
-			.font(.system(size: NSFont.systemFontSize))
+			.font(Typo.body)
 			.frame(minWidth: 300)
 	}
 
@@ -595,7 +595,7 @@ extension View {
 		return padding(Space.xs)
 			.background(shape.fill(Shade.fill))
 			.overlay(shape.strokeBorder(Shade.line))
-			.font(.system(size: NSFont.systemFontSize))
+			.font(Typo.body)
 	}
 }
 

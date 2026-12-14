@@ -18,7 +18,7 @@ struct TooltipBubble: View {
 	var body: some View {
 		WrappingWidth(maxWidth: Self.maxWidth) {
 			Text(text)
-				.font(.system(size: NSFont.smallSystemFontSize))
+				.font(Typo.small)
 				.monospacedDigit()
 		}
 		.padding(.horizontal, Space.s)

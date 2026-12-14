@@ -36,7 +36,7 @@ struct SlackReplyRow: View {
 				Text(title)
 					.lineLimit(1)
 				Text(SlackReplies.summary(of: item))
-					.font(.system(size: NSFont.smallSystemFontSize))
+					.font(Typo.small)
 					.foregroundStyle(.secondary)
 					.lineLimit(1)
 					.truncationMode(.tail)

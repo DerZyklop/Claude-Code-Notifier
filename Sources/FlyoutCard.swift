@@ -132,7 +132,7 @@ struct MoreHint: View {
 			Image(systemName: "chevron.right")
 				.imageScale(.small)
 		}
-			.font(.system(size: NSFont.smallSystemFontSize))
+			.font(Typo.small)
 			.foregroundStyle(isHighlighted ? .primary : .secondary)
 			.frame(maxWidth: .infinity, alignment: .trailing)
 			.padding(.horizontal, Space.s)
@@ -189,7 +189,7 @@ struct FoldHint: View {
 			Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
 				.imageScale(.small)
 		}
-		.font(.system(size: NSFont.smallSystemFontSize))
+		.font(Typo.small)
 		.foregroundStyle(isHighlighted ? .primary : .secondary)
 		.frame(maxWidth: .infinity, alignment: .trailing)
 		.cardRow(isHighlighted: isHighlighted)

@@ -274,7 +274,7 @@ struct CheckRow: View {
 		HStack(alignment: .firstTextBaseline, spacing: Space.s) {
 			Image(systemName: status.symbol).foregroundStyle(status.color)
 			VStack(alignment: .leading, spacing: Space.xxs) {
-				Text(title).fontWeight(.medium)
+				Text(title).fontWeight(.semibold)
 				Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 			}
 		}
@@ -332,7 +332,7 @@ struct HooksView: View {
 
 			HStack {
 				Text("The checks update by themselves while this window is open.")
-					.font(.caption).foregroundStyle(.secondary)
+					.font(Typo.small).foregroundStyle(.secondary)
 				Spacer()
 				Button("Check Again") {
 					setup.refresh()
@@ -429,7 +429,7 @@ struct HooksView: View {
 				.fixedSize(horizontal: false, vertical: true)
 			ScrollView([.vertical, .horizontal]) {
 				Text(snippet)
-					.font(.system(.caption, design: .monospaced))
+					.font(Typo.code)
 					.textSelection(.enabled)
 					.padding(Space.s)
 					.frame(maxWidth: .infinity, alignment: .leading)

@@ -132,7 +132,7 @@ struct AccountUsageRows: View {
 					.menuTooltip(AccountUsageCard.nameTooltip(entry))
 				if entry.isSessionAccount {
 					Text("VS Code")
-						.font(.system(size: NSFont.smallSystemFontSize - 1, weight: .medium))
+						.font(Typo.micro.weight(.semibold))
 						.foregroundStyle(.secondary)
 						.padding(.horizontal, Space.xs)
 						.background(Capsule().fill(Shade.track))
@@ -148,7 +148,7 @@ struct AccountUsageRows: View {
 							.menuTooltip("Resets \(reset.formatted(.dateTime.weekday(.wide).hour().minute()))", alignment: .trailing)
 					}
 				}
-				.font(.system(size: NSFont.smallSystemFontSize))
+				.font(Typo.small)
 				.lineLimit(1)
 			}
 			UsagePipe(usage: entry.usage, now: now)

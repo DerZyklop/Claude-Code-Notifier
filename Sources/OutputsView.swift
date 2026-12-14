@@ -176,7 +176,7 @@ struct OutputsView: View {
 				Text("Signals")
 			} footer: {
 				Text("Each area has its LEDs on the keyboard and on the blink(1). Where the areas of two signals overlap, the upper one wins. A blink(1) LED without a signal shows the other LED. Simulate shows a signal in the menu bar and on the lights while this tab is open.")
-					.font(.caption).foregroundStyle(.secondary)
+					.font(Typo.small).foregroundStyle(.secondary)
 					.fixedSize(horizontal: false, vertical: true)
 			}
 			slackSection(usesLights: usesLights)
@@ -212,7 +212,7 @@ struct OutputsView: View {
 			Text("Slack")
 		} footer: {
 			Text(slackFooter)
-				.font(.caption).foregroundStyle(.secondary)
+				.font(Typo.small).foregroundStyle(.secondary)
 				.fixedSize(horizontal: false, vertical: true)
 		}
 	}
@@ -233,7 +233,7 @@ struct OutputsView: View {
 						}
 					}
 					.frame(width: 240, alignment: .leading)
-					Text("blink(1): \(blink1Title(of: signal))").font(.caption).foregroundStyle(.secondary)
+					Text("blink(1): \(blink1Title(of: signal))").font(Typo.small).foregroundStyle(.secondary)
 				}
 				.frame(width: 260, alignment: .leading)
 				Slider(value: settings.brightness(of: signal), in: 0...1) { Text("Brightness") }
@@ -301,7 +301,7 @@ struct SchedulesView: View {
 						FolderField(label: "Plans Folder", prompt: "Optional, e.g. ~/Project/plans", path: settings.text(SettingsKey.morningOverviewPlansFolder))
 						FolderField(label: "Reviews Folder", prompt: "Optional, e.g. ~/Project/reviews", path: settings.text(SettingsKey.morningOverviewReviewsFolder))
 						Text("The overview reads the .md files directly in these folders. The plans of Claude Code in \((MorningOverview.plansFolder.path as NSString).abbreviatingWithTildeInPath) are always included.")
-							.font(.caption)
+							.font(Typo.small)
 							.foregroundStyle(.secondary)
 					}
 				}

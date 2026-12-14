@@ -61,3 +61,21 @@ enum Tint {
 		NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }
 	}
 }
+
+/// The fonts of the menu and the setup window: three sizes, and semibold as the only other weight. Only this code
+/// decides the sizes.
+enum Typo {
+	/// The size of ``micro``, for code that measures a text.
+	static let microSize = NSFont.smallSystemFontSize - 1
+
+	/// The title of a row.
+	static let body = Font.system(size: NSFont.systemFontSize)
+	/// A text of less weight, e.g. a header, a value or a hint.
+	static let small = Font.system(size: NSFont.smallSystemFontSize)
+	/// A headline in the size of ``small``.
+	static let smallStrong = Font.system(size: NSFont.smallSystemFontSize, weight: .semibold)
+	/// A label in a narrow place, e.g. on an axis of a chart or in a tag.
+	static let micro = Font.system(size: microSize)
+	/// A command or a file content.
+	static let code = Font.system(size: NSFont.smallSystemFontSize, design: .monospaced)
+}

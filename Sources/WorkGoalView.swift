@@ -19,7 +19,7 @@ struct WorkGoalView: View {
 			Section {
 				HStack(alignment: .top) {
 					Text(command)
-						.font(.system(size: NSFont.smallSystemFontSize, design: .monospaced))
+						.font(Typo.code)
 						.textSelection(.enabled)
 						.fixedSize(horizontal: false, vertical: true)
 					Spacer()
@@ -67,7 +67,7 @@ struct WorkGoalView: View {
 	}
 
 	private func footer(_ text: String) -> some View {
-		Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+		Text(text).font(Typo.small).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 	}
 
 	private func save() {

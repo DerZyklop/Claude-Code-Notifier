@@ -244,12 +244,12 @@ struct AccountsView: View {
 					.disabled(login.directory != nil || AccountUsageStore.directory(forEmail: email) == nil)
 			}
 			Text("Creates the folder `~/.claude-<email>` and opens the login page of Claude. Log in with this email.")
-				.font(.caption).foregroundStyle(.secondary)
+				.font(Typo.small).foregroundStyle(.secondary)
 				.fixedSize(horizontal: false, vertical: true)
 
 			HStack {
 				Text("A login and each update of the usage start the `claude` command of your login shell.")
-					.font(.caption).foregroundStyle(.secondary)
+					.font(Typo.small).foregroundStyle(.secondary)
 				Spacer()
 				Button("Update Usage") { store.refreshAll() }
 					.disabled(store.isLoading)
@@ -344,7 +344,7 @@ struct AccountsView: View {
 				if login.isCodeRefused {
 					FailureLabel(text: state, wraps: true)
 				} else {
-					Text(state).font(.caption).foregroundStyle(.secondary)
+					Text(state).font(Typo.small).foregroundStyle(.secondary)
 				}
 			}
 		}

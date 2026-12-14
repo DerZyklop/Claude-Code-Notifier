@@ -35,7 +35,7 @@ struct WorkGoalBar: View {
 				Task { await store.refresh() }
 			}
 		}
-		.font(.system(size: NSFont.smallSystemFontSize))
+		.font(Typo.small)
 		.lineLimit(1)
 		.padding(.horizontal, Space.m)
 		.padding(.vertical, Space.xs)
