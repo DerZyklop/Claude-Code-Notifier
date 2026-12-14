@@ -161,10 +161,10 @@ private func cardSize(states: [SessionState], cwds: [String]? = nil) throws -> N
 		let heights: [CGFloat] = [20, 28, 9, 33]
 		let parts = VStack(spacing: 0) {
 			ForEach(Array(heights.enumerated()), id: \.offset) { index, height in
-				Color.gray.frame(height: height).cardPart(isFirst: index == 0, isLast: index == heights.count - 1)
+				Color.clear.frame(height: height).cardPart(isFirst: index == 0, isLast: index == heights.count - 1)
 			}
 		}
-		let card = Color.gray.frame(height: heights.reduce(0, +)).menuCard()
+		let card = Color.clear.frame(height: heights.reduce(0, +)).menuCard()
 		let pixels = try pixels(of: parts.frame(width: 320))
 		#expect(pixels.contains { $0 != 0 })
 		#expect(try pixels == self.pixels(of: card.frame(width: 320)))

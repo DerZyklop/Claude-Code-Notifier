@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Slack conversations that wait for your reply, in the menu: a card like ``SessionCard``, with a header
+/// The Slack conversations that wait for your reply, in the menu: a bordered card like ``SessionCard``, with a header
 /// and one ``SlackReplyRow`` for each conversation. The alarms come first and the merges last, see
 /// ``SlackReplies/shown``. A gray text says that nobody waits, and a line below the rows names a failure of
 /// Slack, see ``FailureLabel``. The card is a stack of menu items, one for each ``Part``, so that the arrow keys reach each conversation.

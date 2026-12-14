@@ -46,7 +46,7 @@ final class SessionCardItems {
 	///     bell. The owner of the menu starts and closes it. Without one, the card gets its own.
 	///   - open: Opens the chat of a session, for a click and for a key of ``MenuItemKeyView/chooseKeys``.
 	///   - hasHeader: Without it, the first row is the top of the card.
-	///   - isBoxed: Without it, the card has no space around it.
+	///   - isBoxed: Without it, the card has no border and no fill.
 	///   - folds: The card then shows only the sessions that need you most, and a fold row for the others, see
 	///     ``SessionCard/foldedParts(of:running:isExpanded:max:now:)``.
 	init(store: SessionStore, setup: HookSetup, clock: MenuClock, running: @escaping () -> [(title: String, started: Date?)] = { [] },
