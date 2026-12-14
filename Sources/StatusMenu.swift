@@ -35,23 +35,26 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	private let slackSection = MenuSection()
 	/// Whether the menu highlights the usage card.
 	private let usageModel = AccountUsageCardModel()
-	/// The usage card: the account that VS Code uses, and all accounts in its flyout. With a Slack token, the card of
-	/// the Slack response time is left of it in the same item, see ``StatsPair``.
+	/// The card of the Slack response time: the waits for the user, and in its flyout the waits for each colleague, see
+	/// ``SlackColleagues``.
+	private lazy var responseFlyout = FlyoutCard(title: SlackResponseCard.title) { [clock, responseModel] in
+		SlackResponseItem(replies: .shared, clock: clock, model: responseModel)
+	}
+	/// Whether the menu highlights the card of the Slack response time.
+	private let responseModel = SlackResponseItemModel()
+	/// The usage card: the account that VS Code uses, and all accounts in its flyout.
 	private lazy var usageFlyout = FlyoutCard(title: "Usage") { [usageModel, clock, weak self] in
-		let usage = { (isCompact: Bool) in
-			AccountUsageCard(store: .shared, clock: clock, model: usageModel, openSetup: {
-				self?.menu.cancelTracking()
-				SetupWindow.show(tab: .accounts)
-			}, openUsage: {
-				self?.menu.cancelTracking()
-				NSWorkspace.shared.open(AccountUsageCard.usageURL)
-			}, isCompact: isCompact)
-		}
-		return StatsItem(replies: .shared, clock: clock, usage: usage)
+		AccountUsageCard(store: .shared, clock: clock, model: usageModel, openSetup: {
+			self?.menu.cancelTracking()
+			SetupWindow.show(tab: .accounts)
+		}, openUsage: {
+			self?.menu.cancelTracking()
+			NSWorkspace.shared.open(AccountUsageCard.usageURL)
+		})
 	}
 	/// The count of the accounts in the flyout of the usage card.
 	private var usageListCount: Int?
-	private var flyoutCards: [FlyoutCard] { [usageFlyout] }
+	private var flyoutCards: [FlyoutCard] { [responseFlyout, usageFlyout] }
 	/// The row of each report, see ``ReportMenu``.
 	private lazy var reportMenus = Report.all.map { ReportMenu(report: $0) }
 	/// The card with the issues of the Sentry filter, see ``SentryCard``.
@@ -86,6 +89,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		for card in flyoutCards { card.flyout.delegate = self }
 		highlights.add(card, of: menu)
 		usageFlyout.onHighlight = { [usageModel] in usageModel.isMoreHighlighted = $0 }
+		responseFlyout.onHighlight = { [responseModel] in responseModel.isHighlighted = $0 }
 		statusItem.menu = menu
 		statusItem.button?.title = ""
 		statusItem.button?.imagePosition = .imageOnly
@@ -149,7 +153,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		let hasProblem = HookSetup.shared.hasProblem
 		let simulation = LightSimulation.shared
 		// Only the rows of the short cards change the icon. A row that only an expanded card shows does not change it,
-		// but a working session behind the fold row moves the wave.
+		// but a working session, which is always behind the fold row, moves the wave and counts in its number.
 		let askingSessions = SessionStore.shared.asking
 		var asking = hasProblem ? 0 : askingSessions.count
 		attention.track(asking: Set(askingSessions.map(\.id)))
@@ -159,8 +163,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		let slackInBubble = max(SlackReplies.shared.unsilenced.count, simulation.slack ? 1 : 0)
 		let waiting = asking + (SettingsKey.isOn(SettingsKey.slackInBubble) ? slackInBubble : 0)
 		let runningReports = Report.all.filter(\.isRunning).count
-		let workingSessions = hasProblem ? 0 : SessionStore.shared.firstSessions.filter { $0.shownState == .working }.count
-		let isWorking = !hasProblem && SessionStore.shared.isWorking || simulation.work
+		let workingSessions = hasProblem ? 0 : SessionStore.shared.workingCount
+		let isWorking = workingSessions > 0 || simulation.work
 		let isReporting = runningReports > 0 || simulation.report
 		let working = max(workingSessions + runningReports, isWorking || isReporting ? 1 : 0)
 		let hasUnread = Report.all.contains { $0.isUnread } || simulation.unread
@@ -481,6 +485,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		sentryParts = nil
 		syncSentry()
 		addSessionCard(to: menu)
+		addResponseCard(to: menu)
 		addUsageCard(to: menu)
 
 		menu.addItem(.separator())
@@ -666,13 +671,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		return buttons.item
 	}
 
+	/// The width of the views of the open menu, or `nil` for a closed menu. The menu gives each view its own width.
+	private var shownWidth: CGFloat? {
+		menu.items.lazy.compactMap(\.view).first { $0.window != nil }?.frame.width
+	}
+
 	/// The view of one part of a card that is a stack of menu items, with its size.
 	private func partView<Part: View>(_ part: Part) -> NSHostingView<Part> {
 		let view = NSHostingView(rootView: part)
 		// Measured before `sizingOptions` is empty: then the view leaves its size to the menu and measures 0. The
 		// height has whole points, so that the parts touch without a gap.
 		let size = view.fittingSize
-		view.frame.size = NSSize(width: size.width, height: size.height.rounded(.up))
+		// A part that comes later gets the width of the open menu, so that it does not reach beyond the menu. A
+		// closed menu did not set the width of its views, so the part gets the width that it needs.
+		view.frame.size = NSSize(width: shownWidth ?? size.width, height: size.height.rounded(.up))
 		view.sizingOptions = []
 		return view
 	}
@@ -688,6 +700,21 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		NSWorkspace.shared.open(url)
 	}
 
+	/// The card of the Slack response time, only with a Slack token, see ``SlackResponseCard``. Its flyout has one card
+	/// for each colleague, see ``SlackColleagueCard``.
+	private func addResponseCard(to menu: NSMenu) {
+		guard SlackReplies.shared.hasToken else { return }
+		menu.addItem(responseFlyout.item)
+		responseFlyout.show(hasMore: true)
+		responseFlyout.flyout.removeAllItems()
+		for name in SlackColleagues.names {
+			// Each card has a button. So its window lives for a press too, see ``MenuItemKeyView/pressHold``.
+			let held = MenuItemKeyView(content: partView(SlackColleagueCard(store: .shared, replies: .shared, clock: clock, name: name)))
+			held.autoresizingMask = [.width]
+			responseFlyout.flyout.addItem(viewItem(held))
+		}
+	}
+
 	/// The work of the last 7 days, see ``WorkGoalBar``. Without a login for Dr. Plano, an item that opens the setup.
 	private func addWorkGoal(to menu: NSMenu) {
 		let store = WorkGoalStore.shared
@@ -701,8 +728,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	}
 
 	/// The usage limits of the accounts, see ``AccountUsageStore``. The card is one item with the account that VS Code
-	/// uses, and its flyout has all accounts, see ``AccountUsageCard``. With a Slack token, the item also has the card
-	/// of the Slack response time, left of the usage card.
+	/// uses, and its flyout has all accounts, see ``AccountUsageCard``.
 	private func addUsageCard(to menu: NSMenu) {
 		AccountUsageStore.shared.refreshIfStale()
 		menu.addItem(usageFlyout.item)

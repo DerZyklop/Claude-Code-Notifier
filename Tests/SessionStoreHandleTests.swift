@@ -960,11 +960,11 @@ private struct Fixture {
 	@Test func aWorkingSessionBehindTheFoldRowMovesTheWave() throws {
 		let fixture = try Fixture()
 		defer { fixture.cleanUp() }
-		for index in 0..<MenuSplit.maxSessions { try fixture.add(.asksYou, id: "s\(index)") }
-		#expect(!fixture.store.isWorking)
+		try fixture.add(.asksYou, id: "s1")
+		#expect(fixture.store.workingCount == 0)
 		try fixture.add(.working, id: "hidden")
 		#expect(!fixture.store.firstSessions.contains { $0.id == "hidden" })
-		#expect(fixture.store.isWorking)
+		#expect(fixture.store.workingCount == 1)
 	}
 
 	@Test func silentSessionHasNoBubble() throws {

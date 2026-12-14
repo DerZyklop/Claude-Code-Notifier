@@ -4,17 +4,14 @@ import SwiftUI
 
 /// How long persons wait for the user in Slack, above the usage card, see ``SlackResponseTime``: one column for each
 /// week that the app recorded, with the average of the waits of the week. The card has the same height with and
-/// without data, and for each number of weeks.
+/// without data, and for each number of weeks. Its flyout has the same card for each colleague, see ``SlackColleagueCard``.
 struct SlackResponseCard: View {
 	@ObservedObject var replies: SlackReplies
 	/// The time at which the menu opened: the chart ends with its week.
 	let now: Date
-	/// The card is a box of ``StatsPair``.
-	var inPair = false
-	@State private var isHovered = false
-	/// The raw value of the ``SlackResponseTime/Grain`` that the user chose, or an empty text without a choice.
-	@AppStorage(Self.grainKey) private var storedGrain = ""
-	@State private var isOnGrainButton = false
+	/// A hint at the bottom of the card, e.g. for its flyout, see ``MoreHint``.
+	var hint: String?
+	var isHintHighlighted = false
 
 	static let title = "Slack response time"
 	/// The texts of the header differ in their height.
@@ -22,34 +19,8 @@ struct SlackResponseCard: View {
 	static let grainKey = "slackResponseGrain"
 
 	var body: some View {
-		let times = replies.responseTimes
-		let choice = SlackResponseTime.Grain(rawValue: storedGrain)
-		let grain = SlackResponseChart.grain(weeks: SlackResponseTime.count(times, by: .week, now: now, calendar: replies.calendar), choice: choice)
-		VStack(spacing: 0) {
-			HStack(spacing: 6) {
-				Text(Self.title).cardTitle().menuTooltip(Self.titleTooltip)
-				Spacer(minLength: 4)
-				Button { storedGrain = Self.other(grain).rawValue } label: {
-					Text(Self.grainLabel(grain)).underline(isOnGrainButton).contentShape(Rectangle())
-				}
-				.buttonStyle(.plain)
-				.foregroundStyle(isOnGrainButton ? .primary : .secondary)
-				.onHover { isOnGrainButton = $0 }
-				.menuTooltip(Self.grainTooltip(grain), alignment: .trailing)
-				Text(Self.summary(times, now: now, calendar: replies.calendar))
-					.monospacedDigit()
-					.foregroundStyle(.secondary)
-					.menuTooltip(Self.summaryTooltip(times, now: now, calendar: replies.calendar))
-			}
-			.lineLimit(1)
-			.frame(height: Self.headerHeight)
-			.cardHeader()
-			SlackResponseChart(times: times, now: now, calendar: replies.calendar, choice: choice, showsRating: isHovered)
-				.padding(.horizontal, 6)
-				.padding(.bottom, 2)
-		}
-		.menuCard(inPair: inPair)
-		.onHover { isHovered = $0 }
+		SlackResponseBox(title: Self.title, tooltip: Self.titleTooltip, times: replies.responseTimes, calendar: replies.calendar, now: now,
+			hint: hint, isHintHighlighted: isHintHighlighted)
 	}
 
 	/// The text of the button that changes what a column is: it names what a column is now.
@@ -67,9 +38,20 @@ struct SlackResponseCard: View {
 
 	/// What the chart counts, with the core hours, e.g. »10:30–17:00«.
 	static var titleTooltip: String {
+		"How long a person waits in Slack for your reply or your reaction. " + countsTooltip
+	}
+
+	/// What the chart of the colleague `name` counts, see ``SlackColleagues``.
+	static func colleagueTooltip(_ name: String) -> String {
+		"How long a person waits in Slack for a reply of \(name). Only the conversations that you can read count, and no reaction ends a wait. "
+			+ countsTooltip
+	}
+
+	/// What a column is, with the core hours.
+	private static var countsTooltip: String {
 		let clock = { (minute: Int) in String(format: "%d:%02d", minute / 60, minute % 60) }
 		let day = SlackResponseChart.number(SlackResponseTime.coreDay / 3600)
-		return "How long a person waits in Slack for your reply or your reaction. Each column is the average of a week or of a month. "
+		return "Each column is the average of a week or of a month. "
 			+ "Only the core hours \(clock(SlackResponseTime.coreStartMinute))–\(clock(SlackResponseTime.coreEndMinute)) of Monday to Friday count, "
 			+ "so 1 d is \(day) h."
 	}
@@ -95,6 +77,96 @@ struct SlackResponseCard: View {
 			return "\(title): \(SlackResponseChart.duration(average)), \(waits.count) \(waits.count == 1 ? "response" : "responses")"
 		}
 		return (["The average wait, with today."] + lines).joined(separator: "\n")
+	}
+}
+
+/// Whether the menu highlights the card of the Slack response time.
+@MainActor
+final class SlackResponseItemModel: ObservableObject {
+	@Published var isHighlighted = false
+}
+
+/// The card of ``SlackResponseCard`` with the clock of the menu, for the menu item. Its last line is a hint for the
+/// flyout with the colleagues. The hint has the text color while the menu highlights the card.
+struct SlackResponseItem: View {
+	@ObservedObject var replies: SlackReplies
+	@ObservedObject var clock: MenuClock
+	@ObservedObject var model: SlackResponseItemModel
+
+	static let hint = "Colleagues ›"
+
+	var body: some View {
+		SlackResponseCard(replies: replies, now: clock.now, hint: Self.hint, isHintHighlighted: model.isHighlighted)
+	}
+}
+
+/// The card of the waits for one colleague in the flyout of ``SlackResponseCard``, see ``SlackColleagues``. It has the
+/// name of the colleague as its title.
+struct SlackColleagueCard: View {
+	@ObservedObject var store: SlackColleagues
+	/// For the failure of the last update of the Slack card: no read of the colleagues starts after it.
+	@ObservedObject var replies: SlackReplies
+	@ObservedObject var clock: MenuClock
+	let name: String
+
+	var body: some View {
+		let note = store.note(for: name, slackFailure: replies.failure)
+		SlackResponseBox(title: name, tooltip: SlackResponseCard.colleagueTooltip(name), times: store.times[name] ?? .init(),
+			calendar: store.calendar, now: clock.now, note: note?.text, noteTooltip: note?.tooltip)
+	}
+}
+
+/// A card with the waits of `times`: the header with the title, the choice of the columns and the average, and the
+/// chart below it, see ``SlackResponseCard``.
+struct SlackResponseBox: View {
+	let title: String
+	/// The tooltip of the title.
+	let tooltip: String
+	let times: SlackResponseTime.Times
+	/// The calendar of the weeks and the months in ``times``.
+	let calendar: Calendar
+	/// The time at which the menu opened: the chart ends with its week.
+	let now: Date
+	/// A text in place of the average, e.g. while the waits are not complete, with its tooltip.
+	var note: String?
+	var noteTooltip: String?
+	/// A hint at the bottom of the card, see ``MoreHint``.
+	var hint: String?
+	var isHintHighlighted = false
+	@State private var isHovered = false
+	/// The raw value of the ``SlackResponseTime/Grain`` that the user chose, or an empty text without a choice.
+	@AppStorage(SlackResponseCard.grainKey) private var storedGrain = ""
+	@State private var isOnGrainButton = false
+
+	var body: some View {
+		let choice = SlackResponseTime.Grain(rawValue: storedGrain)
+		let grain = SlackResponseChart.grain(weeks: SlackResponseTime.count(times, by: .week, now: now, calendar: calendar), choice: choice)
+		VStack(spacing: 0) {
+			HStack(spacing: 6) {
+				Text(title).cardTitle().menuTooltip(tooltip)
+				Spacer(minLength: 4)
+				Button { storedGrain = SlackResponseCard.other(grain).rawValue } label: {
+					Text(SlackResponseCard.grainLabel(grain)).underline(isOnGrainButton).contentShape(Rectangle())
+				}
+				.buttonStyle(.plain)
+				.foregroundStyle(isOnGrainButton ? .primary : .secondary)
+				.onHover { isOnGrainButton = $0 }
+				.menuTooltip(SlackResponseCard.grainTooltip(grain), alignment: .trailing)
+				Text(note ?? SlackResponseCard.summary(times, now: now, calendar: calendar))
+					.monospacedDigit()
+					.foregroundStyle(.secondary)
+					.menuTooltip(note == nil ? SlackResponseCard.summaryTooltip(times, now: now, calendar: calendar) : noteTooltip ?? "")
+			}
+			.lineLimit(1)
+			.frame(height: SlackResponseCard.headerHeight)
+			.cardHeader()
+			SlackResponseChart(times: times, now: now, calendar: calendar, choice: choice, showsRating: isHovered)
+				.padding(.horizontal, 6)
+				.padding(.bottom, 2)
+			if let hint { MoreHint(text: hint, isHighlighted: isHintHighlighted) }
+		}
+		.menuCard()
+		.onHover { isHovered = $0 }
 	}
 }
 

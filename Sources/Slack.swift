@@ -26,8 +26,13 @@ struct Slack {
 	}
 
 	struct User {
+		/// The display name, or the full name of a person without one.
 		var name: String
 		var isBot: Bool
+		/// The full name, or an empty text.
+		var realName = ""
+		/// The account is not active any more.
+		var isDeleted = false
 	}
 
 	struct Message {
@@ -84,7 +89,8 @@ struct Slack {
 			let profile = member["profile"] as? [String: Any]
 			let name = [profile?["display_name"], member["real_name"], member["name"]].lazy
 				.compactMap { $0 as? String }.first { !$0.isEmpty } ?? id
-			users[id] = User(name: name, isBot: member["is_bot"] as? Bool == true || id == "USLACKBOT")
+			users[id] = User(name: name, isBot: member["is_bot"] as? Bool == true || id == "USLACKBOT",
+				realName: member["real_name"] as? String ?? profile?["real_name"] as? String ?? "", isDeleted: member["deleted"] as? Bool == true)
 		}
 		return users
 	}

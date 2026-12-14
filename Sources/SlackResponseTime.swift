@@ -1,10 +1,10 @@
 import Foundation
 
-// To remove the Slack response time: delete this file, `SlackResponseCard.swift` and their tests. Then remove
-// the `StatsPair` in `StatsItem`, so that it shows only the usage card. In `SlackReplies`, remove `responses`, `responseTimes`,
+// To remove the Slack response time: delete this file, `SlackResponseCard.swift`, `SlackColleagues.swift` and their
+// tests. Then remove `responseFlyout` and `addResponseCard(to:)` in `StatusMenu`. In `SlackReplies`, remove `colleagues`, `responses`, `responseTimes`,
 // `places`, `history`, `historyPause`, `filling`, `fillFailed`, `doneMarks`, `record(_:me:now:since:complete:)`,
 // `waitRules`, `keep(_:)`, `times(of:known:calendar:)` and `fillHistory(_:me:now:)`. Only they use the
-// parameters `pages`, `pause` and `withChannels` and the result `complete` of `SlackReplies.search`, and `pause` with
+// parameters `pages`, `pause`, `withChannels` and `isSelf` and the result `complete` of `SlackReplies.search`, and `pause` with
 // `searchRetries` in `Slack.search`.
 
 /// How long a person waits for the user in Slack: from a message that asks the user for a reply to the response of the
@@ -330,14 +330,14 @@ enum SlackResponseTime {
 		return byKey.values.sorted(by: comesBefore)
 	}
 
-	/// The waits in the file of the history, or none without a file. A file that the app cannot read gets the name
-	/// ``brokenName``, so that the next write does not replace it.
+	/// The waits in the file of the history, or none without a file. A file that the app cannot read gets a name
+	/// that ends with `.broken.json`, e.g. ``brokenName``, so that the next write does not replace it.
 	static func read(_ file: URL) -> [Response] {
 		guard let data = try? Data(contentsOf: file) else { return [] }
 		let decoder = JSONDecoder()
 		decoder.dateDecodingStrategy = .secondsSince1970
 		if let responses = try? decoder.decode([Response].self, from: data) { return responses }
-		let broken = file.deletingLastPathComponent().appendingPathComponent(brokenName)
+		let broken = file.deletingPathExtension().appendingPathExtension("broken.json")
 		try? FileManager.default.removeItem(at: broken)
 		try? FileManager.default.moveItem(at: file, to: broken)
 		return []

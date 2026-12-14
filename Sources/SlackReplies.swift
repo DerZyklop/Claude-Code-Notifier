@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 
 /// A message of a Slack search, as ``SlackReplies`` needs it.
 struct SlackSearchMessage: Equatable {
@@ -94,8 +95,10 @@ struct SlackWaiting: Equatable {
 @MainActor
 final class SlackReplies: ObservableObject {
 	static let shared = SlackReplies(client: { try await Report.didi.slack() },
-		history: Report.System.live.supportFolder.appendingPathComponent(SlackResponseTime.historyName))
+		history: Report.System.live.supportFolder.appendingPathComponent(SlackResponseTime.historyName), colleagues: .shared)
 	nonisolated static let days = 7
+	/// The log names each update that failed: `log show --last 1h --predicate 'category == "SlackReplies"'`.
+	private static let log = Logger(subsystem: "local.claude-code-notifier.app", category: "SlackReplies")
 	static let interval: TimeInterval = 5 * 60
 	/// The menu updates the list when it opens and the list is older than this.
 	static let maxAge: TimeInterval = 60
@@ -143,6 +146,8 @@ final class SlackReplies: ObservableObject {
 	let calendar: Calendar
 	private let openURL: (URL) -> Void
 	private let hasApp: () -> Bool
+	/// The waits for the colleagues, or `nil` to read none.
+	private let colleagues: SlackColleagues?
 	private var slack: Slack?
 	private var me: String?
 	/// The ID of the workspace, for the link into the Slack app.
@@ -155,8 +160,10 @@ final class SlackReplies: ObservableObject {
 	init(client: @escaping () async throws -> Slack, history: URL? = nil, historyPause: TimeInterval = SlackResponseTime.historyPause,
 		defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init, calendar: Calendar = .current,
 		openURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
-		hasApp: @escaping () -> Bool = { NSWorkspace.shared.urlForApplication(toOpen: URL(string: "slack://open")!) != nil }) {
+		hasApp: @escaping () -> Bool = { NSWorkspace.shared.urlForApplication(toOpen: URL(string: "slack://open")!) != nil },
+		colleagues: SlackColleagues? = nil) {
 		self.client = client
+		self.colleagues = colleagues
 		self.history = history
 		self.historyPause = historyPause
 		self.defaults = defaults
@@ -241,7 +248,12 @@ final class SlackReplies: ObservableObject {
 					self?.filling = nil
 				}
 			}
+			// The colleagues come after the start of the own history: Slack allows only some searches in a minute.
+			if filling == nil, defaults.object(forKey: SlackResponseTime.filledKey) as? Int ?? 0 >= SlackResponseTime.historyDays {
+				colleagues?.update(slack, users: users?.list ?? [:])
+			}
 		} catch Slack.Failure.noToken {
+			Self.log.notice("Update without a token")
 			slack = nil
 			hasToken = false
 			source = nil
@@ -252,6 +264,7 @@ final class SlackReplies: ObservableObject {
 			// The next update reads the token again, for a new token.
 			slack = nil
 			failure = (error as? Slack.Failure)?.description ?? error.localizedDescription
+			Self.log.error("Update failed: \(self.failure ?? "", privacy: .public)")
 			updated = now()
 		}
 	}
@@ -507,17 +520,18 @@ final class SlackReplies: ObservableObject {
 	/// - Parameter pages: The most pages of each of the five searches.
 	/// - Parameter pause: The seconds before each search and between two pages of a search.
 	/// - Parameter withChannels: `false` leaves out the searches for the channels.
+	/// - Parameter isSelf: `false` reads the messages of another person `me`, see ``queries(for:isSelf:)``.
 	/// - Parameter readMarks: The read marks of the last search, by the name of the channel, see
 	///   ``readMark(lastRead:mine:known:)``.
 	/// - Returns: The messages, and the time from which on they are complete: `start`, or the time of the oldest match
 	///   of a search that had more pages than `pages`. Also the read marks of the channels of ``mergeChannels`` now.
 	nonisolated static func search(_ slack: Slack, me: String, users: [String: Slack.User], since start: Date, until end: Date? = nil, calendar: Calendar,
-		pages: Int = maxPages, pause: TimeInterval = 0, withChannels: Bool = true, readMarks: [String: Double] = [:]) async throws
+		pages: Int = maxPages, pause: TimeInterval = 0, withChannels: Bool = true, isSelf: Bool = true, readMarks: [String: Double] = [:]) async throws
 		-> (messages: [SlackSearchMessage], complete: Date, readMarks: [String: Double]) {
 		var messages: [SlackSearchMessage] = []
 		var complete = start
 		var marks: [String: Double] = [:]
-		for query in ["with:<@\(me)> is:thread", "<@\(me)>", "to:me", "from:<@\(me)>", "hasmy:reaction"] {
+		for query in queries(for: me, isSelf: isSelf) {
 			let isInYourThread = query.hasPrefix("with:")
 			let hasYourReaction = query.hasPrefix("hasmy:")
 			if pause > 0 { try await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000)) }
@@ -546,6 +560,14 @@ final class SlackReplies: ObservableObject {
 		}
 		messages += try await posts(slack, me: me, users: users, since: start, calendar: calendar)
 		return (messages, complete, marks)
+	}
+
+	/// The searches for the conversations of `user`: the threads with the user, the mentions, the DMs to the user, the
+	/// messages of the user and the messages with a reaction of the user. For another person, `in:` reads the DM of the
+	/// user of the token with the person. Slack names the reactions only for the user of the token, so another person
+	/// has no such search.
+	nonisolated static func queries(for user: String, isSelf: Bool) -> [String] {
+		["with:<@\(user)> is:thread", "<@\(user)>", isSelf ? "to:me" : "in:<@\(user)>", "from:<@\(user)>"] + (isSelf ? ["hasmy:reaction"] : [])
 	}
 
 	/// The posts of others in the channels of the user that the user did not read in Slack: the ones after the read mark

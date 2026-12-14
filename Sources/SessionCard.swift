@@ -118,15 +118,17 @@ struct SessionCard: View {
 			hasHeader: hasHeader)
 	}
 
-	/// `parts` as the short card: the first `max` sessions of `order` that are not silent, and the fold row with the count
-	/// of the others, see ``MenuSplit/short(_:max:keeps:)``. The sessions keep their place in the card, whatever their
-	/// project is. A silent session shows only in the expanded card, see ``Silence/leavesShortCard(at:)``. An important session that does not work always stays, also a silent one
-	/// and also above `max`, see ``Session/staysInShortCard``. An important session that works is like each other working session. A card without a session and without a report has the text of a card whose sessions do not
-	/// show. Parts without a silent session that goes and with `max` sessions or fewer stay as they are.
+	/// `parts` as the short card: the first `max` sessions of `order` that are not silent and do not work, and the fold
+	/// row with the count of the others, see ``MenuSplit/short(_:max:keeps:)``. The sessions keep their place in the
+	/// card, whatever their project is. A silent session shows only in the expanded card, see
+	/// ``Silence/leavesShortCard(at:)``, and a working session too. An important session that does not work always stays,
+	/// also a silent one and also above `max`, see ``Session/staysInShortCard``. An important session that works is like
+	/// each other working session. A card without a session and without a report has the text of a card whose sessions
+	/// do not show. Parts without a session that goes and with `max` sessions or fewer stay as they are.
 	/// - Parameter order: The sessions of `parts`, the ones that need the user most first.
 	static func short(_ parts: [Part], order: [Session], max: Int = MenuSplit.maxSessions, isSilent: (Session) -> Bool) -> [Part] {
-		let hasSilent = parts.contains { part in part.session.map { !$0.staysInShortCard && isSilent($0) } == true }
-		guard hasSilent || MenuSplit.rest(of: parts, max: max) > 0 else { return parts }
+		let hasFolded = parts.contains { part in part.session.map { isFolded($0, isSilent: isSilent) } == true }
+		guard hasFolded || MenuSplit.rest(of: parts, max: max) > 0 else { return parts }
 		let first = Set(self.first(of: order, max: max, isSilent: isSilent).map(\.id))
 		// A limit of 0 lets the rule decide for each row.
 		var short = MenuSplit.short(parts, max: 0) { part in
@@ -140,16 +142,24 @@ struct SessionCard: View {
 		return short
 	}
 
+	/// Whether the short card always leaves the session out: it works, or it is silent and not an important session
+	/// that does not work.
+	static func isFolded(_ session: Session, isSilent: (Session) -> Bool) -> Bool {
+		!session.staysInShortCard && (session.shownState == .working || isSilent(session))
+	}
+
 	/// The sessions of the short card: each important session of `order` that does not work, then the first ones that
-	/// are not silent, up to `max` sessions. Only they change the icon of the menu bar, see ``SessionStore/firstSessions``.
+	/// are not silent and do not work, up to `max` sessions. Only they change the icon of the menu bar, see
+	/// ``SessionStore/firstSessions``.
 	static func first(of order: [Session], max: Int = MenuSplit.maxSessions, isSilent: (Session) -> Bool) -> [Session] {
 		// The important sessions that do not work take their places first.
 		let important = order.filter(\.staysInShortCard)
-		return important + order.filter { !$0.staysInShortCard && !isSilent($0) }.prefix(Swift.max(0, max - important.count))
+		return important + order.filter { !$0.staysInShortCard && !isFolded($0, isSilent: isSilent) }
+			.prefix(Swift.max(0, max - important.count))
 	}
 
 	/// The parts of the short card for the sessions of `store`, see ``short(_:order:max:isSilent:)``. The sessions that
-	/// need you most stay: the first ones of ``shortOrder(of:)`` without a silence, see ``SessionStore/silences``, and
+	/// need you most stay: the first ones of ``shortOrder(of:)`` without a silence and without work, see ``SessionStore/silences``, and
 	/// each important session that does not work. A session whose silence ends in less than ``MenuSplit/shortSilence`` counts as not
 	/// silent.
 	@MainActor
@@ -174,7 +184,7 @@ struct SessionCard: View {
 	}
 
 	/// The order in which the sessions get a place in the short card: the important ones that do not work, then the ones that wait
-	/// for you, then the working ones. Each group keeps the order of `sessions`.
+	/// for you. The working ones come last and get no place. Each group keeps the order of `sessions`.
 	static func shortOrder(of sessions: [Session]) -> [Session] {
 		let rank = { (session: Session) in session.staysInShortCard ? 0 : session.shownState == .working ? 2 : 1 }
 		return sessions.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
@@ -583,23 +593,13 @@ extension View {
 			.frame(minWidth: 300)
 	}
 
-	/// The border and the fill of a card, without the space around it, e.g. for a card of ``StatsPair``.
+	/// The border and the fill of a card, without the space around it.
 	func menuBox() -> some View {
 		let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 		return padding(4)
 			.background(shape.fill(Color.primary.opacity(0.04)))
 			.overlay(shape.strokeBorder(Color.primary.opacity(0.15)))
 			.font(.system(size: NSFont.systemFontSize))
-	}
-
-	/// The card of a menu item, or a box of ``StatsPair`` that fills its place there.
-	@ViewBuilder
-	func menuCard(inPair: Bool) -> some View {
-		if inPair {
-			frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).menuBox()
-		} else {
-			menuCard()
-		}
 	}
 }
 

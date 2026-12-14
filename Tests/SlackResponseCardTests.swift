@@ -325,24 +325,6 @@ private let scales: [(Double, Double)] = [(42, 20), (60, 20), (61, 30), (150, 60
 		return replies
 	}
 
-	@Test func thePairGivesTheFirstCardSeventyPercent() throws {
-		let folders = ["/a", "/b"].map { URL(fileURLWithPath: $0) }
-		let store = AccountUsageStore(directories: { folders }, fetch: { _ in .init() }, accountID: { _ in nil }, sessionDirectory: folders[1])
-		store.refreshIfStale()
-		let replies = try replies(weeks: 6)
-		let pair = StatsPair {
-			SlackResponseCard(replies: replies, now: at(11 + 35, 12), inPair: true)
-		} second: {
-			AccountUsageCard(store: store, clock: MenuClock(), isCompact: true)
-		}
-		let view = NSHostingView(rootView: pair)
-		// The pair is as high as the card of the response time alone.
-		let alone = NSHostingView(rootView: SlackResponseCard(replies: replies, now: at(11 + 35, 12))).fittingSize.height
-		#expect(view.fittingSize.height == alone)
-		#expect(StatsLayout.widths(in: 406).first == 280)
-		#expect(StatsLayout.widths(in: 406).second == 120)
-	}
-
 	private func size(weeks count: Int) throws -> CGSize {
 		let now = at(11 + 7 * max(count - 1, 0), 12)
 		return NSHostingView(rootView: SlackResponseCard(replies: try replies(weeks: count), now: now)).fittingSize

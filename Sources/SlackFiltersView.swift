@@ -6,7 +6,7 @@ struct SlackFiltersView: View {
 	@EnvironmentObject private var settings: SettingsStore
 	@ObservedObject private var replies = SlackReplies.shared
 	@State private var newText = ""
-	/// The text in the filter field of each channel with an open field, as the user typed it.
+	/// The text in the filter field of each channel with an open field.
 	@State private var drafts: [String: String] = [:]
 
 	var body: some View {
@@ -26,15 +26,15 @@ struct SlackFiltersView: View {
 						}
 						Button("Add Filter") { drafts[channel] = "" }
 							.buttonStyle(.borderless)
-							.disabled(hasFilter(channel))
-							.help("Block texts in this channel only")
+							.disabled(drafts[channel] != nil)
+							.help("Block a text in this channel only")
 					}
-					if hasFilter(channel) {
+					ForEach(settings.slackFilters.channelBlockedTexts[channel] ?? [], id: \.self) { text in
 						HStack {
-							TextField("Texts", text: texts(of: channel), prompt: Text("Texts to block, with commas between them")).labelsHidden()
+							Text(text).padding(.leading, 16)
+							Spacer()
 							Button {
-								drafts[channel] = nil
-								settings.slackFilters.channelBlockedTexts[channel] = nil
+								settings.slackFilters.channelBlockedTexts[channel]?.removeAll { $0 == text }
 							} label: {
 								Image(systemName: "minus.circle")
 							}
@@ -42,11 +42,25 @@ struct SlackFiltersView: View {
 							.help("Remove")
 						}
 					}
+					if let draft = drafts[channel] {
+						HStack {
+							TextField("Text", text: Binding(get: { draft }, set: { drafts[channel] = $0 }), prompt: Text("Text to block in #" + channel))
+								.labelsHidden().padding(.leading, 16).onSubmit { add(to: channel) }
+							Button("Add") { add(to: channel) }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+							Button {
+								drafts[channel] = nil
+							} label: {
+								Image(systemName: "xmark.circle")
+							}
+							.buttonStyle(.borderless)
+							.help("Close")
+						}
+					}
 				}
 			} header: {
 				Text("Channels")
 			} footer: {
-				footer("»Only Mentions« keeps the posts that mention you, @here, @channel or @everyone. A DM, a thread of yours and a mention of you always wait. »Add Filter« blocks texts in one channel only, with the rules of »Blocked Texts«.")
+				footer("»Only Mentions« keeps the posts that mention you, @here, @channel or @everyone. A DM, a thread of yours and a mention of you always wait. »Add Filter« blocks a text in one channel only, with the rules of »Blocked Texts«.")
 			}
 			Section {
 				Toggle(isOn: Binding(get: { settings.slackFilters.hidesBots }, set: { settings.slackFilters.hidesBots = $0 })) {
@@ -93,18 +107,14 @@ struct SlackFiltersView: View {
 		newText = ""
 	}
 
-	/// Whether the channel shows its filter field: it has texts, or the user opened the field.
-	private func hasFilter(_ channel: String) -> Bool {
-		drafts[channel] != nil || !(settings.slackFilters.channelBlockedTexts[channel] ?? []).isEmpty
-	}
-
-	/// The texts of the channel as one list with commas. Each change of the list is stored at once.
-	private func texts(of channel: String) -> Binding<String> {
-		Binding(get: { drafts[channel] ?? (settings.slackFilters.channelBlockedTexts[channel] ?? []).joined(separator: ", ") }, set: { list in
-			guard list != drafts[channel] else { return }
-			drafts[channel] = list
-			settings.slackFilters.channelBlockedTexts[channel] = SlackFilters.texts(in: list)
-		})
+	/// Adds the text in the filter field of the channel to its blocked texts. The field stays open for the next text.
+	private func add(to channel: String) {
+		let text = (drafts[channel] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !text.isEmpty else { return }
+		if !(settings.slackFilters.channelBlockedTexts[channel] ?? []).contains(text) {
+			settings.slackFilters.channelBlockedTexts[channel, default: []].append(text)
+		}
+		drafts[channel] = ""
 	}
 
 	private func mode(of channel: String) -> Binding<SlackFilters.Mode> {

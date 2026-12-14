@@ -60,11 +60,6 @@ private func post(in name: String = "general", text: String = "The release is ou
 		#expect(!filters.hides(post(in: "dev")))
 	}
 
-	@Test func aListWithCommasGivesItsTexts() {
-		#expect(SlackFilters.texts(in: " deployed, release notes ,,deployed, ") == ["deployed", "release notes"])
-		#expect(SlackFilters.texts(in: " , ").isEmpty)
-	}
-
 	@Test func aHiddenMessageStaysButIsNotUnread() {
 		var read = post()
 		read.isUnread = false

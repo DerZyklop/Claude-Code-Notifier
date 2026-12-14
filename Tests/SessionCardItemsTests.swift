@@ -8,7 +8,7 @@ import Testing
 	private static let date = Date(timeIntervalSince1970: 1_000_000)
 
 	private func session(_ id: String, _ cwd: String) -> Session {
-		Session(id: id, cwd: cwd, started: Self.date, state: .working, updated: Self.date)
+		Session(id: id, cwd: cwd, started: Self.date, state: .yourTurn, updated: Self.date)
 	}
 
 	@Test func aTextTakesThePlaceOfTheRows() {
@@ -164,7 +164,7 @@ import Testing
 	}
 
 	@Test func theShortCardKeepsASessionThatAsksYouInALaterProject() throws {
-		let fixture = try SessionCardFixture(states: Array(repeating: .working, count: 5) + [.asksYou],
+		let fixture = try SessionCardFixture(states: Array(repeating: .yourTurn, count: 5) + [.asksYou],
 			cwds: Array(repeating: "/tmp/one", count: 5) + ["/tmp/two"])
 		let store = fixture.store
 		let asking = try #require(store.sessions["session-5"])
@@ -196,18 +196,23 @@ import Testing
 		#expect(short.last?.isLast == true)
 	}
 
-	@Test func theShortCardKeepsAnIdleSessionBeforeAWorkingOne() throws {
-		let fixture = try SessionCardFixture(states: Array(repeating: .working, count: 5) + [.yourTurn], cwds: Array(repeating: "/tmp/one", count: 6))
+	@Test func theShortCardHidesEachWorkingSession() throws {
+		let fixture = try SessionCardFixture(states: [.working, .working, .yourTurn], cwds: Array(repeating: "/tmp/one", count: 3))
 		let store = fixture.store
-		let idle = try #require(store.sessions["session-5"])
+		let idle = try #require(store.sessions["session-2"])
 		// In the full list, the idle session is the last row.
 		#expect(store.sortedSessions.last == idle)
-		let kept = SessionCard.shortParts(of: store).compactMap(\.session)
-		#expect(kept.count == 5)
-		#expect(kept.contains(idle))
-		// The rows keep the order of the full list.
-		#expect(kept.last == idle)
+		// The working sessions go, also with fewer sessions than the limit.
+		let short = SessionCard.shortParts(of: store)
+		#expect(short.compactMap(\.session) == [idle])
+		#expect(short.last?.content == .more(2))
+		#expect(store.firstSessions == [idle])
 		#expect(SessionCard.shortOrder(of: store.sortedSessions).first == idle)
+	}
+
+	@Test func aCardWithOnlyWorkingSessionsSaysThatNoSessionShows() throws {
+		let store = try SessionCardFixture(states: [.working, .working], cwds: ["/tmp/one", "/tmp/one"]).store
+		#expect(SessionCard.shortParts(of: store).map(\.content) == [.header, .empty(hasHidden: true), .more(2)])
 	}
 
 	// MARK: - Silent sessions
@@ -318,13 +323,15 @@ import Testing
 	@Test func anImportantSessionThatWorksIsLikeEachOtherWorkingSession() {
 		var sessions = ["a", "b", "c", "d"].map { session($0, "/x/one") }
 		sessions[1].isImportant = true
+		sessions[1].state = .working
 		let ids = { (parts: [SessionCard.Part]) in parts.compactMap(\.session?.id) }
-		// A silence moves it off the card.
+		// It is not on the short card, with or without a silence.
+		let short = self.short(sessions, silent: [])
+		#expect(ids(short) == ["a", "c", "d"])
+		#expect(short.last?.content == .more(1))
 		#expect(ids(self.short(sessions, silent: ["b"])) == ["a", "c", "d"])
-		// It gets no place above the limit, and no place before an idle session.
-		#expect(ids(self.short(sessions, max: 1, silent: [])) == ["a"])
-		sessions[3].state = .yourTurn
-		#expect(SessionCard.shortOrder(of: sessions).map(\.id) == ["d", "a", "b", "c"])
+		// It comes after the idle sessions.
+		#expect(SessionCard.shortOrder(of: sessions).map(\.id) == ["a", "c", "d", "b"])
 	}
 
 	@Test func theShortCardFollowsTheStartAndTheEndOfASilence() throws {
@@ -357,8 +364,8 @@ import Testing
 		let short = SessionCard.shortParts(of: store)
 		#expect(!short.contains { $0.session?.id == "session-1" })
 		#expect(short.last?.content == .more(1))
-		// The session works again, so its silence ends and the card is the full card.
-		try fixture.set(.working, session: 1, cwd: "/tmp/one")
+		// The session asks you, so its silence ends and the card is the full card.
+		try fixture.set(.asksYou, session: 1, cwd: "/tmp/one")
 		#expect(store.silences.isEmpty)
 		#expect(SessionCard.shortParts(of: store) == SessionCard.parts(of: store))
 	}

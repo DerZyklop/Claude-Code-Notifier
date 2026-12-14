@@ -12,9 +12,6 @@ struct AccountUsageCard: View {
 	var openSetup: () -> Void = {}
 	/// Opens ``usageURL``. A click on a row of the card calls it.
 	var openUsage: () -> Void = {}
-	/// The card is the narrow box of ``StatsPair``: its header has only the title and the update button, and a row has
-	/// no mark of VS Code.
-	var isCompact = false
 
 	/// The usage page of the settings of claude.ai. It shows the account that the browser is logged in to.
 	static let usageURL = URL(string: "https://claude.ai/new#settings/usage")!
@@ -23,31 +20,27 @@ struct AccountUsageCard: View {
 		let rest = Self.rest(store.entries)
 		VStack(spacing: 0) {
 			header
-			AccountUsageRows(entries: Self.short(store.entries), now: clock.now, isCompact: isCompact)
+			AccountUsageRows(entries: Self.short(store.entries), now: clock.now)
 				.contentShape(Rectangle())
 				.onTapGesture(perform: openUsage)
 			if rest > 0 { MoreHint(count: rest, isHighlighted: model.isMoreHighlighted) }
 		}
-		.menuCard(inPair: isCompact)
+		.menuCard()
 	}
 
 	private var header: some View {
 		HStack(spacing: 4) {
 			Text("Usage").cardTitle()
-			Spacer(minLength: isCompact ? 4 : 16)
+			Spacer(minLength: 16)
 			RefreshButton(isLoading: store.isLoading, updated: store.entries.compactMap(\.updated).min(), now: clock.now,
-				showsLabel: !isCompact, note: "Each update uses a prompt of one token per account.") {
+				note: "Each update uses a prompt of one token per account.") {
 				store.refreshAll()
 			}
-			if !isCompact {
-				Button("Accounts …", action: openSetup)
-					.buttonStyle(.link)
-					.help("Add an account or log in to one")
-			}
+			Button("Accounts …", action: openSetup)
+				.buttonStyle(.link)
+				.help("Add an account or log in to one")
 		}
 		.lineLimit(1)
-		// As high as the header of the card next to it in ``StatsPair``.
-		.frame(height: isCompact ? SlackResponseCard.headerHeight : nil)
 		.cardHeader()
 	}
 
@@ -118,8 +111,6 @@ struct AccountUsageList: View {
 struct AccountUsageRows: View {
 	let entries: [AccountUsageEntry]
 	let now: Date
-	/// For a narrow card: a row has no mark of VS Code, and its reset time is short, e.g. »8d«.
-	var isCompact = false
 
 	var body: some View {
 		VStack(spacing: 0) {
@@ -139,7 +130,7 @@ struct AccountUsageRows: View {
 					.lineLimit(1)
 					.truncationMode(.middle)
 					.menuTooltip(AccountUsageCard.nameTooltip(entry))
-				if entry.isSessionAccount, !isCompact {
+				if entry.isSessionAccount {
 					Text("VS Code")
 						.font(.system(size: NSFont.smallSystemFontSize - 1, weight: .medium))
 						.foregroundStyle(.secondary)
@@ -147,11 +138,11 @@ struct AccountUsageRows: View {
 						.background(Capsule().fill(Color.primary.opacity(0.1)))
 						.menuTooltip("Claude Code in VS Code uses this account. Change it with /login in VS Code.")
 				}
-				Spacer(minLength: isCompact ? 4 : 8)
+				Spacer(minLength: 8)
 				Group {
 					status(entry)
 					if let reset = entry.usage?.resetsAt {
-						Text(isCompact ? SessionCard.elapsed(from: now, to: reset, largestUnitOnly: true) : AccountUsageCard.resetText(reset, now: now))
+						Text(AccountUsageCard.resetText(reset, now: now))
 							.monospacedDigit()
 							.foregroundStyle(.secondary)
 							.menuTooltip("Resets \(reset.formatted(.dateTime.weekday(.wide).hour().minute()))", alignment: .trailing)

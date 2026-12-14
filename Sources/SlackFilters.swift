@@ -27,15 +27,6 @@ struct SlackFilters: Equatable {
 	/// rules as for ``blockedTexts`` apply.
 	var channelBlockedTexts: [String: [String]] = [:]
 
-	/// The texts of a list with commas between them, without spaces around them, each text one time.
-	static func texts(in list: String) -> [String] {
-		var texts: [String] = []
-		for text in list.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) where !text.isEmpty && !texts.contains(text) {
-			texts.append(text)
-		}
-		return texts
-	}
-
 	static func load(from defaults: UserDefaults = .standard) -> SlackFilters {
 		let stored = defaults.dictionary(forKey: SettingsKey.slackChannelModes) as? [String: String] ?? [:]
 		return SlackFilters(modes: stored.compactMapValues(Mode.init), hidesBots: SettingsKey.isOn(SettingsKey.slackHidesBots, in: defaults),

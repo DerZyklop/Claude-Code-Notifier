@@ -488,14 +488,15 @@ final class SessionStore: ObservableObject {
 		firstSessions.filter { $0.state == .asksYou && silences[$0.id] == nil }
 	}
 
-	/// Whether a session on the card works, also one behind the fold row: the wave of the menu bar then moves.
-	var isWorking: Bool {
-		sortedSessions.contains { $0.shownState == .working }
+	/// The count of the working sessions on the card. The short card hides them behind its fold row, but the wave of the
+	/// menu bar moves for them and the number next to it counts them.
+	var workingCount: Int {
+		sortedSessions.filter { $0.shownState == .working }.count
 	}
 
 	/// The sessions of the short card, see ``SessionCard/first(of:max:isSilent:)``. Only they change the icon of the
-	/// menu bar, except for the wave, see ``isWorking``. A session that only the expanded card shows, or that the user
-	/// removed from the card, does not change the other parts.
+	/// menu bar, except for the wave and its number, see ``workingCount``. A session that only the expanded card shows,
+	/// or that the user removed from the card, does not change the other parts.
 	var firstSessions: [Session] {
 		let now = Date()
 		return SessionCard.first(of: SessionCard.shortOrder(of: sortedSessions)) { silences[$0.id]?.leavesShortCard(at: now) == true }

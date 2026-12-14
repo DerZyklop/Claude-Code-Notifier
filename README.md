@@ -28,16 +28,16 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   Between the texts, each row has a wave like the menu bar: green while the session works, purple for a running
   report, and still in a muted menu bar color for the other sessions.
 - **Icon rule:** only a row of a short card changes the icon in the menu bar. A row that a card hides behind its fold row
-  has no bubble, no red ring, no number and no sound. The wave is the exception: a session that works behind the fold row
-  moves the wave too. This rule is the same for the session card and the Slack card.
+  has no bubble, no red ring and no sound. The wave is the exception: a session that works is behind the fold row, but it
+  moves the wave and counts in the number next to the wave. This rule is the same for the session card and the Slack card.
   A silent session has no bubble.
 - **Fold row:** the card shows at most 5 sessions, so that the menu stays short. With more sessions, the card keeps
   the sessions that need you most, whatever their project is: first the important sessions that do not work, then the sessions that ask
-  you, then the idle sessions, then the sessions that work. The last line of the card is then a gray fold row with a chevron, for example »6 more ⌄«. A silent
+  you, then the idle sessions. A session that works is always hidden behind the fold row, also with fewer than 5 sessions. The last line of the card is then a gray fold row with a chevron, for example »6 more ⌄«. A silent
   session, also an idle one, is hidden behind the fold row. A session whose silence ends in less than 3 minutes stays on the
-  card. So a click on a row, which silences for 3 minutes, moves no session off the card. A hidden silent session does not count for the 5 sessions, so the next session moves
-  up. One silent session is enough for a card with a fold row. An important session that does not work always stays on the card. This is also true for a silent session, and for a card with more than 5 important sessions. An important session that works is like each other session that works. The fold row counts each session that the card leaves out. A
-  card with only silent sessions says »No sessions to show«. Click the fold row. Then the card shows all
+  card. So a click on a row, which silences for 3 minutes, moves no session off the card. A hidden silent or working session does not count for the 5 sessions, so the next session moves
+  up. One silent or working session is enough for a card with a fold row. An important session that does not work always stays on the card. This is also true for a silent session, and for a card with more than 5 important sessions. An important session that works is like each other session that works. The fold row counts each session that the card leaves out. A
+  card with only silent or working sessions says »No sessions to show«. Click the fold row. Then the card shows all
   sessions, each at its place below the subheadline of its project. The fold row stays the last line and says
   »Show less ⌃«. A second click on the fold row hides the sessions again. The card also hides them again when the
   menu closes. End the silence of a session with its bell in the expanded card.
@@ -285,11 +285,7 @@ and in no variable of each process.
 
 ## Usage of your accounts
 
-Right of the card of the Slack response time, a card shows the limits of your Claude accounts. The two cards are side
-by side: the response time has 70 % of the width, the usage 30 %. The usage card is narrow there: its header has only
-»Usage« and the update button, and the tooltip of the button names the time of the last update. A row has no »VS Code« tag,
-and its reset time is short, for example »8d«. Without `SLACK_USER_TOKEN`, the usage card has the full width and all its
-parts. The card shows only the
+Below the card of the Slack response time, a card shows the limits of your Claude accounts. The card shows only the
 account that the VS Code sessions use. With more accounts, its last line is a gray hint, for example »2 more ›«. Hold
 the pointer over the card. Then the full list with all accounts opens next to the menu, as for the session card. If no
 account has the login of VS Code, the card shows all accounts. A click on a row of the card opens the usage page of
@@ -357,8 +353,8 @@ dark outline.
   it reads your channels from Slack. A DM, a thread of yours and a mention of you always wait.
   - **Channels:** each channel has a mode. »All Posts« is the default. »Only Mentions« keeps the posts that mention
     you, @here, @channel or @everyone. »Off« hides all unread messages of the channel, also in #feueralarm and
-    #bitbucket-merge-watch. »Add Filter« opens a field for the texts to block in this channel only, with commas
-    between them. The rules of »Blocked Texts« apply.
+    #bitbucket-merge-watch. »Add Filter« opens a field for a text to block in this channel only. A channel
+    can have more than one text. The rules of »Blocked Texts« apply.
   - **Hide Posts of Bots and Apps:** hides the posts of bots and apps. An alarm and a merge stay.
   - **Blocked Texts:** a post or a merge that contains one of the texts does not show. The case does not count. An
     alarm stays.
@@ -413,7 +409,7 @@ The app uses the token of DiDi, see below. Without `SLACK_USER_TOKEN`, the menu 
 
 ## Slack response time
 
-Below the session card, a card shows how long persons wait for you in Slack. The usage card is right of it, see
+Below the session card, a card shows how long persons wait for you in Slack. The usage card is below it, see
 »Usage of your accounts«. It is a chart with one column for each
 week. The height of a column is the average wait of the week. The header
 names the average of the waits of the last 14 days, for example »avg 42 min«. Hover over it to see the averages of the last 14 days, the last month and the last 3 months. Each average has the number of its waits. Below each column is its calendar week, for example »KW50«. Hover over a column to see
@@ -443,6 +439,23 @@ its week, its average, its longest wait and the number of your responses. A week
 - **Weeks or months:** left of the average, the header names what a column is: »weeks« or »months«. Click the text to
   change it. The app keeps your choice. Without a choice, each column is a week, and with more than 55 weeks a month.
   The chart shows the newest 55 weeks or months. The labels name the months, and the year in place of January.
+- **Colleagues:** the last line of the card is the hint »Colleagues ›«. Hold the pointer over the card. Then a second
+  view opens next to the menu, with the same card for Masoud, for Milad and for Mui. The names are `names` in
+  `Sources/SlackColleagues.swift`: each one is a word of the display name or of the full name of an active person in
+  Slack. The rules are the same as for your waits, with two limits. Your Slack token reads only the conversations
+  that you can read, so a DM of a colleague with another person does not count. Slack names the reactions only for
+  you, so only a reply of a colleague ends a wait. For this reason, do not compare the numbers of a colleague with
+  your numbers.
+- **Read of the colleagues:** no separate process reads the data. The app reads it while it runs, after an update of
+  the Slack card without a failure, and only when the start of your own history is complete. A read gets the last 7
+  days. For a colleague without a full history, it then reads the last 730 days in parts of 61 days, the newest
+  first. This takes a long time, because the app waits 12 seconds before each request. The app keeps the time down to
+  which the history is complete, so a later read goes on from there, also after a start of the app. The next read
+  starts at the earliest one hour after the end of the last one. While the history is not complete, the header of the
+  card names the state in place of the average, for example »Reads history 122/730 d …«, »No Slack update« or »Read
+  failed«. Its tooltip names the reason. Each colleague has a file, for example `slack-response-times-mui.json`, in
+  the folder of your history. The log has each step:
+  `log show --last 1h --predicate 'category == "SlackColleagues"'`.
 - **Scale:** the y axis names minutes and hours. Above 6 hours it names core days: »1 d« is 6.5 hours. A column that
   is much higher than the other columns is cut, with a small gap near its top. Its tooltip names the real time.
 - **History:** each update reads only the last 7 days of Slack. So the app keeps each wait in
@@ -462,7 +475,7 @@ its week, its average, its longest wait and the number of your responses. A week
   7 days. An answer to an old message of a past week changes the column of that week. A search of Slack can have more than 500 messages in 7 days. Then the app records only the waits of the days that it read in full.
 - **Remove:** delete `Sources/SlackResponseTime.swift`, `Sources/SlackResponseCard.swift`,
   `Tests/SlackResponseTimeTests.swift` and `Tests/SlackResponseCardTests.swift`. Then remove
-  the `StatsPair` in `StatsItem` of `Sources/StatsPair.swift`, so that it shows only the usage card. In `Sources/SlackReplies.swift`, remove `responses`,
+  `responseFlyout` and `addResponseCard(to:)` in `Sources/StatusMenu.swift`. Also delete `Sources/SlackColleagues.swift` and `Tests/SlackColleaguesTests.swift`. In `Sources/SlackReplies.swift`, remove `colleagues`, `responses`,
   `responseTimes`, `places`, `history`, `historyPause`, `filling`, `fillFailed` and `doneMarks`. Also remove `record(_:me:now:since:complete:)`, `waitRules`, `keep(_:)`, `times(of:known:calendar:)` and
   `fillHistory(_:me:now:)`. Remove the tests of all of them in `Tests/SlackRepliesTests.swift`. Only they use the parameters `pages`,
   `pause` and `withChannels` and the result `complete` of `SlackReplies.search`, and `pause` with `searchRetries` in
