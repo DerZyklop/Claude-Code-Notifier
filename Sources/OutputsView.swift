@@ -116,20 +116,20 @@ struct OutputsView: View {
 			Section("Lights") {
 				Toggle("blink(1)", isOn: settings.binding(SettingsKey.usesBlink1))
 				Toggle("Blink When a Session or a Report Ends", isOn: settings.binding(SettingsKey.blinksAtEnd))
-					.padding(.leading, 16)
+					.padding(.leading, Space.l)
 					.disabled(!usesBlink1)
 				Toggle("Keyboard", isOn: settings.binding(SettingsKey.usesKeyboard))
 				Toggle(isOn: settings.binding(SettingsKey.showsSessionsOnKeyboard)) {
 					Text("Sessions on the Letter Keys")
 					Text("Each session lights its letter key. A session without activity for 5 hours stays dark.")
 				}
-					.padding(.leading, 16)
+					.padding(.leading, Space.l)
 					.disabled(!SettingsKey.isOn(SettingsKey.usesKeyboard, in: settings.defaults))
 				Toggle(isOn: settings.binding(SettingsKey.showsUsageOnKeyboard)) {
 					Text("Usage on the Key Rows")
 					Text("From 95 % of a limit of the VS Code account on, the bottom key row is red. Each further percent adds the row above it. At 100 %, all rows are red.")
 				}
-					.padding(.leading, 16)
+					.padding(.leading, Space.l)
 					.disabled(!SettingsKey.isOn(SettingsKey.usesKeyboard, in: settings.defaults))
 				Toggle(isOn: settings.binding(SettingsKey.usesMacBookBacklight)) {
 					Text("MacBook Keyboard Backlight")
@@ -223,10 +223,10 @@ struct OutputsView: View {
 	}
 
 	private func signalRow(_ signal: LightSignal, title: String? = nil, isEnabled: Bool) -> some View {
-		VStack(alignment: .leading, spacing: 6) {
+		VStack(alignment: .leading, spacing: Space.s) {
 			LabeledContent(title ?? signal.title) { simulate(signal) }
-			HStack(spacing: 12) {
-				VStack(alignment: .leading, spacing: 2) {
+			HStack(spacing: Space.m) {
+				VStack(alignment: .leading, spacing: Space.xxs) {
 					Menu(areasTitle(of: signal)) {
 						ForEach(LightArea.allCases, id: \.self) { area in
 							Toggle("\(area.title) · blink(1) \(area.blink1Title)", isOn: settings.area(area, of: signal))

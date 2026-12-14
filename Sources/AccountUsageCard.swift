@@ -29,7 +29,7 @@ struct AccountUsageCard: View {
 	}
 
 	private var header: some View {
-		HStack(spacing: 4) {
+		HStack(spacing: Space.xs) {
 			Text("Usage").cardTitle()
 			Spacer(minLength: 16)
 			RefreshButton(isLoading: store.isLoading, updated: store.entries.compactMap(\.updated).min(), now: clock.now,
@@ -115,7 +115,7 @@ struct AccountUsageRows: View {
 	var body: some View {
 		VStack(spacing: 0) {
 			ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-				if index > 0 { Divider().padding(.horizontal, 6) }
+				if index > 0 { Divider().padding(.horizontal, Space.s) }
 				row(entry)
 			}
 		}
@@ -124,8 +124,8 @@ struct AccountUsageRows: View {
 	/// The name and the reset time, then one ``UsagePipe``. Without data, the pipe stays empty and the name line names
 	/// the reason.
 	private func row(_ entry: AccountUsageEntry) -> some View {
-		VStack(alignment: .leading, spacing: 4) {
-			HStack(spacing: 4) {
+		VStack(alignment: .leading, spacing: Space.xs) {
+			HStack(spacing: Space.xs) {
 				Text(entry.shortName)
 					.lineLimit(1)
 					.truncationMode(.middle)
@@ -134,8 +134,8 @@ struct AccountUsageRows: View {
 					Text("VS Code")
 						.font(.system(size: NSFont.smallSystemFontSize - 1, weight: .medium))
 						.foregroundStyle(.secondary)
-						.padding(.horizontal, 4)
-						.background(Capsule().fill(Color.primary.opacity(0.1)))
+						.padding(.horizontal, Space.xs)
+						.background(Capsule().fill(Shade.track))
 						.menuTooltip("Claude Code in VS Code uses this account. Change it with /login in VS Code.")
 				}
 				Spacer(minLength: 8)
@@ -154,8 +154,8 @@ struct AccountUsageRows: View {
 			UsagePipe(usage: entry.usage, now: now)
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
-		.padding(.horizontal, 6)
-		.padding(.vertical, 4)
+		.padding(.horizontal, Space.s)
+		.padding(.vertical, Space.xs)
 	}
 
 	@ViewBuilder
@@ -192,7 +192,7 @@ struct UsagePipe: View {
 			part(usage?.fable, color: Self.fableColor)
 				.frame(height: Self.fableHeight)
 		}
-		.background(Color.primary.opacity(0.12))
+		.background(Shade.track)
 		.clipShape(Capsule())
 		.overlay {
 			Rectangle()

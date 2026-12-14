@@ -22,7 +22,7 @@ struct SlackReplyRow: View {
 
 	var body: some View {
 		let silenceEnd = replies.silenceEnd(of: item)
-		HStack(spacing: 8) {
+		HStack(spacing: Space.s) {
 			SilenceIcon(kind: .slack, end: silenceEnd, isButton: isHovered, size: 13, toggle: silence) {
 				if let emoji = item.reactionIcon {
 					// The emoji of the reaction is the icon. A silent row shows it pale.

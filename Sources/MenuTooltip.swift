@@ -21,10 +21,10 @@ struct TooltipBubble: View {
 				.font(.system(size: NSFont.smallSystemFontSize))
 				.monospacedDigit()
 		}
-		.padding(.horizontal, 6)
-		.padding(.vertical, 3)
-		.background(RoundedRectangle(cornerRadius: 4).fill(.background))
-		.overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.primary.opacity(0.2)))
+		.padding(.horizontal, Space.s)
+		.padding(.vertical, Space.xs)
+		.background(RoundedRectangle(cornerRadius: Radius.inner).fill(.background))
+		.overlay(RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(Shade.line))
 	}
 }
 

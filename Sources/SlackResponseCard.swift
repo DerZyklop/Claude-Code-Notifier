@@ -142,7 +142,7 @@ struct SlackResponseBox: View {
 		let choice = SlackResponseTime.Grain(rawValue: storedGrain)
 		let grain = SlackResponseChart.grain(weeks: SlackResponseTime.count(times, by: .week, now: now, calendar: calendar), choice: choice)
 		VStack(spacing: 0) {
-			HStack(spacing: 6) {
+			HStack(spacing: Space.s) {
 				Text(title).cardTitle().menuTooltip(tooltip)
 				Spacer(minLength: 4)
 				Button { storedGrain = SlackResponseCard.other(grain).rawValue } label: {
@@ -161,8 +161,8 @@ struct SlackResponseBox: View {
 			.frame(height: SlackResponseCard.headerHeight)
 			.cardHeader()
 			SlackResponseChart(times: times, now: now, calendar: calendar, choice: choice, showsRating: isHovered)
-				.padding(.horizontal, 6)
-				.padding(.bottom, 2)
+				.padding(.horizontal, Space.s)
+				.padding(.bottom, Space.xxs)
 			if let hint { MoreHint(text: hint, isHighlighted: isHintHighlighted) }
 		}
 		.menuCard()
@@ -258,8 +258,8 @@ struct SlackResponseChart: View {
 
 	/// Bootstrap 4 info, as in ``UsagePipe``.
 	static let columnColor = Color(red: 0x17 / 255, green: 0xa2 / 255, blue: 0xb8 / 255)
-	static let gridColor = Color.primary.opacity(0.1)
-	static let axisColor = Color.primary.opacity(0.25)
+	static let gridColor = Shade.track
+	static let axisColor = Shade.line
 	static let plotHeight: CGFloat = 60
 	/// The room above the plot for the highest label of the y axis and for a break mark.
 	static let topInset: CGFloat = 6
@@ -382,7 +382,7 @@ struct SlackResponseChart: View {
 			Circle()
 				.fill(Self.axisColor)
 				.frame(width: min(5, width), height: min(5, width))
-				.padding(.bottom, 4)
+				.padding(.bottom, Space.xs)
 		}
 	}
 

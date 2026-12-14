@@ -31,7 +31,7 @@ struct SlackFiltersView: View {
 					}
 					ForEach(settings.slackFilters.channelBlockedTexts[channel] ?? [], id: \.self) { text in
 						HStack {
-							Text(text).padding(.leading, 16)
+							Text(text).padding(.leading, Space.l)
 							Spacer()
 							Button {
 								settings.slackFilters.channelBlockedTexts[channel]?.removeAll { $0 == text }
@@ -45,7 +45,7 @@ struct SlackFiltersView: View {
 					if let draft = drafts[channel] {
 						HStack {
 							TextField("Text", text: Binding(get: { draft }, set: { drafts[channel] = $0 }), prompt: Text("Text to block in #" + channel))
-								.labelsHidden().padding(.leading, 16).onSubmit { add(to: channel) }
+								.labelsHidden().padding(.leading, Space.l).onSubmit { add(to: channel) }
 							Button("Add") { add(to: channel) }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 							Button {
 								drafts[channel] = nil

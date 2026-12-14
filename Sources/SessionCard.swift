@@ -195,7 +195,7 @@ struct SessionCard: View {
 		if model.parts.indices.contains(slot) {
 			let part = model.parts[slot]
 			VStack(spacing: 0) {
-				if part.hasDivider { Divider().padding(.horizontal, 6) }
+				if part.hasDivider { Divider().padding(.horizontal, Space.s) }
 				content(part.content)
 			}
 			.cardPart(isFirst: slot == 0, isLast: part.isLast, isBoxed: isBoxed)
@@ -227,7 +227,7 @@ struct SessionCard: View {
 	}
 
 	private var header: some View {
-		HStack(spacing: 4) {
+		HStack(spacing: Space.xs) {
 			Text("Claude Sessions").cardTitle()
 			if SilentMode.isOn(at: clock.now) { silentMode }
 			Spacer(minLength: 16)
@@ -259,9 +259,9 @@ struct SessionCard: View {
 			.lineLimit(1)
 			.truncationMode(.tail)
 			.frame(maxWidth: .infinity, alignment: .leading)
-			.padding(.horizontal, 6)
-			.padding(.top, isFirst ? 2 : 8)
-			.padding(.bottom, 2)
+			.padding(.horizontal, Space.s)
+			.padding(.top, isFirst ? Space.xxs : Space.s)
+			.padding(.bottom, Space.xxs)
 	}
 
 	/// Whether the row of a session shows the highlight. The menu highlights the item for the pointer and for the arrow
@@ -272,7 +272,7 @@ struct SessionCard: View {
 
 	private func row(_ session: Session) -> some View {
 		let isSilent = model.silenceEnds[session.id] != nil
-		return HStack(alignment: .center, spacing: 8) {
+		return HStack(alignment: .center, spacing: Space.s) {
 			// Not while the arrow keys highlight another item.
 			SilenceIcon(kind: .session, end: model.silenceEnds[session.id], isButton: isHovered && isHighlighted, toggle: { silence(session) }) {
 				stateIcon(session).silentLook(isSilent)
@@ -304,13 +304,13 @@ struct SessionCard: View {
 
 	/// Silent mode in the header, with the time until it ends. Silent mode without a time shows no time.
 	private var silentMode: some View {
-		HStack(spacing: 3) {
+		HStack(spacing: Space.xs) {
 			Image(systemName: "bell.slash")
 			Text(SilentMode.end(at: clock.now).map { "Silent \(Self.countdown(to: $0, now: clock.now))" } ?? "Silent")
 				.monospacedDigit()
 		}
 		.foregroundStyle(.secondary)
-		.padding(.leading, 8)
+		.padding(.leading, Space.s)
 	}
 
 	/// The time from `now` until `end`, e.g. »29:41« or »1:05:00«.
@@ -323,7 +323,7 @@ struct SessionCard: View {
 	/// A running report, with a purple wave like the menu bar during a report. The hourglass keeps the text color, like
 	/// the one of a working session.
 	private func reportRow(title: String, started: Date?) -> some View {
-		HStack(alignment: .center, spacing: 8) {
+		HStack(alignment: .center, spacing: Space.s) {
 			Image(systemName: SessionState.working.symbol)
 				.rowIcon()
 				.foregroundStyle(SessionState.working.color)
@@ -337,8 +337,8 @@ struct SessionCard: View {
 					.fixedSize()
 			}
 		}
-		.padding(.horizontal, 6)
-		.padding(.vertical, 3)
+		.padding(.horizontal, Space.s)
+		.padding(.vertical, Space.xs)
 	}
 
 	/// The wave between the texts on the left and on the right of a row: moving in `color`, or still for `nil`.
@@ -350,7 +350,7 @@ struct SessionCard: View {
 
 	/// The subagents that run for the session. The menu bar counts the session only once.
 	private func agentCount(_ count: Int) -> some View {
-		HStack(spacing: 2) {
+		HStack(spacing: Space.xxs) {
 			Image(systemName: "person.2.fill")
 			Text("\(count)").monospacedDigit()
 		}
@@ -494,19 +494,19 @@ extension View {
 	}
 
 	private func boxedCardPart(isFirst: Bool, isLast: Bool) -> some View {
-		let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+		let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
 		// The shape reaches beyond each side of the part that is no edge of the card. So only the other sides show.
 		let overhang: CGFloat = 24
 		let beyond = EdgeInsets(top: isFirst ? 0 : -overhang, leading: 0, bottom: isLast ? 0 : -overhang, trailing: 0)
-		return padding(.horizontal, 4)
-			.padding(.top, isFirst ? 4 : 0)
-			.padding(.bottom, isLast ? 4 : 0)
+		return padding(.horizontal, Space.xs)
+			.padding(.top, isFirst ? Space.xs : 0)
+			.padding(.bottom, isLast ? Space.xs : 0)
 			.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-			.background(shape.fill(Color.primary.opacity(0.04)).padding(beyond).clipped())
-			.overlay(shape.strokeBorder(Color.primary.opacity(0.15)).padding(beyond).clipped().allowsHitTesting(false))
-			.padding(.horizontal, 10)
-			.padding(.top, isFirst ? 4 : 0)
-			.padding(.bottom, isLast ? 4 : 0)
+			.background(shape.fill(Shade.fill).padding(beyond).clipped())
+			.overlay(shape.strokeBorder(Shade.line).padding(beyond).clipped().allowsHitTesting(false))
+			.padding(.horizontal, Space.s)
+			.padding(.top, isFirst ? Space.xs : 0)
+			.padding(.bottom, isLast ? Space.xs : 0)
 			.font(.system(size: NSFont.systemFontSize))
 			.frame(minWidth: 300)
 	}
@@ -536,20 +536,20 @@ extension View {
 	/// A row of a card that takes a click, e.g. a session, a Slack conversation or a Sentry issue: its space, and its
 	/// highlight for the pointer or the arrow keys. Only this code decides the look of the highlight.
 	func cardRow(isHighlighted: Bool) -> some View {
-		padding(.horizontal, 6)
-			.padding(.vertical, 3)
+		padding(.horizontal, Space.s)
+			.padding(.vertical, Space.xs)
 			.background(
-				RoundedRectangle(cornerRadius: 5, style: .continuous)
-					.fill(Color.primary.opacity(isHighlighted ? 0.07 : 0))
+				RoundedRectangle(cornerRadius: Radius.inner, style: .continuous)
+					.fill(isHighlighted ? Shade.track : Color.clear)
 			)
 	}
 
 	/// The header line of a card: small, with the title of the card on the left.
 	func cardHeader() -> some View {
 		font(.system(size: NSFont.smallSystemFontSize))
-			.padding(.horizontal, 6)
-			.padding(.top, 3)
-			.padding(.bottom, 5)
+			.padding(.horizontal, Space.s)
+			.padding(.top, Space.xs)
+			.padding(.bottom, Space.xs)
 	}
 
 	/// The title of a card in its header.
@@ -562,39 +562,39 @@ extension View {
 		font(.system(size: NSFont.smallSystemFontSize))
 			.foregroundStyle(.secondary)
 			.frame(maxWidth: .infinity, alignment: .leading)
-			.padding(.horizontal, 6)
-			.padding(.vertical, 4)
+			.padding(.horizontal, Space.s)
+			.padding(.vertical, Space.xs)
 	}
 
 	/// A ``FailureLabel`` in place of the rows of a card, with the size and the place of ``cardText()``.
 	func cardFailure() -> some View {
 		font(.system(size: NSFont.smallSystemFontSize))
 			.frame(maxWidth: .infinity, alignment: .leading)
-			.padding(.horizontal, 6)
-			.padding(.vertical, 4)
+			.padding(.horizontal, Space.s)
+			.padding(.vertical, Space.xs)
 	}
 
 	/// The bordered card of a menu item, like ``AccountUsageCard``.
 	func menuCard() -> some View {
 		menuBox()
-			.padding(.horizontal, 10)
-			.padding(.vertical, 4)
+			.padding(.horizontal, Space.s)
+			.padding(.vertical, Space.xs)
 			.frame(minWidth: 300)
 	}
 
 	/// The content of a card without its border and its fill, for a menu that holds only this card, see ``FlyoutCard``.
 	func menuPlain() -> some View {
-		padding(.horizontal, 5)
+		padding(.horizontal, Space.xs)
 			.font(.system(size: NSFont.systemFontSize))
 			.frame(minWidth: 300)
 	}
 
 	/// The border and the fill of a card, without the space around it.
 	func menuBox() -> some View {
-		let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-		return padding(4)
-			.background(shape.fill(Color.primary.opacity(0.04)))
-			.overlay(shape.strokeBorder(Color.primary.opacity(0.15)))
+		let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+		return padding(Space.xs)
+			.background(shape.fill(Shade.fill))
+			.overlay(shape.strokeBorder(Shade.line))
 			.font(.system(size: NSFont.systemFontSize))
 	}
 }

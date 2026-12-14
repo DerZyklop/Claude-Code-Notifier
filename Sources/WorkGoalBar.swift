@@ -25,7 +25,7 @@ struct WorkGoalBar: View {
 	var body: some View {
 		let days = store.days(at: clock.now)
 		let balance = store.balance(at: clock.now)
-		HStack(spacing: 8) {
+		HStack(spacing: Space.s) {
 			bars(days, balance)
 				.contentShape(Rectangle())
 				.menuTooltip(Self.tooltip(days, balance: balance, failure: store.failure, updated: store.updated, calendar: calendar))
@@ -37,8 +37,8 @@ struct WorkGoalBar: View {
 		}
 		.font(.system(size: NSFont.smallSystemFontSize))
 		.lineLimit(1)
-		.padding(.horizontal, 14)
-		.padding(.vertical, 5)
+		.padding(.horizontal, Space.m)
+		.padding(.vertical, Space.xs)
 		.frame(minWidth: 300)
 	}
 
@@ -73,7 +73,7 @@ struct WorkGoalBar: View {
 			}
 		}
 		.frame(height: Self.height)
-		.background(Color.primary.opacity(0.12))
+		.background(Shade.track)
 		.clipShape(Capsule())
 	}
 
@@ -93,7 +93,7 @@ struct WorkGoalBar: View {
 				.offset(x: half - 0.5)
 		}
 		.frame(height: Self.height)
-		.background(Color.primary.opacity(0.12))
+		.background(Shade.track)
 		.clipShape(Capsule())
 	}
 
@@ -105,7 +105,7 @@ struct WorkGoalBar: View {
 	@ViewBuilder
 	private func label(_ days: [WorkGoal.Day]?) -> some View {
 		if let days {
-			HStack(spacing: 3) {
+			HStack(spacing: Space.xs) {
 				if store.failure != nil { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
 				if let remaining = Self.remaining(days) {
 					Text(remaining)

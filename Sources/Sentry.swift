@@ -477,7 +477,7 @@ struct SentryCardPart: View {
 
 	var body: some View {
 		VStack(spacing: 0) {
-			if part.hasDivider { Divider().padding(.horizontal, 6) }
+			if part.hasDivider { Divider().padding(.horizontal, Space.s) }
 			content
 		}
 		.cardPart(isFirst: isFirst, isLast: part.isLast)
@@ -519,7 +519,7 @@ struct SentryCardHeader: View {
 	@ObservedObject var clock: MenuClock
 
 	var body: some View {
-		HStack(spacing: 4) {
+		HStack(spacing: Space.xs) {
 			Text("Sentry").cardTitle()
 			if case .list(let list) = issues.state { Text(list.count.text).cardRowValue() }
 			Spacer(minLength: 16)
@@ -548,7 +548,7 @@ struct SentryRow: View {
 	@State private var isHovered = false
 
 	var body: some View {
-		HStack(spacing: 8) {
+		HStack(spacing: Space.s) {
 			SilenceIcon(kind: .sentry, end: silenceEnd, isButton: isHovered, size: 13, tooltip: issue.level.name, toggle: silence) {
 				Circle()
 					.fill(issue.level.color)
@@ -560,7 +560,7 @@ struct SentryRow: View {
 				.silentLook(silenceEnd != nil)
 				.menuTooltip(SentryCard.tooltip(of: issue))
 			Spacer(minLength: 0)
-			HStack(spacing: 8) {
+			HStack(spacing: Space.s) {
 				column(issue.events.map(SentryCard.eventsText), widest: SentryCard.eventsText(Self.widestCount))
 				column(issue.users.map(SentryCard.usersText), widest: SentryCard.usersText(Self.widestCount))
 			}

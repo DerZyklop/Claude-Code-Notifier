@@ -120,7 +120,7 @@ struct SlackCardPart: View {
 
 	var body: some View {
 		VStack(spacing: 0) {
-			if part.hasDivider { Divider().padding(.horizontal, 6) }
+			if part.hasDivider { Divider().padding(.horizontal, Space.s) }
 			content
 		}
 		.cardPart(isFirst: isFirst, isLast: part.isLast)
@@ -158,7 +158,7 @@ struct SlackCardHeader: View {
 	@ObservedObject var clock: MenuClock
 
 	var body: some View {
-		HStack(spacing: 4) {
+		HStack(spacing: Space.xs) {
 			Text("Slack").cardTitle()
 			Spacer(minLength: 16)
 			RefreshButton(isLoading: replies.isRefreshing, updated: replies.updated, now: clock.now) {

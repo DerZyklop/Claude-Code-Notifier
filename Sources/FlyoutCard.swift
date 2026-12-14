@@ -127,7 +127,7 @@ struct MoreHint: View {
 	}
 
 	var body: some View {
-		HStack(spacing: 4) {
+		HStack(spacing: Space.xs) {
 			Text(text).monospacedDigit()
 			Image(systemName: "chevron.right")
 				.imageScale(.small)
@@ -135,8 +135,8 @@ struct MoreHint: View {
 			.font(.system(size: NSFont.smallSystemFontSize))
 			.foregroundStyle(isHighlighted ? .primary : .secondary)
 			.frame(maxWidth: .infinity, alignment: .trailing)
-			.padding(.horizontal, 6)
-			.padding(.vertical, 2)
+			.padding(.horizontal, Space.s)
+			.padding(.vertical, Space.xxs)
 	}
 }
 
@@ -148,7 +148,7 @@ struct DoneText: View {
 	let text: String
 
 	var body: some View {
-		HStack(spacing: 4) {
+		HStack(spacing: Space.xs) {
 			if text == inboxEmptyText { Image(systemName: "checkmark").imageScale(.small) }
 			Text(text).lineLimit(1)
 		}
@@ -184,7 +184,7 @@ struct FoldHint: View {
 	}
 
 	var body: some View {
-		HStack(spacing: 4) {
+		HStack(spacing: Space.xs) {
 			Text(isExpanded ? MenuSplit.unfoldedText : text).monospacedDigit()
 			Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
 				.imageScale(.small)

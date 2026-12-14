@@ -271,9 +271,9 @@ struct CheckRow: View {
 	let detail: String
 
 	var body: some View {
-		HStack(alignment: .firstTextBaseline, spacing: 10) {
+		HStack(alignment: .firstTextBaseline, spacing: Space.s) {
 			Image(systemName: status.symbol).foregroundStyle(status.color)
-			VStack(alignment: .leading, spacing: 2) {
+			VStack(alignment: .leading, spacing: Space.xxs) {
 				Text(title).fontWeight(.medium)
 				Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 			}
@@ -306,7 +306,7 @@ struct SetupView: View {
 				.tabItem { Text("Work Goal") }
 				.tag(SetupTab.workGoal)
 		}
-		.padding(.top, 8)
+		.padding(.top, Space.s)
 		.onChange(of: navigation.tab) { _ in LightSimulation.shared.stopAll() }
 		.onDisappear { LightSimulation.shared.stopAll() }
 	}
@@ -318,7 +318,7 @@ struct HooksView: View {
 	private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 16) {
+		VStack(alignment: .leading, spacing: Space.l) {
 			Text("Claude Code Pulse learns about your sessions through Claude Code hooks. These checks make sure that the hooks reach the app.")
 				.fixedSize(horizontal: false, vertical: true)
 
@@ -342,7 +342,7 @@ struct HooksView: View {
 					.keyboardShortcut(.defaultAction)
 			}
 		}
-		.padding(20)
+		.padding(Space.xl)
 		.frame(width: 600)
 		.onReceive(timer) { _ in setup.refresh() }
 	}
@@ -422,7 +422,7 @@ struct HooksView: View {
 		var events = requiredHookEvents
 		if case .found(let missing, _) = setup.settings { events = missing }
 		let snippet = hookSettingsJSON(for: events, asFile: fileMissing)
-		return VStack(alignment: .leading, spacing: 8) {
+		return VStack(alignment: .leading, spacing: Space.s) {
 			Text(fileMissing
 				? "Create the file \(path) with this content:"
 				: "Add the missing hooks to \(path). If the file has a »hooks« block already, add the entries to it. If an event has entries already, add the inner hook to its list.")
@@ -431,12 +431,12 @@ struct HooksView: View {
 				Text(snippet)
 					.font(.system(.caption, design: .monospaced))
 					.textSelection(.enabled)
-					.padding(8)
+					.padding(Space.s)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 			.frame(height: 150)
 			.background(Color(nsColor: .textBackgroundColor))
-			.clipShape(RoundedRectangle(cornerRadius: 6))
+			.clipShape(RoundedRectangle(cornerRadius: Radius.inner))
 			HStack {
 				Button(fileMissing ? "Copy File Content" : "Copy Hooks") {
 					NSPasteboard.general.clearContents()

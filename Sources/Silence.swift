@@ -181,7 +181,7 @@ struct SilenceBell: View {
 
 	var body: some View {
 		let isButton = isButton && end != nil
-		HStack(spacing: 2) {
+		HStack(spacing: Space.xxs) {
 			Image(systemName: "bell.slash")
 				.opacity(end != nil ? 1 : 0)
 			if let end, end != .distantFuture { Text(SessionCard.countdown(to: end, now: now)).monospacedDigit() }
@@ -194,7 +194,7 @@ struct SilenceBell: View {
 		// The button covers the bell and its time, and it reaches a little beyond them. So the pointer hits it with ease.
 		// It is there for each silent row: the row loses the pointer when its choices open, until the pointer moves again.
 		// A press at that time must not reach the row, which opens for a click.
-		.overlay { if end != nil { MenuPress(action: toggle).padding(-4) } }
+		.overlay { if end != nil { MenuPress(action: toggle).padding(-Space.xs) } }
 	}
 }
 

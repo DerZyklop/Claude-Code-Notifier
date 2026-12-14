@@ -219,11 +219,11 @@ struct AccountsView: View {
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 16) {
+		VStack(alignment: .leading, spacing: Space.l) {
 			Text("The menu shows the usage limits of each Claude account. Each account has its own Claude Code configuration folder and its own login.")
 				.fixedSize(horizontal: false, vertical: true)
 
-			VStack(alignment: .leading, spacing: 10) {
+			VStack(alignment: .leading, spacing: Space.s) {
 				ForEach(store.entries) { entry in row(entry) }
 			}
 
@@ -257,7 +257,7 @@ struct AccountsView: View {
 					.keyboardShortcut(.defaultAction)
 			}
 		}
-		.padding(20)
+		.padding(Space.xl)
 		.frame(width: 600)
 		.onAppear { store.refreshIfStale() }
 		.confirmationDialog(removal.map { "Remove \($0.name)?" } ?? "", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
@@ -325,7 +325,7 @@ struct AccountsView: View {
 	}
 
 	private var loginBox: some View {
-		VStack(alignment: .leading, spacing: 8) {
+		VStack(alignment: .leading, spacing: Space.s) {
 			Text("Log in to the account in your browser. The list updates when the login is done. If the browser shows a code, paste it here.")
 				.fixedSize(horizontal: false, vertical: true)
 			HStack {
@@ -348,7 +348,7 @@ struct AccountsView: View {
 				}
 			}
 		}
-		.padding(10)
-		.background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.05)))
+		.padding(Space.s)
+		.background(RoundedRectangle(cornerRadius: Radius.inner).fill(Shade.fill))
 	}
 }
