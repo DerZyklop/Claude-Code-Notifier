@@ -473,6 +473,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			menu.addItem(action("⚠︎ \(problem) – Open Setup …", #selector(showSetup)))
 		}
 		clock.tick()
+		addWorkGoal(to: menu)
 		SlackReplies.shared.refreshIfStale()
 		addSlackCard(to: menu)
 		SentryIssues.shared.refreshIfStale()
@@ -687,6 +688,18 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		NSWorkspace.shared.open(url)
 	}
 
+	/// The work of the last 7 days, see ``WorkGoalBar``. Without a login for Dr. Plano, an item that opens the setup.
+	private func addWorkGoal(to menu: NSMenu) {
+		let store = WorkGoalStore.shared
+		guard store.hasLogin else {
+			menu.addItem(action("Work Goal – Set Up Dr. Plano …", #selector(showWorkGoalSetup)))
+			return
+		}
+		store.refreshToday()
+		store.refreshIfStale()
+		menu.addItem(cardItem(WorkGoalBar(store: store, clock: clock)))
+	}
+
 	/// The usage limits of the accounts, see ``AccountUsageStore``. The card is one item with the account that VS Code
 	/// uses, and its flyout has all accounts, see ``AccountUsageCard``. With a Slack token, the item also has the card
 	/// of the Slack response time, left of the usage card.
@@ -871,6 +884,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
 	@objc private func showSetup() {
 		SetupWindow.show(tab: .hooks)
+	}
+
+	@objc private func showWorkGoalSetup() {
+		SetupWindow.show(tab: .workGoal)
 	}
 
 	@objc private func showOutputs() {

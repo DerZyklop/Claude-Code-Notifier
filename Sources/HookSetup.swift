@@ -193,7 +193,7 @@ final class HookSetup: ObservableObject {
 }
 
 enum SetupTab: Hashable {
-	case hooks, outputs, slack, schedules, accounts
+	case hooks, outputs, slack, schedules, accounts, workGoal
 }
 
 /// The tab that the setup window shows.
@@ -302,6 +302,9 @@ struct SetupView: View {
 			AccountsView()
 				.tabItem { Text("Accounts") }
 				.tag(SetupTab.accounts)
+			WorkGoalView()
+				.tabItem { Text("Work Goal") }
+				.tag(SetupTab.workGoal)
 		}
 		.padding(.top, 8)
 		.onChange(of: navigation.tab) { _ in LightSimulation.shared.stopAll() }

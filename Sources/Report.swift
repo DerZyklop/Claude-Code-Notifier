@@ -166,6 +166,8 @@ final class Report: ObservableObject {
 		var archivedSessionIDs: () -> Set<String>? = { nil }
 		/// The entries of Timing.app in an interval, or `nil` if they cannot be read right now.
 		var timingEntries: (DateInterval) -> [TimeTracking.Entry]? = { _ in nil }
+		/// The keychain with the tokens of ``Report/secretVariables``, or `nil` for only the login shell.
+		var keychain: Keychain? = nil
 		var now: () -> Date
 		var calendar: Calendar
 		var defaults: UserDefaults
@@ -190,6 +192,7 @@ final class Report: ObservableObject {
 			weekdayTasks: [2: ["🧠 [Reflect ticket](https://drplano.atlassian.net/issues?jql=created%20%3E%3D%20-7d%20AND%20textfields%20~%20%22%27Reflect%20on%20your%20upcoming%20retro%27%22%20AND%20assignee%20%3D%20currentUser()%0AORDER%20BY%20created%20DESC&referrer=quick-find)"]],
 			archivedSessionIDs: { VSCodeArchive.sessionIDs() },
 			timingEntries: { Timing.entries(in: $0) },
+			keychain: .live,
 			now: Date.init,
 			calendar: .current,
 			defaults: .standard,
@@ -653,11 +656,21 @@ final class Report: ObservableObject {
 		try? command.input.write(to: supportFolder.appendingPathComponent("last-run-input.json"), options: .atomic)
 	}
 
-	/// The values of variables of the login shell. A missing or empty variable is not in the result.
+	/// The values of variables of the login shell. A missing or empty variable is not in the result. A token of
+	/// ``secretVariables`` comes from the keychain when the keychain has it, see ``Keychain/service(for:)``. So the
+	/// token does not have to be in a file of the login shell.
 	func loginEnvironment(_ names: [String]) async -> [String: String] {
+		var secrets: [String: String] = [:]
+		if let keychain = system.keychain {
+			for name in names where Self.secretVariables.contains(name) {
+				secrets[name] = await keychain.read(service: Keychain.service(for: name))
+			}
+		}
+		let names = names.filter { secrets[$0] == nil }
+		guard !names.isEmpty else { return secrets }
 		let script = "printf '%s\\0' " + names.map { "\"$\($0)\"" }.joined(separator: " ")
 		let values = await system.run(loginShell(["/bin/sh", "-c", script])).output.components(separatedBy: "\0")
-		return Dictionary(uniqueKeysWithValues: zip(names, values).filter { !$0.1.isEmpty })
+		return Dictionary(uniqueKeysWithValues: zip(names, values).filter { !$0.1.isEmpty }).merging(secrets) { $1 }
 	}
 
 	func git(_ arguments: [String], in folder: URL? = nil) async -> String {

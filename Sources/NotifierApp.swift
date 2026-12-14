@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 		AccountUsageStore.shared.refreshIfStale()
 		SlackReplies.shared.start()
 		SentryIssues.shared.start()
+		WorkGoalStore.shared.start()
 	}
 
 	func applicationWillTerminate(_ notification: Notification) {

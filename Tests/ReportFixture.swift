@@ -61,7 +61,7 @@ struct ReportFixture {
 		environment: [String: String] = credentials,
 		body: @escaping @Sendable (URLRequest) -> Data, status: Int = 200,
 		failure: @escaping @Sendable (URLRequest) -> Error? = { _ in nil }, beforeAnswer: @escaping @Sendable () -> Void = {},
-		timingEntries: @escaping (DateInterval) -> [TimeTracking.Entry]? = { _ in nil }) throws {
+		timingEntries: @escaping (DateInterval) -> [TimeTracking.Entry]? = { _ in nil }, keychain: Keychain? = nil) throws {
 		root = FileManager.default.temporaryDirectory.appendingPathComponent("ReportTests-\(UUID().uuidString)")
 		let folder = root.appendingPathComponent("project")
 		try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -73,6 +73,7 @@ struct ReportFixture {
 		let log = log
 		report = Report(kind: kind, system: Report.System(
 			folder: folder, supportFolder: root.appendingPathComponent("support"), weekdayTasks: [2: ["Reflect"]], timingEntries: timingEntries,
+			keychain: keychain,
 			now: { now },
 			calendar: calendar, defaults: defaults,
 			prompt: { $0 == kind.promptResource ? "PROMPT" : nil },

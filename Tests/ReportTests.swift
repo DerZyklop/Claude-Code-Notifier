@@ -35,6 +35,26 @@ import Testing
 		#expect(Report.forNotification("session-1") == nil)
 	}
 
+	@Test func loginEnvironmentTakesATokenFromTheKeychainFirst() async throws {
+		// The keychain has only the Slack token.
+		let keychain = Keychain { command in
+			command.arguments.contains("Claude Code Pulse – SLACK_USER_TOKEN")
+				? .init(status: 0, output: "", error: "password: \"from keychain\"\n") : .init(status: Keychain.notFound, output: "", error: "")
+		}
+		let environment = ["SLACK_USER_TOKEN": "from shell", "JIRA_API_TOKEN": "jira from shell", "JIRA_API_EMAIL": "me@example.com"]
+		let fixture = try ReportFixture(kind: .morningOverview, claudeOutput: overviewText, environment: environment,
+			body: { ReportFixture.morningBody(of: $0) }, keychain: keychain)
+		defer { fixture.cleanUp() }
+		#expect(await fixture.report.loginEnvironment(["SLACK_USER_TOKEN", "JIRA_API_TOKEN", "JIRA_API_EMAIL"])
+			== ["SLACK_USER_TOKEN": "from keychain", "JIRA_API_TOKEN": "jira from shell", "JIRA_API_EMAIL": "me@example.com"])
+		// The shell is not asked for the token of the keychain.
+		#expect(fixture.log.commands.last?.arguments[4] == #"printf '%s\0' "$JIRA_API_TOKEN" "$JIRA_API_EMAIL""#)
+		// With each value in the keychain, no shell starts.
+		let count = fixture.log.commands.count
+		#expect(await fixture.report.loginEnvironment(["SLACK_USER_TOKEN"]) == ["SLACK_USER_TOKEN": "from keychain"])
+		#expect(fixture.log.commands.count == count)
+	}
+
 	@Test func loginEnvironmentLeavesOutEmptyVariables() async throws {
 		let fixture = try ReportFixture(kind: .morningOverview, claudeOutput: overviewText, environment: ["A_B": "x y", "EMPTY": ""],
 			body: { ReportFixture.morningBody(of: $0) })

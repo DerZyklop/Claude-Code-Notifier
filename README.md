@@ -219,6 +219,68 @@ the body. The count of 5 is `shownIssues` in `Sources/Sentry.swift`. Sentry stop
 count at 1000, and the header then shows »1000+ issues«. If a variable is not set or the request fails, the card names the reason. The run of
 Claude never gets `SENTRY_AUTH_TOKEN`.
 
+## Work goal
+
+The first line of the menu is a small bar for your work of the last 7 days. The full width of the bar is the goal of
+30 hours. Behind the bar, a text shows the hours that are missing to the goal, for example »8.5 h left«. If the goal is reached, the text is »✓«. The 7 days are today and the 6 days
+before it. A day goes from the time of the schedule of the morning overview to the same time on the next date, like
+in the time tracking.
+
+Each day with work is one segment of the bar, the oldest on the left. The color of a segment names its source:
+
+| Day | Hours | Color |
+|---|---|---|
+| A day with a working time in Dr. Plano | The paid time of its working times: end − start − pause | Teal |
+| A past Monday, Tuesday, Wednesday or Thursday without a working time | 8 hours, as an assumption | Yellow |
+| Today without a working time | The work that Timing.app recorded so far, in the project »Work« | Dark teal |
+| Each other day without a working time | None | – |
+
+- **Assumption:** the 8 hours hold for each such day, also for one or more days between two days with a working time.
+  Enter the day in Dr. Plano, and the next update shows its real hours.
+- **Today:** a gap of less than 10 minutes between two work entries of Timing is work, like in the time tracking.
+- **Tooltip:** the hours of each source with its days, the missing hours and the time of the data.
+- **Goal reached:** the teal segments are green.
+- **Year:** below the bar, a second bar shows your overwork or underwork of the year, with its hours behind it, for
+  example »−20.7 h«. A line in the center is zero. Underwork goes from the line to the left, in orange. Overwork goes
+  to the right, in green. A half of the bar is 30 hours. It is the ledger of your work rule in Dr. Plano, as in the work rule tracker, from 1 January to now.
+  The app uses the rule with the shortest period that keeps a ledger, for example the target hours of the week.
+  The text shows the ledger before the period that runs, because the full target of that period counts from its
+  start. The tooltip also names the ledger with that period. It also says that a negative number is underwork.
+  The app adds the work of the 7 days that Dr. Plano does not have yet: the 8 hours of each assumption, and the work
+  of today from Timing. So a day that you did not enter yet does not look like underwork. The tooltip names these hours. The same request gives the working
+  times and the ledger. If Dr. Plano has no such rule for you, the text is not there.
+- **Login:** enter your email of Dr. Plano in »Setup …« › »Work Goal«. The app never asks for your password. The tab
+  shows a `security` command with a copy button. Run it in the Terminal. macOS then asks for the password and stores
+  it in your login keychain, and the app reads it from there, see »Keychain« below. Without an email, the first
+  line of the menu is the item »Work Goal – Set Up Dr. Plano …«. The email goes into the settings file.
+- **Requests:** the app asks the backend of Dr. Plano at most once per hour, also after a restart of the app. A click on the arrow
+  behind the bars asks now. It
+  reads the working times of the page »Auswertung« with GET requests and changes nothing. After a failure, the bar
+  keeps the older data and shows »⚠︎«, and the tooltip names the reason.
+- **API version:** the backend only answers a request with its exact API version. The app reads the version from the
+  branch `origin/master` of the project folder `~/S/plano`, with `git show`. When the backend refuses the version, the
+  app runs `git fetch origin master` and tries one more time.
+
+## Keychain
+
+The app can read each secret from the login keychain of macOS. It never writes to the keychain: you add each item
+in the Terminal, so the app never sees a secret that you type. It uses the program `/usr/bin/security` for this,
+because each build of the app has a new signature, and the keychain would ask for your Mac password after each build.
+Each other program of your user can read these items in the same way. But the secret is in no file of your dotfiles
+and in no variable of each process.
+
+- **Dr. Plano:** the item `Claude Code Pulse – Dr. Plano`, with your email as the account. The setup window shows the
+  command that adds it.
+- **Tokens:** for `BITBUCKET_API_TOKEN`, `JIRA_API_TOKEN`, `SLACK_USER_TOKEN` and `SENTRY_AUTH_TOKEN`, the app first
+  looks for an item of the keychain. Only without it, the app reads the variable of the login shell. Add an item with
+  this command, which asks for the token:
+
+  ```sh
+  security add-generic-password -U -T /usr/bin/security -a "$USER" -s "Claude Code Pulse – SLACK_USER_TOKEN" -w
+  ```
+
+  Then remove the variable from the file of your login shell, if no other tool needs it.
+
 ## Usage of your accounts
 
 Right of the card of the Slack response time, a card shows the limits of your Claude accounts. The two cards are side
@@ -491,6 +553,8 @@ web pages.
 
 - `~/Library/Preferences/local.claude-code-notifier.app.plist` holds the settings that differ from the default.
 - macOS keeps the notification permission, the login item and an empty Metal cache folder.
+- The login keychain holds the password of Dr. Plano, and the tokens that you added, see »Keychain«. The settings
+  file holds the email, your working times of the last 7 days and your user ID of Dr. Plano.
 - The app writes no logs and no caches. Its only files are the morning overviews and `stats.md` in the folder of the setting, and DiDi in the project folder.
 - `~/Library/Application Support/local.claude-code-notifier.app/slack-response-times.json` holds the waits of the
   Slack response time, see above. The settings file holds the times of your Slack reactions of the last 7 days, in
