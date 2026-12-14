@@ -45,7 +45,7 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   fold row shows or hides its rows. → on the row of a report opens its submenu.
 - **Notifications:** one for each session. A newer one replaces the older one. A click opens the chat of the session in VS Code, like a
   click on its row.
-- **Sound:** the ring of the bubble. It stops after 5 minutes without an answer. The bubble then is gray, as the sign that it is muted. When you open the menu, the 5 minutes start again. A new morning overview plays »Funk«
+- **Sound:** the ring of the bubble. It stops after 5 minutes without an answer. The bubble then is gray, as the sign that it is muted. When you open the menu, send a prompt to a session or answer its question, the 5 minutes start again. A new morning overview plays »Funk«
   once. An important session that waits for you plays a sound every 15 s. You choose this sound in the setup window:
   one of three knocks of the app or a sound of macOS. Silent mode and »Sound« › »Off« in »Setup …« › »Outputs« turn all sounds off.
 - **Silent mode:** ⌥-click on the icon turns it on for 1 hour, or off. A right-click on the icon opens a menu. Its first item

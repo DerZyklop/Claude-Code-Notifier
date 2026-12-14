@@ -218,9 +218,21 @@ final class AttentionBubble {
 		return askedSince.values.max()?.addingTimeInterval(Self.chimeLimit)
 	}
 
-	/// Gives each asking session a new time, e.g. when the user opens the menu: the chime plays again.
+	/// Gives each asking session a new time, e.g. when the user opens the menu: the chime plays again. A session that
+	/// asks since a later time keeps its time.
 	func restartChime(at now: Date = Date()) {
-		askedSince = askedSince.mapValues { _ in now }
+		askedSince = askedSince.mapValues { max($0, now) }
+	}
+
+	/// The last interaction that restarted the chime, see ``restartChime(afterInteraction:)``.
+	private var lastInteraction: Date?
+
+	/// Restarts the chime when the user interacted with a session after the last restart, e.g. with a prompt: the user
+	/// works, so the chime plays again.
+	func restartChime(afterInteraction date: Date?) {
+		guard let date, date > lastInteraction ?? .distantPast else { return }
+		lastInteraction = date
+		restartChime(at: date)
 	}
 
 	/// Follows the sound setting of the setup window, see ``SoundMode``, and stays silent while a Focus of macOS is on.

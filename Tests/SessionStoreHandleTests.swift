@@ -548,6 +548,22 @@ private struct Fixture {
 		#expect(try #require(session.interacted) > old)
 	}
 
+	@Test func lastInteractionIsTheNewestOneOfAllSessions() throws {
+		let fixture = try Fixture()
+		defer { fixture.cleanUp() }
+		#expect(fixture.store.lastInteraction == nil)
+		fixture.handle("Stop", id: "s1")
+		#expect(fixture.store.lastInteraction == nil)
+		fixture.handle("UserPromptSubmit", id: "s2")
+		let first = try #require(fixture.store.lastInteraction)
+		// The work of Claude is no interaction.
+		fixture.handle("PostToolUse", id: "s2")
+		fixture.handle("Stop", id: "s2")
+		#expect(fixture.store.lastInteraction == first)
+		fixture.handle("UserPromptSubmit", id: "s1")
+		#expect(try #require(fixture.store.lastInteraction) > first)
+	}
+
 	@Test func answerToAQuestionIsAnInteraction() throws {
 		let fixture = try Fixture()
 		defer { fixture.cleanUp() }

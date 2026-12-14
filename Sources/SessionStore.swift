@@ -475,6 +475,11 @@ final class SessionStore: ObservableObject {
 		!asking.isEmpty
 	}
 
+	/// When you last interacted with a session, see ``Session/interacted``. `nil` while the app knows no interaction.
+	var lastInteraction: Date? {
+		sessions.values.compactMap(\.interacted).max()
+	}
+
 	/// The sessions of the short card that ask you and are not silenced: the bubble of the menu bar counts them, and
 	/// each one has a bubble as the icon of its row.
 	var asking: [Session] {

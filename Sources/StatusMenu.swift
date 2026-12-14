@@ -153,6 +153,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		let askingSessions = SessionStore.shared.asking
 		var asking = hasProblem ? 0 : askingSessions.count
 		attention.track(asking: Set(askingSessions.map(\.id)))
+		// The user works with a session, so the chime of each asking session starts again.
+		attention.restartChime(afterInteraction: SessionStore.shared.lastInteraction)
 		if simulation.waiting { asking = max(asking, 1) }
 		let slackInBubble = max(SlackReplies.shared.unsilenced.count, simulation.slack ? 1 : 0)
 		let waiting = asking + (SettingsKey.isOn(SettingsKey.slackInBubble) ? slackInBubble : 0)

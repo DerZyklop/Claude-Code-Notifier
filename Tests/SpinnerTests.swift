@@ -875,4 +875,27 @@ private let stillColor = NSColor(srgbRed: 0.2, green: 0.4, blue: 0.6, alpha: 1)
 		#expect(bubble.allowsChime(at: later))
 		#expect(!bubble.isChimeOver(at: later))
 	}
+
+	@Test func anInteractionWithASessionRestartsTheChimeOnce() {
+		let bubble = AttentionBubble(button: makeButton())
+		let start = Date()
+		let later = start.addingTimeInterval(AttentionBubble.chimeLimit * 2)
+		bubble.track(asking: ["a"], at: start)
+		bubble.restartChime(afterInteraction: nil)
+		#expect(bubble.isChimeOver(at: later))
+		bubble.restartChime(afterInteraction: later)
+		#expect(bubble.askedSince == ["a": later])
+		// The same interaction does not restart the chime again.
+		let end = later.addingTimeInterval(AttentionBubble.chimeLimit)
+		bubble.restartChime(afterInteraction: later)
+		#expect(bubble.isChimeOver(at: end))
+	}
+
+	@Test func anOldInteractionKeepsTheTimeOfANewQuestion() {
+		let bubble = AttentionBubble(button: makeButton())
+		let start = Date()
+		bubble.track(asking: ["a"], at: start)
+		bubble.restartChime(afterInteraction: start.addingTimeInterval(-AttentionBubble.chimeLimit))
+		#expect(bubble.askedSince == ["a": start])
+	}
 }
