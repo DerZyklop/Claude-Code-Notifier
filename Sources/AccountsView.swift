@@ -15,21 +15,32 @@ final class AccountLogin: ObservableObject {
 	@Published private(set) var failure: String?
 	/// The result of the last login that did not add an account, for example because the account is in the list.
 	@Published private(set) var notice: String?
-	/// Whether the app created the folder for this login, see ``startNew()``.
-	private var isNew = false
+	/// The email of the new folder that the app created for this login, see ``startNew(email:)``.
+	private var newEmail: String?
 	private var process: Process?
 	/// The output of the command so far, for the reason of a failure.
 	private var output = ""
 	/// Stays open while the login runs, so that the prompt of the command for a code does not end it with an empty input.
 	private var input: FileHandle?
 
-	/// Logs in to a new folder. The login page decides the account. The folder joins the list only when no other
-	/// folder has the same account, see ``AccountUsageStore/adopt(_:)``.
-	func startNew() {
+	/// Logs in to the folder of the email, see ``AccountUsageStore/directory(forEmail:home:)``. The app creates the
+	/// folder when it is not there. The login page decides the account. A new folder joins the list only when the
+	/// login has this email, see ``AccountUsageStore/adopt(_:email:)``.
+	func startNew(email: String) {
+		let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard let directory = AccountUsageStore.directory(forEmail: email) else {
+			failure = "»\(email)« is no email."
+			return
+		}
+		if FileManager.default.fileExists(atPath: directory.path) {
+			AccountUsageStore.shared.show(directory)
+			start(directory: directory, newEmail: nil, email: email)
+			return
+		}
 		do {
-			let directory = try AccountUsageStore.createDirectory()
+			try AccountUsageStore.createDirectory(directory)
 			AccountUsageStore.shared.hold(directory)
-			start(directory: directory, isNew: true)
+			start(directory: directory, newEmail: email, email: email)
 		} catch {
 			failure = "The folder for the account could not be created: \(error.localizedDescription)"
 		}
@@ -37,17 +48,18 @@ final class AccountLogin: ObservableObject {
 
 	/// Logs in to a folder of the list again.
 	func start(directory: URL) {
-		start(directory: directory, isNew: false)
+		start(directory: directory, newEmail: nil, email: nil)
 	}
 
-	private func start(directory: URL, isNew: Bool) {
+	/// `email` fills the email field of the login page.
+	private func start(directory: URL, newEmail: String?, email: String?) {
 		cancel()
 		failure = nil
 		output = ""
 		notice = nil
 		url = nil
-		self.isNew = isNew
-		let command = AccountUsageProbe.command(["auth", "login", "--claudeai"], directory: directory, timeout: 0)
+		let command = AccountUsageProbe.command(["auth", "login", "--claudeai"] + (email.map { ["--email", $0] } ?? []),
+			directory: directory, timeout: 0)
 		let process = Process()
 		process.executableURL = URL(fileURLWithPath: command.executable)
 		process.arguments = command.arguments
@@ -67,6 +79,7 @@ final class AccountLogin: ObservableObject {
 			Task { @MainActor in await self.ended(ended, rest: rest) }
 		}
 		self.directory = directory
+		self.newEmail = newEmail
 		do {
 			try process.run()
 		} catch {
@@ -126,18 +139,17 @@ final class AccountLogin: ObservableObject {
 	/// A new folder joins the list after a login, else it goes away.
 	private func finish(success: Bool) {
 		let directory = directory
-		let isNew = isNew
+		let newEmail = newEmail
 		process = nil
 		input = nil
 		self.directory = nil
-		self.isNew = false
+		self.newEmail = nil
 		guard let directory else { return }
 		let store = AccountUsageStore.shared
 		Task {
-			if !isNew {
-				store.refreshAll()
-			} else if success {
-				notice = await store.adopt(directory)
+			guard let newEmail else { return store.refreshAll() }
+			if success {
+				notice = await store.adopt(directory, email: newEmail)
 			} else {
 				await store.remove(directory)
 			}
@@ -151,10 +163,27 @@ struct AccountsView: View {
 	@ObservedObject private var login = AccountLogin.shared
 	@State private var removal: AccountUsageEntry?
 	@State private var code = ""
+	@State private var email = ""
 
 	private func sendCode() {
 		login.send(code: code)
 		code = ""
+	}
+
+	private func addAccount() {
+		guard login.directory == nil, AccountUsageStore.directory(forEmail: email) != nil else { return }
+		login.startNew(email: email)
+		email = ""
+	}
+
+	/// The title of the button that gives the account its folder `~/.claude-<email>`, or `nil` when the row needs no
+	/// such button. The folder of the VS Code sessions gets a folder in addition. A folder of the app with another
+	/// name gets the new folder in its place. Each needs a new login.
+	private func ownFolderTitle(_ entry: AccountUsageEntry) -> String? {
+		guard let email = entry.email, let own = AccountUsageStore.directory(forEmail: email),
+			own.standardizedFileURL.path != entry.directory.standardizedFileURL.path else { return nil }
+		if store.isSessionDirectory(entry.directory) { return "Add Folder …" }
+		return AccountUsageStore.isCreatedByApp(entry.directory) ? "Rename Folder …" : nil
 	}
 
 	var body: some View {
@@ -176,12 +205,15 @@ struct AccountsView: View {
 
 			Divider()
 			HStack {
-				Button("Add Account …") { login.startNew() }
-					.disabled(login.directory != nil)
-				Text("Opens the login page of Claude. The account that you log in to joins the list.")
-					.font(.caption).foregroundStyle(.secondary)
-					.fixedSize(horizontal: false, vertical: true)
+				TextField("Email of the account", text: $email)
+					.textFieldStyle(.roundedBorder)
+					.onSubmit(addAccount)
+				Button("Add Account …", action: addAccount)
+					.disabled(login.directory != nil || AccountUsageStore.directory(forEmail: email) == nil)
 			}
+			Text("Creates the folder `~/.claude-<email>` and opens the login page of Claude. Log in with this email.")
+				.font(.caption).foregroundStyle(.secondary)
+				.fixedSize(horizontal: false, vertical: true)
 
 			HStack {
 				Text("A login and each update of the usage start the `claude` command of your login shell.")
@@ -206,6 +238,10 @@ struct AccountsView: View {
 		}
 	}
 
+	static func folder(forEmail email: String) -> String {
+		AccountUsageStore.directory(forEmail: email).map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? ""
+	}
+
 	static func folder(_ entry: AccountUsageEntry) -> String {
 		(entry.directory.path as NSString).abbreviatingWithTildeInPath
 	}
@@ -218,6 +254,10 @@ struct AccountsView: View {
 				ProgressView().controlSize(.small)
 			} else if entry.needsLogin {
 				Button("Log In") { login.start(directory: entry.directory) }
+			} else if let title = ownFolderTitle(entry), let email = entry.email {
+				Button(title) { login.startNew(email: email) }
+					.disabled(login.directory != nil)
+					.help("Logs in to the folder \(Self.folder(forEmail: email)). The account needs a new login for it.")
 			}
 			Button {
 				removal = entry

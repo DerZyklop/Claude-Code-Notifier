@@ -141,7 +141,7 @@ final class AccountUsageStore: ObservableObject {
 		self.sessionDirectory = sessionDirectory
 	}
 
-	/// The new folders of logins that run now. They join the list in ``adopt(_:)``.
+	/// The new folders of logins that run now. They join the list in ``adopt(_:email:)``.
 	private var held: Set<String> = []
 
 	func hold(_ directory: URL) {
@@ -170,14 +170,21 @@ final class AccountUsageStore: ObservableObject {
 		refresh(entries.map(\.id))
 	}
 
+	/// Whether the folder is the folder of the VS Code sessions, see ``AccountUsageEntry/isSessionAccount``.
+	func isSessionDirectory(_ directory: URL) -> Bool {
+		directory.standardizedFileURL.path == sessionDirectory.standardizedFileURL.path
+	}
+
+	/// The folder of the VS Code sessions is on the list only while no other folder of the list has its account.
 	private func syncDirectories() {
 		let old = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
 		let excluded = hidden.union(held)
 		let sessionAccount = accountID(sessionDirectory)
-		let new = directories().filter { !excluded.contains($0.path) }.map { directory in
+		let listed = directories().filter { !excluded.contains($0.path) }
+		let hasOwnFolder = sessionAccount != nil && listed.contains { !isSessionDirectory($0) && accountID($0) == sessionAccount }
+		let new = listed.filter { !hasOwnFolder || !isSessionDirectory($0) }.map { directory in
 			var entry = old[directory.path] ?? AccountUsageEntry(directory: directory)
-			entry.isSessionAccount = directory.standardizedFileURL.path == sessionDirectory.standardizedFileURL.path
-				|| sessionAccount != nil && accountID(directory) == sessionAccount
+			entry.isSessionAccount = isSessionDirectory(directory) || sessionAccount != nil && accountID(directory) == sessionAccount
 			entry.plan = plan(directory)
 			return entry
 		}
@@ -216,18 +223,24 @@ final class AccountUsageStore: ObservableObject {
 		syncDirectories()
 	}
 
-	/// Keeps the folder of a new login, unless another folder has the same account. Then the new folder goes away, and
-	/// the other folder is on the list again. Gives the reason when the new folder goes away.
-	func adopt(_ directory: URL) async -> String? {
-		held.remove(directory.path)
+	/// Puts a folder that »Remove« took off the list on the list again.
+	func show(_ directory: URL) {
+		hidden.remove(directory.path)
+	}
+
+	/// Keeps the folder of a new login when the login has the email of the folder name. Then each other folder with the
+	/// same account goes away, but not the folder of the VS Code sessions. With another email, the new folder goes
+	/// away. Gives the reason then.
+	func adopt(_ directory: URL, email expected: String) async -> String? {
 		let email = await AccountUsageProbe.email(directory: directory)
-		let others = directories().filter { $0.path != directory.path }
-		if let email {
-			for other in others where await AccountUsageProbe.email(directory: other)?.lowercased() == email.lowercased() {
-				await remove(directory)
-				hidden.remove(other.path)
-				refreshAll()
-				return "\(email) is in the list already."
+		guard let email, email.lowercased() == expected.lowercased() else {
+			await remove(directory)
+			return "You logged in as \(email ?? "no account"), not as \(expected). Add the account with its own email."
+		}
+		held.remove(directory.path)
+		if let account = accountID(directory) {
+			for other in directories() where other.path != directory.path && !isSessionDirectory(other) && accountID(other) == account {
+				await remove(other)
 			}
 		}
 		refreshAll()
@@ -266,14 +279,18 @@ final class AccountUsageStore: ObservableObject {
 		FileManager.default.fileExists(atPath: directory.appendingPathComponent(markerName).path)
 	}
 
-	/// A new folder `~/.claude-account-<n>` with the first free number, with the marker of the app.
-	nonisolated static func createDirectory(home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> URL {
-		var number = 1
-		while FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude-account-\(number)").path) { number += 1 }
-		let directory = home.appendingPathComponent(".claude-account-\(number)", isDirectory: true)
+	/// The folder of the account with the email: `~/.claude-<email>`, the email in lower case. `nil` when the text is
+	/// no email. Claude Code keeps a login under the path of its folder, so a folder cannot get a new name later.
+	nonisolated static func directory(forEmail email: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL? {
+		let email = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+		guard email.range(of: #"^[^@/\s]+@[^@/\s]+\.[^@/\s]+$"#, options: .regularExpression) != nil else { return nil }
+		return home.appendingPathComponent(".claude-\(email)", isDirectory: true)
+	}
+
+	/// Creates the folder with the marker of the app.
+	nonisolated static func createDirectory(_ directory: URL) throws {
 		try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 		FileManager.default.createFile(atPath: directory.appendingPathComponent(markerName).path, contents: Data())
-		return directory
 	}
 
 	/// The default folder first, then each folder `~/.claude-*` that Claude Code uses: it holds a `.claude.json`.

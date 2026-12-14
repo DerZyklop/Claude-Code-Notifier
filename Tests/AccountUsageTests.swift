@@ -114,6 +114,25 @@ private func output(sevenDay: String = #"{"utilization":0.405,"resetsAt":9000}"#
 		#expect(store.entries.map(\.isSessionAccount) == [false, true])
 	}
 
+	/// The folder of the sessions leaves the list when another folder has its account.
+	@Test func showsTheFolderOfTheSessionsOnlyWithoutAnotherFolderOfItsAccount() {
+		var ids = ["/s": "x", "/a": "y", "/b": "x"]
+		let store = AccountUsageStore(directories: { ["/s", "/a", "/b"].map { URL(fileURLWithPath: $0) } }, fetch: { _ in .init() },
+			accountID: { ids[$0.path] }, sessionDirectory: URL(fileURLWithPath: "/s"))
+		store.refreshIfStale()
+		#expect(store.entries.map(\.directory.path) == ["/a", "/b"])
+		#expect(store.entries.map(\.isSessionAccount) == [false, true])
+		// The sessions change to an account without its own folder.
+		ids["/s"] = "z"
+		store.refreshIfStale()
+		#expect(store.entries.map(\.directory.path) == ["/s", "/a", "/b"])
+		#expect(store.entries.map(\.isSessionAccount) == [true, false, false])
+		// The folder of the sessions has no login.
+		ids["/s"] = nil
+		store.refreshIfStale()
+		#expect(store.entries.map(\.directory.path) == ["/s", "/a", "/b"])
+	}
+
 	@Test func updatesOnlyStaleAccounts() async throws {
 		var fetched: [String] = []
 		let store = AccountUsageStore(directories: { [URL(fileURLWithPath: "/a"), URL(fileURLWithPath: "/b")] }, fetch: { url in
@@ -158,14 +177,20 @@ private func output(sevenDay: String = #"{"utilization":0.405,"resetsAt":9000}"#
 }
 
 @Suite struct AccountUsageNewDirectoryTests {
-	@Test func takesTheFirstFreeNumberAndMarksTheFolder() throws {
+	@Test func namesTheFolderByTheEmailAndMarksIt() throws {
 		let home = FileManager.default.temporaryDirectory.appendingPathComponent("AccountUsageTests-\(UUID().uuidString)")
 		defer { try? FileManager.default.removeItem(at: home) }
 		try FileManager.default.createDirectory(at: home.appendingPathComponent(".claude-account-1"), withIntermediateDirectories: true)
-		let directory = try AccountUsageStore.createDirectory(home: home)
-		#expect(directory.lastPathComponent == ".claude-account-2")
+		let directory = try #require(AccountUsageStore.directory(forEmail: " Mui@Example.com ", home: home))
+		#expect(directory.lastPathComponent == ".claude-mui@example.com")
+		try AccountUsageStore.createDirectory(directory)
 		#expect(AccountUsageStore.isCreatedByApp(directory))
 		#expect(!AccountUsageStore.isCreatedByApp(home.appendingPathComponent(".claude-account-1")))
+	}
+
+	@Test(arguments: ["", "mui", "mui@example", "a/b@example.com", "a b@example.com", "a@b@example.com"])
+	func givesNoFolderWithoutAnEmail(text: String) {
+		#expect(AccountUsageStore.directory(forEmail: text) == nil)
 	}
 }
 

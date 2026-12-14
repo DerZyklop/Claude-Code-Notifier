@@ -240,12 +240,17 @@ accounts follow by their reset time, the soonest first.
 - **Keyboard:** while a limit of the VS Code account is almost used, the key rows of the NuPhy keyboard show a steady red. At 95 %, the bottom row is red, from Ctrl to the right arrow key. Each further percent adds the row above it:
   the Shift row at 96 %, the Caps Lock row at 97 % and the Tab row at 98 %. The number row follows at 99 %, and the top row at 100 %. The red shows above all other lights but the red ring. Turn it off with »Usage on the Key Rows« in the tab
   »Outputs« of the setup window. The light follows the last update of the data, see »When« below.
-- **Accounts:** the default folder `~/.claude`, and each folder `~/.claude-*` with a `.claude.json` in it.
-- **Add an account:** click »Accounts …« in the card, then »Add Account …«. The narrow card has no »Accounts …«:
-  open »Setup …« › »Accounts« in its place. The app creates the folder
-  `~/.claude-account-<n>` and runs `claude auth login` for it, which opens the login page of Claude. The page decides
-  the account. If the account is in the list already, the app logs
-  out of the new folder and deletes it. An account without a login gets »Log In«.
+- **Accounts:** each folder `~/.claude-*` with a `.claude.json` in it. Each account has its own folder,
+  `~/.claude-<email>`. The default folder `~/.claude` holds the login of VS Code. It only decides which account gets
+  the »VS Code« tag. It is on the list only while no other folder has its account. Then »Add Folder …« in the Accounts
+  tab gives the account its own folder.
+- **Add an account:** click »Accounts …« in the card, type the email of the account, then click »Add Account …«. The
+  app creates the folder `~/.claude-<email>` and runs `claude auth login` for it, which opens the login page of Claude.
+  If you log in with another email, the app logs out of the new folder and deletes it. If another folder has the
+  same account, the app removes that folder, as »Remove an account« tells. An account without a login gets »Log In«.
+- **Rename a folder:** a folder that the app created with another name, for example `~/.claude-account-1`, gets
+  »Rename Folder …«. Claude Code keeps a login under the path of its folder. Thus the app creates `~/.claude-<email>`,
+  starts a new login for it, and then removes the old folder.
 - **Remove an account:** the minus button in the Accounts tab. For a folder that the app created, the app logs out and
   deletes the folder. Any other folder, for example `~/.claude`, only leaves the list.
 - **How:** the app runs `claude -p` with a prompt of one token for each account, and reads the limits from its
