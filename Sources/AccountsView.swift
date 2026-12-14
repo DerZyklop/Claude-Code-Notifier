@@ -13,6 +13,9 @@ final class AccountLogin: ObservableObject {
 	/// The login page, from the output of the command.
 	@Published private(set) var url: URL?
 	@Published private(set) var failure: String?
+	/// The state of the code that ``send(code:)`` sent: the wait for the command, then the answer of the command, for
+	/// example »Invalid code. Please make sure the full code was copied.«
+	@Published private(set) var codeState: String?
 	/// The result of the last login that did not add an account, for example because the account is in the list.
 	@Published private(set) var notice: String?
 	/// The email of the new folder that the app created for this login, see ``startNew(email:)``.
@@ -98,7 +101,12 @@ final class AccountLogin: ObservableObject {
 	func send(code: String) {
 		let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !code.isEmpty, let input else { return }
-		try? input.write(contentsOf: Data((code + "\n").utf8))
+		do {
+			try input.write(contentsOf: Data((code + "\n").utf8))
+			codeState = "Claude reads the code …"
+		} catch {
+			codeState = "The code did not reach the command: \(error.localizedDescription)"
+		}
 	}
 
 	func cancel() {
@@ -109,6 +117,7 @@ final class AccountLogin: ObservableObject {
 
 	private func read(_ text: String) {
 		output += text
+		if let answer = Self.promptAnswer(output: output) { codeState = answer }
 		guard url == nil, let range = text.range(of: #"https://\S+oauth/authorize\S*"#, options: .regularExpression) else { return }
 		url = URL(string: String(text[range]))
 	}
@@ -136,12 +145,22 @@ final class AccountLogin: ObservableObject {
 		return "The login failed: \(reason.prefix(200))" + (reason.hasSuffix(".") ? "" : ".")
 	}
 
+	/// The last line that the command wrote after its prompt for the code, without terminal colors. `nil` when the
+	/// command wrote nothing after the prompt.
+	nonisolated static func promptAnswer(output: String) -> String? {
+		let plain = output.replacingOccurrences(of: "\u{1B}\\[[0-9;?]*[A-Za-z]", with: "", options: .regularExpression)
+		guard let prompt = plain.range(of: "Paste code here if prompted >") else { return nil }
+		return plain[prompt.upperBound...].components(separatedBy: .newlines)
+			.map { $0.trimmingCharacters(in: .whitespaces) }.last { !$0.isEmpty }
+	}
+
 	/// A new folder joins the list after a login, else it goes away.
 	private func finish(success: Bool) {
 		let directory = directory
 		let newEmail = newEmail
 		process = nil
 		input = nil
+		codeState = nil
 		self.directory = nil
 		self.newEmail = nil
 		guard let directory else { return }
@@ -307,6 +326,10 @@ struct AccountsView: View {
 				}
 				Spacer()
 				Button("Cancel") { login.cancel() }
+			}
+			if let state = login.codeState {
+				Text(state).font(.caption).foregroundStyle(.secondary)
+					.fixedSize(horizontal: false, vertical: true)
 			}
 		}
 		.padding(10)

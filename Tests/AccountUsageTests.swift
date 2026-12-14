@@ -334,4 +334,15 @@ private func output(sevenDay: String = #"{"utilization":0.405,"resetsAt":9000}"#
 	func namesTheLastLine(output: String, expected: String) {
 		#expect(AccountLogin.failureText(output: output) == expected)
 	}
+
+	@Test(arguments: [
+		("Opening browser to sign in…\nIf the browser didn't open, visit: https://x\nPaste code here if prompted > ", nil),
+		("Paste code here if prompted > Invalid code. Please make sure the full code was copied.\n",
+			"Invalid code. Please make sure the full code was copied."),
+		("Paste code here if prompted > \u{1B}[31mInvalid code.\u{1B}[0m\nLogin failed: 400\n", "Login failed: 400"),
+		("Opening browser to sign in…\n", nil),
+	] as [(String, String?)])
+	func namesTheAnswerToTheCode(output: String, expected: String?) {
+		#expect(AccountLogin.promptAnswer(output: output) == expected)
+	}
 }
