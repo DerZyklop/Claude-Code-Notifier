@@ -204,12 +204,13 @@ private func days(_ workingTimes: [DrPlano.WorkingTime], today: [TimeTracking.En
 		#expect(store.workingTimes == [booked(8, 9, 17)])
 	}
 
-	@Test func aRestartWithinTheHourAsksNothing() async {
+	@Test func aRestartBeforeTheDataIsOldAsksNothing() async {
 		let defaults = MemoryDefaults(), now = Locked(at(14, 10))
 		let (first, _) = Self.store(defaults: defaults, now: now)
 		await first.refresh()
 
-		now.update { $0 = at(14, 10, 59) }
+		// Less than 8 hours are missing to the goal, so the data is old after 15 minutes.
+		now.update { $0 = at(14, 10, 14) }
 		let (second, paths) = Self.store(defaults: defaults, now: now)
 		#expect(second.workingTimes == [booked(8, 9, 17)])
 		second.refreshIfStale()
