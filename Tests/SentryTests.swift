@@ -129,7 +129,7 @@ import Testing
 			($0 as? Sentry.Failure)?.description == "SENTRY_AUTH_TOKEN is not set in the login shell."
 		}
 		#expect { try Sentry(environment: [Sentry.urlVariable: "nonsense", Sentry.tokenVariable: "t"]) { _ in Sentry.Answer(status: 200) } } throws: {
-			($0 as? Sentry.Failure)?.description == "SENTRY_ISSUES_URL is no URL of a Sentry issue list."
+			($0 as? Sentry.Failure)?.description == "The URL of the issue list is no URL of a Sentry issue list."
 		}
 	}
 }
@@ -162,10 +162,17 @@ import Testing
 		#expect(issues.page?.absoluteString.removingPercentEncoding == "https://my-org.sentry.io/issues/?query=is:unresolved&sort=freq")
 	}
 
-	@Test func withoutAFilterTheCardNamesTheMissingVariable() async {
+	@Test func theURLOfTheSetupWindowWinsOverTheVariable() {
+		let login = [Sentry.urlVariable: "https://old.sentry.io/issues/", Sentry.tokenVariable: "t"]
+		#expect(Sentry.environment(login, setting: " \(Self.page)\n") == [Sentry.urlVariable: Self.page, Sentry.tokenVariable: "t"])
+		#expect(Sentry.environment(login, setting: nil) == login)
+		#expect(Sentry.environment(login, setting: " ") == login)
+	}
+
+	@Test func withoutAFilterTheCardNamesTheSetupWindow() async {
 		let issues = SentryIssues(client: { try Sentry(environment: [:]) { _ in Sentry.Answer(status: 200) } })
 		await issues.refresh()
-		#expect(issues.state == .failure("SENTRY_ISSUES_URL is not set in the login shell."))
+		#expect(issues.state == .failure("No issue list is set. Open »Setup …« in the menu, then enter the URL in the tab »Sentry«."))
 		#expect(issues.page == nil)
 	}
 

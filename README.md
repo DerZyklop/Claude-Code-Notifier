@@ -206,17 +206,17 @@ this issue: for 3, 15 or 30 minutes, or for 1 hour. Other items silence it until
 silence ends. It does not count for the dot in the menu bar. For a silent issue, the submenu also names the end and
 has »End Silence«. A new event ends only the silence without a time. A silence stays after a restart of the app.
 
-For this card, the login shell must set these variables:
+This card needs the issue list and a token:
 
-- `SENTRY_ISSUES_URL`: the URL of the issue list with your filter, as the browser shows it. Put it in single quotes,
-  because it has `&` signs. The app uses the parameters `query`, `project`, `environment`, `statsPeriod`, `start`, `end`
-  and `utc`.
+- The issue list: the URL of the issue list with your filter, as the browser shows it. Enter it in »Setup …«, in the
+  tab »Sentry«. The app uses the parameters `query`, `project`, `environment`, `statsPeriod`, `start`, `end` and `utc`.
+  If the field is empty, the app uses the variable `SENTRY_ISSUES_URL` of the login shell.
 - `SENTRY_AUTH_TOKEN`: a personal token of Sentry with the scope `event:read`. Create it in Sentry in »User Settings«,
   »Personal Tokens«. A filter with `assigned:me` needs a personal token, because an organization token has no user.
 
 The app sends one GET request to the host of the URL. It reads the count from the header `X-Hits` and the issues from
 the body. The count of 5 is `shownIssues` in `Sources/Sentry.swift`. Sentry stops the
-count at 1000, and the header then shows »1000+ issues«. If a variable is not set or the request fails, the card names the reason. The run of
+count at 1000, and the header then shows »1000+ issues«. If the issue list or the token is not set, or the request fails, the card names the reason. The run of
 Claude never gets `SENTRY_AUTH_TOKEN`.
 
 ## Work goal

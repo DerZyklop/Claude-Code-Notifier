@@ -47,6 +47,8 @@ enum SettingsKey {
 	static let sessionSilences = "sessionSilences"
 	/// The silenced Slack conversations, see ``SlackReplies/silences``.
 	static let slackSilences = "slackSilences"
+	/// The URL of the Sentry issue list with the filter, see ``Sentry/environment(_:setting:)``.
+	static let sentryIssuesURL = "sentryIssuesURL"
 	/// The silent Sentry issues, see ``SentryIssues/silences``.
 	static let sentrySilences = "sentrySilences"
 	/// The mode of each Slack channel, by its name, see ``SlackFilters/modes``.

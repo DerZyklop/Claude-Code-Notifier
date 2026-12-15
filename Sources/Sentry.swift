@@ -9,6 +9,12 @@ struct Sentry {
 	static let urlVariable = "SENTRY_ISSUES_URL"
 	/// The variables of the login shell that ``init(environment:get:)`` reads.
 	static let variables = [tokenVariable, urlVariable]
+
+	/// `login` with the URL of the tab »Sentry« of the setup window. The URL of the tab wins over ``urlVariable``.
+	static func environment(_ login: [String: String], setting: String?) -> [String: String] {
+		guard let setting = setting?.trimmingCharacters(in: .whitespacesAndNewlines), !setting.isEmpty else { return login }
+		return login.merging([urlVariable: setting]) { $1 }
+	}
 	/// The parameters of the page that are the filter. The others are for the page only, e.g. `referrer`.
 	static let filterParameters: Set<String> = ["query", "project", "environment", "statsPeriod", "start", "end", "utc"]
 	/// The order of the issues: the most events in the period of the filter first.
@@ -117,9 +123,9 @@ struct Sentry {
 
 		var description: String {
 			switch self {
-			case .noFilter: "\(Sentry.urlVariable) is not set in the login shell."
+			case .noFilter: "No issue list is set. Open »Setup …« in the menu, then enter the URL in the tab »Sentry«."
 			case .noToken: "\(Sentry.tokenVariable) is not set in the login shell."
-			case .badURL: "\(Sentry.urlVariable) is no URL of a Sentry issue list."
+			case .badURL: "The URL of the issue list is no URL of a Sentry issue list."
 			case .status(401): "HTTP 401: \(Sentry.tokenVariable) is wrong or expired."
 			case .status(403): "HTTP 403: \(Sentry.tokenVariable) needs the scope event:read."
 			case .status(let code): "HTTP \(code)."
@@ -135,7 +141,7 @@ struct Sentry {
 	let token: String
 	let get: (URLRequest) async throws -> Answer
 
-	/// - Parameter environment: The variables of the login shell with the filter and the token.
+	/// - Parameter environment: The filter and the token, see ``environment(_:setting:)``.
 	init(environment: [String: String], get: @escaping (URLRequest) async throws -> Answer) throws {
 		guard let text = environment[Self.urlVariable] else { throw Failure.noFilter }
 		guard let page = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)), let api = Self.api(of: page) else { throw Failure.badURL }
@@ -228,11 +234,14 @@ struct Sentry {
 }
 
 /// The count and the first issues of the Sentry filter, for its card in the menu, see ``SentryCard``. The menu updates
-/// them when it opens. Without ``Sentry/urlVariable`` or ``Sentry/tokenVariable``, the card names the missing variable.
+/// them when it opens. Without a filter or ``Sentry/tokenVariable``, the card names what is missing.
 /// A silent issue stays in the card and does not count for the dot of the menu bar, see ``silence(_:for:)``.
 @MainActor
 final class SentryIssues: ObservableObject {
-	static let shared = SentryIssues(client: { try Sentry(environment: await Report.didi.loginEnvironment(Sentry.variables), get: Sentry.live) })
+	static let shared = SentryIssues(client: {
+		let setting = UserDefaults.standard.string(forKey: SettingsKey.sentryIssuesURL)
+		return try Sentry(environment: Sentry.environment(await Report.didi.loginEnvironment(Sentry.variables), setting: setting), get: Sentry.live)
+	})
 	/// The menu updates the count when it opens and the count is older than this.
 	static let maxAge: TimeInterval = 60
 	/// The app updates the issues this often, so that the dot of the menu bar stays current.
@@ -329,7 +338,7 @@ final class SentryIssues: ObservableObject {
 		Task { await refresh() }
 	}
 
-	/// Reads the filter and the token again each time, for a new value in the login shell.
+	/// Reads the filter and the token again each time, for a new value in the setup window or the login shell.
 	func refresh() async {
 		guard !isRefreshing else { return }
 		isRefreshing = true
