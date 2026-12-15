@@ -50,7 +50,7 @@ import Testing
 
 	@Test func theCountIsTheHitsHeaderAndTheTokenGoesInTheHeader() async throws {
 		let (sentry, requests) = try Self.sentry { _ in Sentry.Answer(status: 200, hits: "12", maxHits: "1000") }
-		#expect(try await sentry.issues() == Sentry.List(count: .init(issues: 12)))
+		#expect(try await sentry.issues() == Sentry.List(count: .init(issues: 12), feedbackCount: 12))
 		let request = try #require(requests.update { $0.first })
 		#expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer sentry-token")
 		#expect(request.url?.absoluteString.contains("sentry-token") == false)
@@ -72,13 +72,51 @@ import Testing
 			 {"title": "No ID"}]
 			"""#
 		let (sentry, _) = try Self.sentry { _ in Sentry.Answer(data: Data(body.utf8), status: 200, hits: "2") }
-		let issues = try await sentry.issues().issues
+		let list = try await sentry.issues()
+		// Without a message of a user, a feedback has the title of its issue.
+		#expect(list.feedback.map(\.title) == ["TypeError: x is undefined", "FRONTEND-1B"])
+		let issues = list.issues
 		#expect(issues.map(\.title) == ["TypeError: x is undefined", "FRONTEND-1B"])
 		#expect(issues.map(\.url.absoluteString) == ["https://my-org.sentry.io/issues/101/", "https://my-org.sentry.io/issues/102/"])
 		#expect(issues.map(\.shortID) == ["FRONTEND-1A", "FRONTEND-1B"])
 		#expect(issues.map(\.level) == [.warning, .other])
 		#expect(issues.map(\.events) == [1234, nil])
 		#expect(issues.map(\.users) == [3, nil])
+	}
+
+	@Test func theFeedbackRequestHasTheProjectOfThePageAndItsOwnQuery() throws {
+		let api = try #require(Sentry.feedbackAPI(of: URL(string: Self.page)!))
+		let components = try #require(URLComponents(url: api, resolvingAgainstBaseURL: false))
+		#expect(components.path == "/api/0/organizations/my-org/issues/")
+		let query = (components.queryItems ?? []).map { "\($0.name)=\($0.value ?? "")" }
+		#expect(query == ["project=5187494", "query=issue.category:feedback is:unresolved", "sort=new", "limit=3"])
+	}
+
+	@Test func theFeedbackOfUsersComesFromASecondRequest() async throws {
+		let feedback = #"""
+			[{"id": "201", "shortId": "FRONTEND-2A", "title": "User Feedback", "metadata": {"message": " The button\ndoes nothing "},
+			  "count": "1", "userCount": 1, "level": "info"},
+			 {"id": "202", "title": "User Feedback"}, {"id": "203", "title": "c"}, {"id": "204", "title": "d"}]
+			"""#
+		let (sentry, requests) = try Self.sentry { request in
+			let isFeedback = request.url?.absoluteString.contains("feedback") == true
+			return Sentry.Answer(data: Data((isFeedback ? feedback : #"[{"id": "101", "title": "Boom"}]"#).utf8), status: 200, hits: isFeedback ? "4" : "12")
+		}
+		let list = try await sentry.issues()
+		#expect(requests.update { $0.count } == 2)
+		#expect(list.issues.map(\.id) == ["101"])
+		#expect(list.feedback.map(\.title) == ["The button does nothing", "User Feedback", "c"])
+		#expect(list.feedback.map(\.url.absoluteString).first == "https://my-org.sentry.io/issues/201/")
+		#expect(list.feedback.allSatisfy { $0.isFeedback && $0.events == nil && $0.users == nil })
+		#expect(list.feedback[0].kindName == "Feedback" && list.issues[0].kindName == "Other")
+		// The feedback is above the issues, and the header names its count.
+		#expect(list.rows.map(\.id) == ["201", "202", "203", "101"])
+		// The count is the count of all feedback, also of the feedback without a row.
+		#expect(list.text == "12 issues · 4 feedback")
+		#expect(Sentry.List(count: .init(issues: 12)).text == "12 issues · 0 feedback")
+		#expect(SentryCard.moreText(of: list) == "11 more in Sentry")
+		#expect(SentryCard.parts(of: .list(list)).filter(\.isRow).count == 4)
+		#expect(SentryCard.found(list, query: "button").filter(\.isRow).count == 1)
 	}
 
 	@Test func theCardListsAtMostFiveIssues() async throws {
@@ -199,7 +237,8 @@ import Testing
 	/// A store whose list has one error and one warning. `lastSeen` is the time of the newest event of the error.
 	private static func silenceFixture(defaults: UserDefaults, lastSeen: Locked<String>, time: Locked<Date>) -> SentryIssues {
 		SentryIssues(client: {
-			try Sentry(environment: [Sentry.urlVariable: page, Sentry.tokenVariable: "t"]) { _ in
+			try Sentry(environment: [Sentry.urlVariable: page, Sentry.tokenVariable: "t"]) { request in
+				if request.url == Sentry.feedbackAPI(of: URL(string: page)!) { return Sentry.Answer(data: Data("[]".utf8), status: 200) }
 				let body = #"[{"id": "1", "title": "Boom", "level": "error", "lastSeen": "\#(lastSeen.update { $0 })"}, {"id": "2", "title": "Hm", "level": "warning"}]"#
 				return Sentry.Answer(data: Data(body.utf8), status: 200, hits: "2")
 			}

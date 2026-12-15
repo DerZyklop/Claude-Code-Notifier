@@ -199,6 +199,7 @@ Below the Slack card and above the session card, the »Sentry« card shows the i
 list. Its header has the count of the issues, for example »12 issues«. The card lists the 5 issues with the most
 events in the period of the filter. Each issue shows its title, its events and its users in that period. A dot in
 front of the title shows the level: red for an error, yellow for a warning, blue for an info, and gray for the others. A click on an issue opens it in the browser.
+Above the issues, the card lists the 3 newest feedback of users that are not resolved, from the projects and the environments of the filter. The query and the period of the filter do not count for the feedback. A feedback shows the message of the user, with a speech bubble in front of it. The header always has the count of all such feedback behind the count of the issues, for example »12 issues · 0 feedback«. A feedback counts for the dot in the menu bar, and you silence it like an issue.
 The card hides a silent issue. A gray fold row with a chevron names the count, for example »2 silent ⌄«. A click on the fold row shows the silent issues at their places, and a second click hides them again. A card with only silent issues says »✓ Inbox empty«.
 With more issues, the last line names the count of the others, for example »7 more in Sentry ›«. A click on another
 place of the card opens the issue list with the filter, in the same order. The app updates the card
@@ -222,8 +223,8 @@ This card needs the issue list and a token:
 - `SENTRY_AUTH_TOKEN`: a personal token of Sentry with the scope `event:read`. Create it in Sentry in »User Settings«,
   »Personal Tokens«. A filter with `assigned:me` needs a personal token, because an organization token has no user.
 
-The app sends one GET request to the host of the URL. It reads the count from the header `X-Hits` and the issues from
-the body. The count of 5 is `shownIssues` in `Sources/Sentry.swift`. Sentry stops the
+The app sends two GET requests to the host of the URL. From the first, it reads the count from the header `X-Hits` and the issues from
+the body. The second gets the feedback, with the query `issue.category:feedback is:unresolved`. The counts of 5 and 3 are `shownIssues` and `shownFeedback` in `Sources/Sentry.swift`. Sentry stops the
 count at 1000, and the header then shows »1000+ issues«. If the issue list or the token is not set, or the request fails, the card names the reason. The run of
 Claude never gets `SENTRY_AUTH_TOKEN`.
 

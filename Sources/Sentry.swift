@@ -21,6 +21,14 @@ struct Sentry {
 	static let sort = URLQueryItem(name: "sort", value: "freq")
 	/// The most issues that the card lists.
 	static let shownIssues = 5
+	/// The most feedback of users that the card lists, above the issues.
+	static let shownFeedback = 3
+	/// The filter of the feedback: each feedback of a user that is not resolved.
+	static let feedbackQuery = "issue.category:feedback is:unresolved"
+	/// The parameters of the page that also are the filter of the feedback.
+	static let feedbackParameters: Set<String> = ["project", "environment"]
+	/// The order of the feedback: the newest first.
+	static let feedbackSort = URLQueryItem(name: "sort", value: "new")
 
 	/// The answer to a request: the body, the HTTP status, and the headers `X-Hits` and `X-Max-Hits`.
 	struct Answer {
@@ -56,6 +64,13 @@ struct Sentry {
 		var users: Int?
 		/// The time of the newest event, as Sentry gives it. Empty without it.
 		var lastSeen = ""
+		/// The issue is a feedback of a user. Its title is the message of the user.
+		var isFeedback = false
+
+		/// The name of the level, or »Feedback«.
+		var kindName: String {
+			isFeedback ? "Feedback" : level.name
+		}
 	}
 
 	/// The level of an issue, for the color of its dot. The cases are in the order of their urgency, the most urgent
@@ -112,10 +127,24 @@ struct Sentry {
 		}
 	}
 
-	/// The count of all issues of the filter, and the first ``shownIssues`` of them in the order of ``sort``.
+	/// The count of all issues of the filter, and the first ``shownIssues`` of them in the order of ``sort``. Also the
+	/// newest ``shownFeedback`` feedback of users, see ``feedbackQuery``.
 	struct List: Equatable {
 		var count: Count
 		var issues: [Issue] = []
+		var feedback: [Issue] = []
+		/// The count of all feedback of users that is not resolved.
+		var feedbackCount = 0
+
+		/// The rows of the card from the top: the feedback, then the issues.
+		var rows: [Issue] {
+			feedback + issues
+		}
+
+		/// For example »12 issues · 0 feedback«.
+		var text: String {
+			"\(count.text) · \(feedbackCount) feedback"
+		}
 	}
 
 	enum Failure: Error, CustomStringConvertible {
@@ -138,16 +167,20 @@ struct Sentry {
 	let page: URL
 	/// The request for the count.
 	let api: URL
+	/// The request for the feedback of users.
+	let feedbackAPI: URL
 	let token: String
 	let get: (URLRequest) async throws -> Answer
 
 	/// - Parameter environment: The filter and the token, see ``environment(_:setting:)``.
 	init(environment: [String: String], get: @escaping (URLRequest) async throws -> Answer) throws {
 		guard let text = environment[Self.urlVariable] else { throw Failure.noFilter }
-		guard let page = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)), let api = Self.api(of: page) else { throw Failure.badURL }
+		guard let page = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)), let api = Self.api(of: page),
+			let feedbackAPI = Self.feedbackAPI(of: page) else { throw Failure.badURL }
 		guard let token = environment[Self.tokenVariable] else { throw Failure.noToken }
 		self.page = Self.sorted(page)
 		self.api = api
+		self.feedbackAPI = feedbackAPI
 		self.token = token
 		self.get = get
 	}
@@ -160,10 +193,26 @@ struct Sentry {
 		return components.url ?? page
 	}
 
-	/// The request for the issues of the filter of `page`, on the host of `page`. The organization is in the path, e.g.
-	/// `/organizations/my-org/issues/`, else it is the subdomain of `sentry.io`. `nil` for a page without an
-	/// organization or without HTTPS.
+	/// The request for the issues of the filter of `page`, see ``request(of:items:)``.
 	static func api(of page: URL) -> URL? {
+		// The count is in a header, so the body needs only the issues that the card lists.
+		request(of: page) { $0.filter { filterParameters.contains($0.name) } + [sort, URLQueryItem(name: "limit", value: "\(shownIssues)")] }
+	}
+
+	/// The request for the newest feedback of users in the projects and the environments of `page`, see
+	/// ``request(of:items:)``. The query and the period of `page` do not count for the feedback.
+	static func feedbackAPI(of page: URL) -> URL? {
+		request(of: page) {
+			$0.filter { feedbackParameters.contains($0.name) }
+				+ [URLQueryItem(name: "query", value: feedbackQuery), feedbackSort, URLQueryItem(name: "limit", value: "\(shownFeedback)")]
+		}
+	}
+
+	/// A request to the issues of the organization of `page`, on the host of `page`. The organization is in the path,
+	/// e.g. `/organizations/my-org/issues/`, else it is the subdomain of `sentry.io`. `nil` for a page without an
+	/// organization or without HTTPS.
+	/// - Parameter items: The query items of the request, from the query items of `page`.
+	static func request(of page: URL, items: ([URLQueryItem]) -> [URLQueryItem]) -> URL? {
 		guard let components = URLComponents(url: page, resolvingAgainstBaseURL: false), components.scheme == "https",
 			let host = components.host else { return nil }
 		let path = page.pathComponents
@@ -176,18 +225,15 @@ struct Sentry {
 		api.host = host
 		api.port = components.port
 		api.path = "/api/0/organizations/\(organization)/issues/"
-		// The count is in a header, so the body needs only the issues that the card lists.
-		api.queryItems = (components.queryItems ?? []).filter { filterParameters.contains($0.name) }
-			+ [sort, URLQueryItem(name: "limit", value: "\(shownIssues)")]
+		api.queryItems = items(components.queryItems ?? [])
 		// A `+` in a query value must not reach the server as a space.
 		api.percentEncodedQuery = api.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
 		return api.url
 	}
 
-	/// The count of the issues of the filter, from the header `X-Hits`, and the first issues, from the body. Without
-	/// the header and without an empty list in the body, the answer is a failure.
-	func issues() async throws -> List {
-		var request = URLRequest(url: api)
+	/// The answer to a GET request to `url` with the token. Another status than 200 is a failure.
+	private func answer(to url: URL) async throws -> Answer {
+		var request = URLRequest(url: url)
 		// The token goes in the header, never in the URL.
 		request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 		let answer: Answer
@@ -198,25 +244,50 @@ struct Sentry {
 			answer = try await get(request)
 		}
 		guard answer.status == 200 else { throw Failure.status(answer.status) }
+		return answer
+	}
+
+	/// The count of the issues of the filter, from the header `X-Hits`, and the first issues, from the body. Without
+	/// the header and without an empty list in the body, the answer is a failure. A second request gets the feedback.
+	func issues() async throws -> List {
+		let answer = try await answer(to: api)
 		let body = try? JSONSerialization.jsonObject(with: answer.data) as? [[String: Any]]
 		// Sentry sends no `X-Hits` for a filter without issues. Then an empty list in the body is the count 0.
 		guard let hits = answer.hits.flatMap({ Int($0) }) ?? (body?.isEmpty == true ? 0 : nil) else { throw Failure.noCount }
 		let found = body ?? []
+		let feedback = try await feedback()
 		return List(count: Count(issues: hits, isCut: answer.maxHits.flatMap { Int($0) }.map { hits >= $0 } ?? false),
-			issues: found.prefix(Self.shownIssues).compactMap(issue))
+			issues: found.prefix(Self.shownIssues).compactMap { issue($0) }, feedback: feedback.shown, feedbackCount: feedback.count)
+	}
+
+	/// The newest feedback of users that is not resolved, at most ``shownFeedback``, and the count of all of them, from
+	/// the header `X-Hits`. Without the header, the count is the count of the feedback in the body.
+	func feedback() async throws -> (shown: [Issue], count: Int) {
+		let answer = try await answer(to: feedbackAPI)
+		let body = (try? JSONSerialization.jsonObject(with: answer.data) as? [[String: Any]]) ?? []
+		let shown = body.prefix(Self.shownFeedback).compactMap { issue($0, isFeedback: true) }
+		return (shown, answer.hits.flatMap { Int($0) } ?? shown.count)
 	}
 
 	/// One issue of the answer, or `nil` without an ID. The link is the page of the issue on the host of the filter:
 	/// a link in the answer does not decide where a click goes.
-	func issue(_ json: [String: Any]) -> Issue? {
+	/// - Parameter isFeedback: The title then is the message of the user, and the row has no counts.
+	func issue(_ json: [String: Any], isFeedback: Bool = false) -> Issue? {
 		guard let id = json["id"] as? String, id.range(of: "^[0-9]+$", options: .regularExpression) != nil,
 			var link = URLComponents(url: api, resolvingAgainstBaseURL: false) else { return nil }
 		link.path = "/issues/\(id)/"
 		link.query = nil
 		guard let url = link.url else { return nil }
-		let title = (json["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? json["shortId"] as? String ?? id
+		let message = isFeedback ? ((json["metadata"] as? [String: Any])?["message"] as? String).map(Self.oneLine) : nil
+		let title = [message, json["title"] as? String].compactMap { $0 }.first { !$0.isEmpty } ?? json["shortId"] as? String ?? id
 		return Issue(id: id, shortID: json["shortId"] as? String ?? "", title: title, url: url, level: Level(json["level"] as? String),
-			events: Self.number(json["count"]), users: Self.number(json["userCount"]), lastSeen: json["lastSeen"] as? String ?? "")
+			events: isFeedback ? nil : Self.number(json["count"]), users: isFeedback ? nil : Self.number(json["userCount"]),
+			lastSeen: json["lastSeen"] as? String ?? "", isFeedback: isFeedback)
+	}
+
+	/// `text` in one line, without space at its ends.
+	static func oneLine(_ text: String) -> String {
+		text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
 	}
 
 	/// A count of the answer. Sentry gives the count of the events as a text.
@@ -249,7 +320,7 @@ final class SentryIssues: ObservableObject {
 
 	/// The most urgent level of the issues of the card that are not silent, `nil` without such issues or without a list.
 	var mostUrgent: Sentry.Level? {
-		if case .list(let list) = state { Sentry.Level.mostUrgent(of: list.issues.filter { silenceEnd(of: $0) == nil }) } else { nil }
+		if case .list(let list) = state { Sentry.Level.mostUrgent(of: list.rows.filter { silenceEnd(of: $0) == nil }) } else { nil }
 	}
 
 	private var timer: Timer?
@@ -356,7 +427,7 @@ final class SentryIssues: ObservableObject {
 		if state != new { state = new }
 		if case .list(let list) = new {
 			// A silence without a time ends with a new event of its issue.
-			let ongoing = silences.filter { id, silence in list.issues.first { $0.id == id }.map { Self.holds(silence, for: $0) } ?? true }
+			let ongoing = silences.filter { id, silence in list.rows.first { $0.id == id }.map { Self.holds(silence, for: $0) } ?? true }
 			if ongoing.count != silences.count { silences = ongoing }
 		}
 		updated = now()
@@ -365,7 +436,7 @@ final class SentryIssues: ObservableObject {
 
 /// The card of the Sentry issues, between the Slack card and the session card: a header with the count of the issues
 /// of the filter, e.g. »12 issues«, and one ``SentryRow`` for each of the ``Sentry/shownIssues`` issues with the most
-/// events. The card is a stack of menu items, one for each ``Part``, so that the arrow keys reach each issue, like in
+/// events. Above them, one row for each new feedback of a user, see ``Sentry/feedbackQuery``. The card is a stack of menu items, one for each ``Part``, so that the arrow keys reach each issue, like in
 /// ``SlackCard``. A click on a row or Return opens its issue in the browser. A click on another place of the card
 /// opens the issue list. With more issues, the last line names the count of the others. A silent issue is pale and
 /// shows a bell with the time until its silence ends, see ``SentryIssues/silence(_:for:)``. The card hides the
@@ -414,8 +485,8 @@ enum SentryCard {
 		case .failure(let reason):
 			parts.append(Part(content: .failure(reason)))
 		case .list(let list):
-			let silent = list.issues.filter(isSilent).count
-			let shown = isExpanded ? list.issues : list.issues.filter { !isSilent($0) }
+			let silent = list.rows.filter(isSilent).count
+			let shown = isExpanded ? list.rows : list.rows.filter { !isSilent($0) }
 			if shown.isEmpty { parts.append(Part(content: .text(noIssues))) }
 			for (index, issue) in shown.enumerated() { parts.append(Part(content: .row(issue), hasDivider: index > 0)) }
 			if silent > 0 { parts.append(Part(content: .fold(silent))) }
@@ -428,7 +499,7 @@ enum SentryCard {
 	/// The parts of the card for a search: the header and one row for each issue of `list` whose ID or title fits
 	/// `query`, also a silent one. The card has no fold row then.
 	static func found(_ list: Sentry.List, query: String) -> [Part] {
-		let found = list.issues.filter { MenuSearch.matches(query, in: [$0.shortID, $0.title]) }
+		let found = list.rows.filter { MenuSearch.matches(query, in: [$0.shortID, $0.title]) }
 		var parts = [Part(content: .header)]
 		if found.isEmpty { parts.append(Part(content: .text(MenuSearch.noMatch))) }
 		for (index, issue) in found.enumerated() { parts.append(Part(content: .row(issue), hasDivider: index > 0)) }
@@ -541,7 +612,7 @@ struct SentryCardHeader: View {
 	var body: some View {
 		HStack(spacing: Space.xs) {
 			Text("Sentry").cardTitle()
-			if case .list(let list) = issues.state { Text(list.count.text).cardRowValue() }
+			if case .list(let list) = issues.state { Text(list.text).cardRowValue() }
 			Spacer(minLength: 16)
 			RefreshButton(isLoading: issues.isRefreshing, updated: issues.updated, now: clock.now) {
 				Task { await issues.refresh() }
@@ -551,7 +622,7 @@ struct SentryCardHeader: View {
 	}
 }
 
-/// One issue in the Sentry card: a dot in the color of its level, its title, then its events and its users, each in a column of its own. The pointer highlights the row like the
+/// One issue in the Sentry card: a dot in the color of its level, or a speech bubble for a feedback of a user, its title, then its events and its users, each in a column of its own. The pointer highlights the row like the
 /// row of a session, see ``SwiftUICore/View/cardRow(isHighlighted:)``. A silent issue is gray. On hover, a bell takes
 /// the place of the dot and opens the silence choices of the issue, see ``SilenceIcon``.
 struct SentryRow: View {
@@ -569,11 +640,15 @@ struct SentryRow: View {
 
 	var body: some View {
 		HStack(spacing: Space.s) {
-			SilenceIcon(kind: .sentry, end: silenceEnd, isButton: isHovered, size: 13, tooltip: issue.level.name, toggle: silence) {
-				Circle()
-					.fill(issue.level.color)
-					.frame(width: 6, height: 6)
-					.silentLook(silenceEnd != nil)
+			SilenceIcon(kind: .sentry, end: silenceEnd, isButton: isHovered, size: 13, tooltip: issue.kindName, toggle: silence) {
+				Group {
+					if issue.isFeedback {
+						Image(systemName: "bubble.left.fill").font(.system(size: 8)).foregroundStyle(issue.level.color)
+					} else {
+						Circle().fill(issue.level.color).frame(width: 6, height: 6)
+					}
+				}
+				.silentLook(silenceEnd != nil)
 			}
 			Text(issue.title)
 				.cardRowTitle()

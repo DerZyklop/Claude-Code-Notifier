@@ -41,7 +41,7 @@ struct SentrySetupView: View {
 	private var title: String {
 		switch issues.state {
 		case .loading: "Reads the issues from Sentry …"
-		case .list(let list): list.count.text
+		case .list(let list): list.text
 		case .failure: "The Sentry card has no issues"
 		}
 	}
