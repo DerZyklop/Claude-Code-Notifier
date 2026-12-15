@@ -22,7 +22,7 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   asks you or is important, the click also silences it for 3 minutes, or until its state changes. A right-click or a
   ⌃-click on a row opens a submenu next to the card. While the pointer is on a row, a bell with a line
   through it takes the place of the state icon. A click on this bell opens the same submenu, and a second click closes it. The items of the submenu silence only this session: for 3, 15 or 30 minutes,
-  or for 1 hour. Other items silence it until 09:00 on the next day, until 09:00 on the next Monday, or until its state changes. A silent session has a pale icon and a pale title. It shows a bell with a line through it and the time until its
+  or for 1 hour. Other items silence it until the next 09:00, until 09:00 on the next Monday, or until its state changes. A silent session has a pale icon and a pale title. It shows a bell with a line through it and the time until its
   silence ends. For a silent session, the submenu also names the end and has »End Silence«. A silence stays after a restart of the app. A second right-click closes
   the submenu. The arrow keys move through the rows, and Return opens the chat of the highlighted row.
   Between the texts, each row has a wave like the menu bar: green while the session works, purple for a running
@@ -49,7 +49,7 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   once. An important session that waits for you plays a sound every 15 s. You choose this sound in the setup window:
   one of three knocks of the app or a sound of macOS. Silent mode and »Sound« › »Off« in »Setup …« › »Outputs« turn all sounds off.
 - **Silent mode:** ⌥-click on the icon turns it on for 1 hour, or off. A right-click on the icon opens a menu. Its first item
-  turns silent mode on for 30 minutes, or off. The other items turn it on for the same times as the submenu of a row: for 3, 15 or 30 minutes, for 1 hour, until 09:00 on the next day, or until 09:00 on the next Monday. While
+  turns silent mode on for 30 minutes, or off. The other items turn it on for the same times as the submenu of a row: for 3, 15 or 30 minutes, for 1 hour, until the next 09:00, or until 09:00 on the next Monday. While
   silent mode is on, the header of the card shows »Silent« and the time until it ends. The icon shows the minutes until it ends, for example »30m«, left of the wave. Above 99 minutes, it shows the hours, for example »12h«. No sound plays, and the bubble and the lights do not ring
   in red. The icon is gray: the wave keeps its movement, the bubble is dark gray, and the dot of a new report is black.
   Silent mode stays on after a restart of the app.
@@ -202,7 +202,7 @@ The arrow keys move through the issues, and Return opens the highlighted issue.
 
 While the pointer is on an issue, a bell shows at its right end. A click on the bell, a right-click or a ⌃-click on
 the issue opens a submenu that silences
-this issue: for 3, 15 or 30 minutes, or for 1 hour. Other items silence it until 09:00 on the next day, until 09:00 on the next Monday, or until it has new events. A silent issue stays in the card. It is gray, and it shows the bell with the time until its
+this issue: for 3, 15 or 30 minutes, or for 1 hour. Other items silence it until the next 09:00, until 09:00 on the next Monday, or until it has new events. A silent issue stays in the card. It is gray, and it shows the bell with the time until its
 silence ends. It does not count for the dot in the menu bar. For a silent issue, the submenu also names the end and
 has »End Silence«. A new event ends only the silence without a time. A silence stays after a restart of the app.
 
@@ -386,7 +386,7 @@ dark outline.
 - **Silence:** the card hides a silent conversation behind its fold row »N more ⌄«. A conversation whose silence ends in less than 3 minutes stays on the card. A card with only silent conversations says »✓ Inbox empty«. A silent conversation plays no sound and does not count in the bubble. Its item has pale texts and shows a bell with a line
   through it and the time until the silence ends. A right-click or a ⌃-click on an item opens the same submenu as the
   row of a session. While the pointer is on an item, the item shows the bell, and a click on the bell opens the submenu
-  too. The items of the submenu silence only this conversation: for 3, 15 or 30 minutes, or for 1 hour. Other items silence it until 09:00 on the next day, until 09:00 on the next Monday, or until a new message comes. For a silent conversation, the submenu also names the end and has »End Silence«. A new message of
+  too. The items of the submenu silence only this conversation: for 3, 15 or 30 minutes, or for 1 hour. Other items silence it until the next 09:00, until 09:00 on the next Monday, or until a new message comes. For a silent conversation, the submenu also names the end and has »End Silence«. A new message of
   another person in the conversation ends each silence. A silence stays after a restart of the app. A merge, a channel
   post and a reaction of a colleague have the same bell and the same submenu. They play no sound and do not count in the bubble,
   so their silence only hides them behind the fold row.

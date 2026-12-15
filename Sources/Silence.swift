@@ -70,21 +70,20 @@ struct SilenceKind: Equatable {
 	/// ones, see ``StatusMenu``.
 	static func timedChoices(now: Date = Date(), calendar: Calendar = .current) -> [(title: String, seconds: TimeInterval)] {
 		[("For 3 Minutes", SessionStore.silenceDuration), ("For 15 Minutes", 900), ("For 30 Minutes", 1800), ("For 1 Hour", 3600),
-			("Tomorrow at 09:00", tomorrowMorning(after: now, calendar: calendar).timeIntervalSince(now)),
+			("Until 09:00", nextMorning(after: now, calendar: calendar).timeIntervalSince(now)),
 			("Next Monday at 09:00", nextMondayMorning(after: now, calendar: calendar).timeIntervalSince(now))]
 	}
 
-	/// 09:00 on the day after `now`.
-	static func tomorrowMorning(after now: Date, calendar: Calendar = .current) -> Date {
-		let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(86400)
-		return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow.addingTimeInterval(9 * 3600)
+	/// The next 09:00 after `now`. Before 09:00, this is on the same day.
+	static func nextMorning(after now: Date, calendar: Calendar = .current) -> Date {
+		calendar.nextDate(after: now, matching: DateComponents(hour: 9, minute: 0, second: 0), matchingPolicy: .nextTime)
+			?? now.addingTimeInterval(86400)
 	}
 
-	/// 09:00 on the first Monday after the day of `now`. On a Monday, this is 7 days later.
+	/// The next 09:00 on a Monday after `now`. On a Monday before 09:00, this is on the same day.
 	static func nextMondayMorning(after now: Date, calendar: Calendar = .current) -> Date {
-		let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(86400)
-		return calendar.nextDate(after: tomorrow, matching: DateComponents(hour: 9, minute: 0, second: 0, weekday: 2),
-			matchingPolicy: .nextTime) ?? tomorrowMorning(after: now, calendar: calendar)
+		calendar.nextDate(after: now, matching: DateComponents(hour: 9, minute: 0, second: 0, weekday: 2),
+			matchingPolicy: .nextTime) ?? nextMorning(after: now, calendar: calendar)
 	}
 
 	/// The silence choices, with their times in seconds from `now`. The last one has an infinite time.

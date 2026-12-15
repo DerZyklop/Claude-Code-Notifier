@@ -249,7 +249,7 @@ import Testing
 		let silenceMenu = SilenceMenu()
 		var choices = silenceMenu.menu(for: issues.silenceTarget(for: issue))
 		#expect(choices.items.map(\.title) == ["Silence This Issue", "For 3 Minutes", "For 15 Minutes", "For 30 Minutes", "For 1 Hour",
-			"Tomorrow at 09:00", "Next Monday at 09:00", "Until It Has New Events"])
+			"Until 09:00", "Next Monday at 09:00", "Until It Has New Events"])
 		silenceMenu.choose(try #require(choices.items.first { $0.title == "For 15 Minutes" }))
 		#expect(issues.silenceEnd(of: issue) != nil)
 		choices = silenceMenu.menu(for: issues.silenceTarget(for: issue))
