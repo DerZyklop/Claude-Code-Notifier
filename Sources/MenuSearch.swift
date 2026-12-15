@@ -25,7 +25,7 @@ final class MenuSearch: NSObject, NSSearchFieldDelegate {
 	let anchor = NSMenuItem()
 	private let catcher = MenuKeyCatcher(frame: NSRect(x: 0, y: 0, width: 300, height: 1))
 	private let fieldItem = NSMenuItem()
-	private let field = NSSearchField()
+	private let field = MenuSearchField()
 	private let onChange: @MainActor () -> Void
 
 	/// - Parameter onChange: Runs when ``query`` changes while the menu is open.
@@ -51,7 +51,9 @@ final class MenuSearch: NSObject, NSSearchFieldDelegate {
 		// The field is in a window a moment after its item is in the menu.
 		holder.onWindow = { [weak self] in self?.focus(selectsAll: true) }
 		fieldItem.view = holder
-		fieldItem.isEnabled = false
+		// The menu takes the highlight away when a view of an item that is not enabled gets the key focus, and then it
+		// takes the key focus away too. So the item is enabled: the menu highlights it while the field has the key focus.
+		fieldItem.isEnabled = true
 	}
 
 	/// Whether all words of `query` are in `texts`, each one in a text of its own or in the same. Upper case and
@@ -125,8 +127,11 @@ final class MenuSearch: NSObject, NSSearchFieldDelegate {
 
 	/// The search takes the key focus only while the menu highlights no item: the menu takes the highlight away when
 	/// a view of an item that is not enabled gets the key focus. The field takes it while the menu shows the field.
+	/// The field also takes it while the menu highlights the item of the field.
 	private func takeFreeFocus() {
-		guard anchor.menu?.highlightedItem == nil, let window = catcher.window, window.firstResponder === window else { return }
+		let highlighted = anchor.menu?.highlightedItem
+		if isShown, highlighted === fieldItem { return focus(selectsAll: false) }
+		guard highlighted == nil, let window = catcher.window, window.firstResponder === window else { return }
 		if isShown { focus(selectsAll: false) } else { catcher.takeFocus() }
 	}
 
@@ -229,5 +234,71 @@ final class MenuSearchFieldView: NSView {
 		let timer = Timer(timeInterval: 0, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.onWindow() } }
 		// The `common` modes include the one the run loop uses while a menu is open.
 		RunLoop.main.add(timer, forMode: .common)
+	}
+}
+
+/// The search field of the menu, with its own editor, see ``MenuSearchEditor``.
+final class MenuSearchField: NSSearchField {
+	override class var cellClass: AnyClass? {
+		get { MenuSearchCell.self }
+		set {}
+	}
+}
+
+final class MenuSearchCell: NSSearchFieldCell {
+	private lazy var editor: MenuSearchEditor = {
+		let editor = MenuSearchEditor()
+		editor.isFieldEditor = true
+		return editor
+	}()
+
+	override func fieldEditor(for controlView: NSView) -> NSTextView? { editor }
+}
+
+/// The editor of the search field. The window of a menu is not the key window, and an open menu gives the keys of an
+/// Edit menu to no text field. So the editor shows its cursor itself, and it handles ⌘A, ⌘C, ⌘X, ⌘V and ⌘Z itself. ⌘F
+/// selects the text.
+final class MenuSearchEditor: NSTextView {
+	override var shouldDrawInsertionPoint: Bool { true }
+
+	/// Handles a key with ⌘, and tells whether it did.
+	private func handleCommand(_ event: NSEvent) -> Bool {
+		guard event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command else { return false }
+		switch event.charactersIgnoringModifiers?.lowercased() {
+		case "a", "f": selectAll(nil)
+		case "c": copy(nil)
+		case "x": cut(nil)
+		case "v": pasteAsPlainText(nil)
+		case "z": undoManager?.undo()
+		default: return false
+		}
+		return true
+	}
+
+	override func keyDown(with event: NSEvent) {
+		if !handleCommand(event) { super.keyDown(with: event) }
+	}
+
+	override func updateInsertionPointStateAndRestartTimer(_ restartFlag: Bool) {
+		super.updateInsertionPointStateAndRestartTimer(restartFlag)
+		showCursor(in: self)
+	}
+
+	override func becomeFirstResponder() -> Bool {
+		let becomes = super.becomeFirstResponder()
+		showCursor(in: self)
+		return becomes
+	}
+
+	/// The cursor shows by default only in the key window.
+	private func showCursor(in view: NSView) {
+		guard #available(macOS 14, *) else { return }
+		for subview in view.subviews {
+			if let cursor = subview as? NSTextInsertionIndicator {
+				if cursor.displayMode != .visible { cursor.displayMode = .visible }
+			} else {
+				showCursor(in: subview)
+			}
+		}
 	}
 }
