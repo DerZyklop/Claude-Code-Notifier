@@ -8,7 +8,8 @@ import SwiftUI
 /// response time, the usage card, one row for each report, and the items of the app. A card with more rows than its limit, or with a silent row, shows a part
 /// of its rows and a fold row, and a click on the fold row shows the other rows at their places, see ``MenuSplit`` and ``FoldHint``. The cards fold again when the menu closes. The usage card shows only the account of VS Code, with all accounts in its full list next to the menu, see ``FlyoutCard``. The arrow keys stop only at
 /// the enabled items: the sessions, the Slack rows, the Sentry rows, the fold rows, a card with a full list, the rows of the reports and the items
-/// with an action.
+/// with an action. ⌘F shows a search field at the top, and its text filters the rows of the session card, the Slack
+/// card and the Sentry card, see ``MenuSearch``.
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
 	private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -23,6 +24,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	/// The silence choices of the session rows and the Slack rows, for a right-click on a row and for a press on its
 	/// bell.
 	private let silenceMenu = SilenceMenu()
+	/// The search field of ⌘F. Its text filters the rows of the cards.
+	private lazy var search = MenuSearch { [weak self] in self?.applySearch() }
 	/// The session card: one item for each part. It hides the silent sessions and the sessions above its limit, and
 	/// its fold row shows them.
 	private lazy var card = SessionCardItems(store: .shared, setup: .shared, clock: clock, running: { Self.running() },
@@ -90,6 +93,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		highlights.add(card, of: menu)
 		usageFlyout.onHighlight = { [usageModel] in usageModel.isMoreHighlighted = $0 }
 		responseFlyout.onHighlight = { [responseModel] in responseModel.isHighlighted = $0 }
+		MenuSearch.active = search
 		statusItem.menu = menu
 		statusItem.button?.title = ""
 		statusItem.button?.imagePosition = .imageOnly
@@ -473,6 +477,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		slackRows = []
 		sentryRows = []
 		menu.autoenablesItems = false
+		search.add(to: menu)
 
 		// A problem gets a clickable item above the card. The card header names the problem too.
 		if let problem = HookSetup.shared.problem {
@@ -547,6 +552,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		timer?.invalidate()
 		timer = nil
 		silenceMenu.close()
+		search.close()
 		card.close()
 		highlights.resetAll()
 		for card in flyoutCards {
@@ -562,7 +568,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	/// rows get it.
 	func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
 		highlights.highlight(item, in: menu, byKey: NSApp.currentEvent?.type == .keyDown)
-		if menu === self.menu { for card in flyoutCards { card.highlight(item) } }
+		guard menu === self.menu else { return }
+		for card in flyoutCards { card.highlight(item) }
+		search.highlightChanged()
+	}
+
+	/// Makes the cards match the text of the search. With a text, each card shows the rows that fit it, also the
+	/// silent ones and the ones behind a fold row. A Slack conversation that is done and a session that the user
+	/// removed from the card stay out.
+	private func applySearch() {
+		silenceMenu.remove()
+		card.query = search.query
+		card.sync()
+		rebuildSlack()
+		syncSentry()
 	}
 
 	/// Opens the chat of the session and closes the menu. An important session and a session that asks you get silent
@@ -601,7 +620,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
 	/// The parts of the Sentry card now. Only the expanded card shows a silent issue.
 	private var sentryPartsNow: [SentryCard.Part] {
-		SentryCard.parts(of: SentryIssues.shared.state, isExpanded: sentryFold.isExpanded) { SentryIssues.shared.silenceEnd(of: $0) != nil }
+		if !search.query.isEmpty, case .list(let list) = SentryIssues.shared.state { return SentryCard.found(list, query: search.query) }
+		return SentryCard.parts(of: SentryIssues.shared.state, isExpanded: sentryFold.isExpanded) { SentryIssues.shared.silenceEnd(of: $0) != nil }
 	}
 
 	/// Makes the Sentry card match its issues and their silences, also while the menu is open. The card gets new items
@@ -764,7 +784,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
 	/// The parts of the Slack card now, see ``SlackCard/folded(_:isExpanded:max:isSilent:)``.
 	private var slackParts: [SlackCard.Part] {
-		SlackCard.folded(SlackCard.parts(shown: SlackReplies.shared.shown, failure: SlackReplies.shared.failure), isExpanded: slackFold.isExpanded) {
+		if !search.query.isEmpty { return SlackCard.found(SlackReplies.shared.shown, query: search.query) }
+		return SlackCard.folded(SlackCard.parts(shown: SlackReplies.shared.shown, failure: SlackReplies.shared.failure), isExpanded: slackFold.isExpanded) {
 			SlackReplies.shared.leavesShortCard($0)
 		}
 	}

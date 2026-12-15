@@ -28,9 +28,11 @@ final class MenuItemKeyView: NSView {
 		didSet {
 			guard takesKeys != oldValue, let window else { return }
 			if takesKeys {
-				window.makeFirstResponder(self)
+				// The search of the menu keeps the key focus and gives the keys to the highlighted row.
+				if MenuSearch.active?.holdsKeys(in: window) != true { window.makeFirstResponder(self) }
 			} else if window.firstResponder === self {
 				window.makeFirstResponder(nil)
+				MenuSearch.active?.takeKeys(in: window)
 			}
 		}
 	}
@@ -50,13 +52,18 @@ final class MenuItemKeyView: NSView {
 
 	override var acceptsFirstResponder: Bool { takesKeys }
 
-	/// Handles `event` with ``handle`` if the view takes the keys, and tells whether it did.
+	/// Handles `event` with ``handle`` if the view takes the keys, and tells whether it did. The search of the menu
+	/// gets a key that ``handle`` leaves, see ``MenuSearch/handle(_:in:)``.
 	func handleKey(_ event: NSEvent) -> Bool {
-		takesKeys && event.type == .keyDown && handle(event)
+		takesKeys && event.type == .keyDown && (handle(event) || MenuSearch.active?.handle(event, in: window) == true)
 	}
 
+	/// A view of the content can have the key focus, e.g. in the highlighted card of a ``FlyoutCard``. It gives the
+	/// keys that it does not handle to this view. So the search of the menu gets them also while this view does not
+	/// take the keys.
 	override func keyDown(with event: NSEvent) {
-		if !handleKey(event) { super.keyDown(with: event) }
+		if handleKey(event) || MenuSearch.active?.handle(event, in: window) == true { return }
+		super.keyDown(with: event)
 	}
 
 	/// The view itself is the target of a ⌃-click and of a click on a ``MenuPressView`` of the content. The window gives

@@ -43,6 +43,10 @@ A macOS menu bar app. When a Claude Code session needs you or finishes its turn,
   menu closes. End the silence of a session with its bell in the expanded card.
 - **Keys:** the arrow keys stop at each session, each Slack item, each Sentry issue and each fold row. Return on a
   fold row shows or hides its rows. → on the row of a report opens its submenu.
+- **Search:** press ⌘F in the open menu. A search field shows at the top. While it has a text, the session card, the
+  Slack card and the Sentry card show each row that fits the text, also the silent rows and the rows behind a fold row. A Slack item that you set to »Done« and a session that you removed from the card stay out. All words of
+  the text must fit. The arrow keys move to the rows, and Return opens the highlighted row. When the menu closes, the
+  search ends. While the menu highlights an item without a card, for example »Setup …«, ⌘F does nothing.
 - **Notifications:** one for each session. A newer one replaces the older one. A click opens the chat of the session in VS Code, like a
   click on its row.
 - **Sound:** the ring of the bubble. It stops after 5 minutes without an answer. The bubble then is gray, as the sign that it is muted. When you open the menu, send a prompt to a session or answer its question, the 5 minutes start again. A new morning overview plays »Funk«

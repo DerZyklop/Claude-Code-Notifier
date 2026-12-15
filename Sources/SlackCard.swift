@@ -61,6 +61,17 @@ enum SlackCard {
 		return parts
 	}
 
+	/// The parts of the card for a search: the header and one row for each conversation of `waiting` whose author,
+	/// channel or text fits `query`, also a silent one. The card has no fold row then.
+	static func found(_ waiting: [SlackWaiting], query: String) -> [Part] {
+		let found = waiting.filter { MenuSearch.matches(query, in: [$0.user, $0.channel] + $0.texts) }
+		var parts = [Part(content: .header)]
+		if found.isEmpty { parts.append(Part(content: .text(MenuSearch.noMatch, full: nil))) }
+		for (index, waiting) in found.enumerated() { parts.append(Part(content: .row(waiting), hasDivider: index > 0)) }
+		parts[parts.count - 1].isLast = true
+		return parts
+	}
+
 	/// `parts` as the short card: the first `max` conversations that are not silent, and the fold row with the count of
 	/// the others. A silent conversation shows only in the expanded card, also a silent merge or reaction, see
 	/// ``SlackReplies/leavesShortCard(_:)``. A card without a

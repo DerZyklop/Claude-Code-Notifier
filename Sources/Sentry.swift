@@ -425,6 +425,17 @@ enum SentryCard {
 		return parts
 	}
 
+	/// The parts of the card for a search: the header and one row for each issue of `list` whose ID or title fits
+	/// `query`, also a silent one. The card has no fold row then.
+	static func found(_ list: Sentry.List, query: String) -> [Part] {
+		let found = list.issues.filter { MenuSearch.matches(query, in: [$0.shortID, $0.title]) }
+		var parts = [Part(content: .header)]
+		if found.isEmpty { parts.append(Part(content: .text(MenuSearch.noMatch))) }
+		for (index, issue) in found.enumerated() { parts.append(Part(content: .row(issue), hasDivider: index > 0)) }
+		parts[parts.count - 1].isLast = true
+		return parts
+	}
+
 	/// The text of a card without issues, or with only silent issues.
 	static let noIssues = inboxEmptyText
 

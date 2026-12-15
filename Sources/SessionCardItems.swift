@@ -39,6 +39,9 @@ final class SessionCardItems {
 	private let open: (Session) -> Void
 	/// The silence choices of the rows, see ``SilenceMenu``.
 	let silenceMenu: SilenceMenu
+	/// The text of the search of the menu. With a text, the card shows each session that fits it, see
+	/// ``SessionCard/foundParts(of:running:query:)``. ``sync()`` shows a new text.
+	var query = ""
 
 	/// - Parameters:
 	///   - running: The title and the start of each running report. They get a row above the sessions.
@@ -71,6 +74,7 @@ final class SessionCardItems {
 	func add(to menu: NSMenu) {
 		menu.autoenablesItems = false
 		self.menu = menu
+		query = ""
 		items = []
 		model.parts = []
 		model.isExpanded = false
@@ -81,6 +85,7 @@ final class SessionCardItems {
 	/// Forgets the menu. Only the items of an open menu need ``sync()``. The card hides its hidden sessions again.
 	func close() {
 		menu = nil
+		query = ""
 		model.isExpanded = false
 		highlight(nil)
 	}
@@ -116,7 +121,8 @@ final class SessionCardItems {
 	func sync() {
 		guard let menu else { return }
 		let old = model.parts
-		let parts = folds ? SessionCard.foldedParts(of: store, running: running(), isExpanded: model.isExpanded)
+		let parts = !query.isEmpty ? SessionCard.foundParts(of: store, running: running(), query: query)
+			: folds ? SessionCard.foldedParts(of: store, running: running(), isExpanded: model.isExpanded)
 			: SessionCard.parts(of: store, running: running(), hasHeader: hasHeader)
 		// A new item measures its part, so the parts come first.
 		if parts != old { model.parts = parts }

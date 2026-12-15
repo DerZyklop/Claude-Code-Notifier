@@ -77,6 +77,8 @@ final class FlyoutCard {
 		// The menu tells the same highlight more than once.
 		guard isHighlighted != self.isHighlighted else { return }
 		self.isHighlighted = isHighlighted
+		// The highlighted card has the key focus, so that the search of the menu gets ⌘F from it, see ``MenuSearch``.
+		view.takesKeys = isHighlighted
 		onHighlight(isHighlighted)
 	}
 

@@ -183,6 +183,15 @@ struct SessionCard: View {
 		return all + [fold]
 	}
 
+	/// The parts of the card for a search: each session of `store` whose name or project fits `query`, also a silent
+	/// or a working one, and each running report whose title fits. A session that the user removed from the card stays
+	/// out. The card has no fold row then.
+	@MainActor
+	static func foundParts(of store: SessionStore, running: [(title: String, started: Date?)] = [], query: String) -> [Part] {
+		let found = store.sortedSessions.filter { MenuSearch.matches(query, in: [$0.name, $0.project]) }
+		return parts(sessions: found, running: running.filter { MenuSearch.matches(query, in: [$0.title]) }, hasHidden: true)
+	}
+
 	/// The order in which the sessions get a place in the short card: the important ones that do not work, then the ones that wait
 	/// for you. The working ones come last and get no place. Each group keeps the order of `sessions`.
 	static func shortOrder(of sessions: [Session]) -> [Session] {
