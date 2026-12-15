@@ -89,7 +89,7 @@ each next action is a sub-item with a checkbox. A sub-item without a checkbox is
   shows 180 minutes, and its end is earlier by the minutes above 180. The worked time stays the same. A day with less than 30 minutes of work
   gets no task. If more than 10 % of the recorded time has no project, the task asks you to assign it in Timing first. A
   later run then shows the values. The day that runs gets no task, because its times can still change. A task stays until
-  you tick it. The next day's run removes a ticked task. A task older than the last day with work gets a 🔥. The first
+  you tick it. The next day's run removes a ticked task. A run of the same day keeps it and adds a note that tells this. A task older than the last day with work gets a 🔥. The first
   run looks at the last 7 days.
 - **Unchanged tasks:** Claude writes `KEEP <ID>` for an old task that stays the same, and the app copies the old task
   with its open sub-items. In the PR sections, a task stays the same only for a PR with no change since the last run:

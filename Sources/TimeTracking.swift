@@ -113,6 +113,8 @@ enum TimeTracking {
 	}
 
 	static let title = "🕰️ Zeiterfassung für "
+	/// The sub-item of a ticked task after a run of the same day.
+	static let staysNote = "    - Note: the first overview of the next day removes this entry"
 	/// A day with less work than this gets no task.
 	static let minimumWork: TimeInterval = 30 * 60
 	/// The longest pause that the time tracking of Dr. Plano takes. A day with more pause shows this pause and an earlier end.
@@ -205,7 +207,7 @@ enum TimeTracking {
 
 	/// The section »Daily« with one open task for each past day with work that is not done, below its other tasks, and
 	/// the new state. The sub-items of each open task are new, so a day that the user assigned in Timing shows its
-	/// times. On a new day, a ticked task goes away and its day is done. A task older than the last day with work gets
+	/// times. On a new day, a ticked task goes away and its day is done. On the same day, it stays and gets ``staysNote``. A task older than the last day with work gets
 	/// a 🔥. If `entries` gives `nil`, the open tasks stay as they are.
 	/// - Parameter state: `nil` on the first run. Then the last ``firstDays`` days get a task.
 	static func withTasks(inDaily text: String, isNewDay: Bool, state: State?, now: Date, schedule: Report.Schedule,
@@ -228,7 +230,10 @@ enum TimeTracking {
 			done.formUnion(parts.compactMap { $0.task?.isTicked == true ? $0.task?.day : nil })
 			parts.removeAll { $0.task?.isTicked == true }
 		}
-		// A task that the user ticked today stays as it is until the next day.
+		// A task that the user ticked today stays until the next day, with a note that tells so.
+		for index in parts.indices where parts[index].task?.isTicked == true && !parts[index].lines.contains(staysNote) {
+			parts[index].lines.append(staysNote)
+		}
 		let tickedToday = Set(parts.compactMap { $0.task?.isTicked == true ? $0.task?.day : nil })
 		state.doneLater = done.filter { $0 > state.doneThrough }
 

@@ -130,8 +130,11 @@ private func daily(_ text: String = "## Daily", isNewDay: Bool = true, state: Ti
 		let old = "## Daily\n\n- [ ] 🕰️ Zeiterfassung für 07.12.\n    - Date: 07.12.2026\n- [x] 🕰️ Zeiterfassung für 08.12.\n    - Date: 08.12.2026\n- [ ] Mail"
 		let state = TimeTracking.State(doneThrough: at(6))
 		let sameDay = daily(old, isNewDay: false, state: state, entries: entries)
-		#expect(sameDay.text.contains("- [x] 🕰️ Zeiterfassung für 08.12.\n    - Date: 08.12.2026\n- [ ] Mail\n- [ ] 🔥 🕰️ Zeiterfassung für 07.12."))
+		#expect(sameDay.text.contains("- [x] 🕰️ Zeiterfassung für 08.12.\n    - Date: 08.12.2026\n\(TimeTracking.staysNote)\n- [ ] Mail\n- [ ] 🔥 🕰️ Zeiterfassung für 07.12."))
 		#expect(sameDay.state == state)
+		// One more run of the same day adds no second note.
+		let again = daily(sameDay.text, isNewDay: false, state: sameDay.state, entries: entries)
+		#expect(again.text.components(separatedBy: TimeTracking.staysNote).count == 2)
 
 		let newDay = daily(old, state: state, now: at(10, 7), entries: entries)
 		#expect(!newDay.text.contains("08.12."))
