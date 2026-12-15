@@ -483,8 +483,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		Report.all.filter(\.isRunning).map { ($0.kind.title, $0.runStarted) }
 	}
 
-	/// Builds the menu, from the top: the Slack card, the Sentry card, the session card with the status of the app, the card of the Slack
-	/// response time, the usage card, one row for each report, and the app itself. The setup window holds the settings of the outputs. A flyout gets its
+	/// Builds the menu, from the top: the work goal, the Slack card, the row of the morning overview, the Sentry card, the session card with the status of the app, the card of the Slack
+	/// response time, the usage card, one row for each other report, and the app itself. The setup window holds the settings of the outputs. A flyout gets its
 	/// items here too, so it needs no update of its own.
 	func menuNeedsUpdate(_ menu: NSMenu) {
 		guard menu === self.menu else { return }
@@ -505,6 +505,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		addWorkGoal(to: menu)
 		SlackReplies.shared.refreshIfStale()
 		addSlackCard(to: menu)
+		for row in reportMenus where row.report === Report.morningOverview {
+			row.refresh(now: clock.now)
+			menu.addItem(row.item)
+		}
 		SentryIssues.shared.refreshIfStale()
 		sentrySection.add(to: menu)
 		sentryParts = nil
@@ -514,7 +518,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		addUsageCard(to: menu)
 
 		menu.addItem(.separator())
-		for row in reportMenus {
+		for row in reportMenus where row.report !== Report.morningOverview {
 			row.refresh(now: clock.now)
 			menu.addItem(row.item)
 		}
