@@ -198,11 +198,11 @@ import Testing
 		defer { fixture.cleanUp() }
 		await fixture.report.update()
 		let text = try String(contentsOf: fixture.fileURL, encoding: .utf8)
-		#expect(text.contains("\n## My Notes\n\n## Mentions\n\n\(Self.task)\n## Daily\n"))
+		#expect(text.contains("\n## My Notes\n\n## Mentions\n\n\(Self.task)\n## 1 × Cleanup Work\n\n- [ ] `C1` Run `/nn-declutter`.\n\n## Daily\n"))
 		// Claude does not get the mentions.
 		#expect(try fixture.input["Mentions"] == nil)
 		#expect(!String(decoding: try #require(fixture.claudeRun?.input), as: UTF8.self).contains("app-list"))
-		#expect(fixture.log.posts.first?.body == "3 open tasks. Click to open the file.")
+		#expect(fixture.log.posts.first?.body == "4 open tasks. Click to open the file.")
 
 		// The start of Monday, the day before the Tuesday of the tests: the pull requests that changed since then, then
 		// their comments since then.
@@ -234,7 +234,7 @@ import Testing
 			#expect(try String(contentsOf: fixture.fileURL, encoding: .utf8) == ticked)
 		}
 		// The ticked mention is no open task.
-		#expect(fixture.log.posts.last?.body == "2 open tasks. Click to open the file.")
+		#expect(fixture.log.posts.last?.body == "3 open tasks. Click to open the file.")
 	}
 
 	@Test func theMentionsOfAllPullRequestsComeNewestFirst() async throws {
@@ -249,7 +249,7 @@ import Testing
 		defer { fixture.cleanUp() }
 		await fixture.report.update()
 		let text = try String(contentsOf: fixture.fileURL, encoding: .utf8)
-		#expect(text.contains("## Mentions\n\n- [ ] [`#31`](https://bb/30#comment-4) Milad, 06:45: Newer\n\(Self.task)\n## Daily\n"))
+		#expect(text.contains("## Mentions\n\n- [ ] [`#31`](https://bb/30#comment-4) Milad, 06:45: Newer\n\(Self.task)\n## 1 × Cleanup Work\n\n- [ ] `C1` Run `/nn-declutter`.\n\n## Daily\n"))
 	}
 
 	@Test func theTimeStartsAtMidnightOfYesterdayInTheTimeZoneOfTheUser() async throws {
@@ -318,7 +318,7 @@ import Testing
 		defer { fixture.cleanUp() }
 		await fixture.report.update()
 		let text = try String(contentsOf: fixture.fileURL, encoding: .utf8)
-		#expect(text.contains("\n## My Notes\n\n## Daily\n") && !text.contains("Mentions"))
+		#expect(text.contains("\n## My Notes\n\n## 1 × Cleanup Work\n\n- [ ] `C1` Run `/nn-declutter`.\n\n## Daily\n") && !text.contains("Mentions"))
 	}
 
 	@Test func aFailedMentionRequestFailsTheRunWithoutWritingAnOverview() async throws {

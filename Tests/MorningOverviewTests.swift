@@ -169,8 +169,8 @@ extension ReportFixture {
 		await fixture.report.update()
 		let text = try String(contentsOf: fixture.fileURL, encoding: .utf8)
 		#expect(text == MorningOverview.withKeptSections(from: "", keepingTicks: false,
-			in: MorningOverview.withVSCodeLink(to: fixture.fileURL, in: Report.hashLinksAsCode(in: MorningOverview.numbered(overviewText + "\n")))))
-		#expect(text.contains("Updated: 2026-10-27 07:00\n\(fixture.vsCodeLink)\n\n## My Notes\n\n## Daily\n\n## 0 × Their Open PRs\n"))
+			in: MorningOverview.withVSCodeLink(to: fixture.fileURL, in: Report.hashLinksAsCode(in: MorningOverview.numbered(MorningOverview.withDeclutterTask(in: overviewText + "\n"))))))
+		#expect(text.contains("Updated: 2026-10-27 07:00\n\(fixture.vsCodeLink)\n\n## My Notes\n\n## 1 × Cleanup Work\n\n- [ ] `C1` Run `/nn-declutter`.\n\n## Daily\n\n## 0 × Their Open PRs\n"))
 		#expect(text.contains("- [ ] `M1` [`#12`]("))
 		#expect(text.contains("## 0 × Their Open PRs\n") && text.contains("## 1 × My Open PRs\n") && text.contains("## 0 × Draft PRs\n"))
 		#expect(text.contains("[`#12`](") && !text.contains("[#"))
@@ -179,7 +179,7 @@ extension ReportFixture {
 		#expect(!fixture.report.isRunning)
 		#expect(fixture.log.posts.map(\.identifier) == ["morning-overview"])
 		#expect(fixture.log.posts.first?.subtitle == "Morning Overview")
-		#expect(fixture.log.posts.first?.body == "2 open tasks. Click to open the file.")
+		#expect(fixture.log.posts.first?.body == "3 open tasks. Click to open the file.")
 		#expect(!(try #require(fixture.claudeRun?.arguments[4]).contains("Weekday tasks")))
 		#expect(fixture.log.removed == ["morning-overview-failed"])
 	}
@@ -191,7 +191,7 @@ extension ReportFixture {
 		let stats = try String(contentsOf: fixture.overviewFolder.appendingPathComponent("stats.md"), encoding: .utf8)
 		#expect(stats.contains("Started: 2026-10-27 07:00\nResult: Ready\nTotal: "))
 		// »Plans« depends on the plans folder of this machine.
-		#expect(fixture.report.steps.map(\.name).filter { $0 != "Plans" } == ["Git user name", "Local branches", "Git workspaces", "Remote branches",
+		#expect(fixture.report.steps.map(\.name).filter { $0 != "Plans" } == ["Git user name", "Local branches", "Git workspaces",
 			"Bitbucket login", "Open pull requests", "⌛ in the PR titles", "Sessions", "Jira", "Mentions", "Collect", "Claude run", "Render",
 			"Write file"])
 		for name in fixture.report.steps.map(\.name) { #expect(stats.contains("| \(name) | ")) }
@@ -283,7 +283,7 @@ extension ReportFixture {
 			.write(to: fixture.fileURL, atomically: true, encoding: .utf8)
 		await fixture.report.update()
 		let text = try String(contentsOf: fixture.fileURL, encoding: .utf8)
-		#expect(text.contains("Updated: 2026-10-27 07:00\n\(fixture.vsCodeLink)\n\n\(notes)\n## Daily\n\n- [ ] Mail\n    - [ ] Inbox\n- [ ] Slack\n\n## 0 × Their"))
+		#expect(text.contains("Updated: 2026-10-27 07:00\n\(fixture.vsCodeLink)\n\n\(notes)\n## 1 × Cleanup Work\n\n- [ ] `C1` Run `/nn-declutter`.\n\n## Daily\n\n- [ ] Mail\n    - [ ] Inbox\n- [ ] Slack\n\n## 0 × Their"))
 		#expect(try #require(fixture.claudeRun?.arguments[4]).contains("»My Notes«, »Daily«, »Mentions« and »Notifier App«"))
 	}
 
@@ -494,17 +494,6 @@ extension ReportFixture {
 	@Test func branchesWithoutBaseBranches() {
 		let output = ["main", "master", "dev", "develop", "feature/dev"].map { "\($0)\t\t\t2026-10-26\tWork" }.joined(separator: "\n")
 		#expect(MorningOverview.branches(in: output).map { $0["name"] as? String } == ["feature/dev"])
-	}
-
-	@Test func remoteBranchesOfMeWithoutLocalOrBaseBranches() {
-		let output = [
-			"origin/HEAD\tNils\t2026-10-26\tMerge", "origin/dev\tNils\t2026-10-26\tMerge", "origin/feature/old\tNils\t2026-10-20\tFix\tit",
-			"origin/feature/local\tNils\t2026-10-21\tWork", "origin/feature/theirs\tRui\t2026-10-22\tWork", "upstream/feature/x\tNils\t2026-10-23\tWork",
-		].joined(separator: "\n")
-		let branches = MorningOverview.remoteBranches(in: output, me: "Nils", local: ["feature/local"])
-		#expect(branches.map { $0["name"] as? String } == ["origin/feature/old"])
-		#expect(branches[0]["subject"] as? String == "Fix\tit")
-		#expect(branches[0]["lastCommit"] as? String == "2026-10-20")
 	}
 
 	@Test func mergedBranchIsEmptyIfItsTipIsOnTheFirstParentLine() {
@@ -1016,62 +1005,29 @@ extension ReportFixture {
 			== "# Morning overview\n\n## Cleanup Work\n\n- [ ] Delete b\n\n## Optional Work\n\nNothing open.\n")
 	}
 
-	@Test func cleanupSubheadingWithOnlyDoneTasksIsRemoved() {
-		let overview = "# Morning overview\n\n## Cleanup Work\n\n- [ ] Plan\n\n### Local and remote\n\n- [x] Delete a\n\n### Local\n\n- [ ] Delete b\n"
-		#expect(MorningOverview.withoutDoneCleanupTasks(in: overview)
-			== "# Morning overview\n\n## Cleanup Work\n\n- [ ] Plan\n\n### Local\n\n- [ ] Delete b\n")
-		#expect(MorningOverview.withoutDoneCleanupTasks(in: "# Morning overview\n\n## Cleanup Work\n\n### Remote\n\n- [x] Delete a\n")
-			== "# Morning overview\n\n## Cleanup Work\n\nNothing open.\n")
+	@Test func declutterTaskIsTheFirstTaskOfCleanupWork() {
+		let task = "- [ ] Run `/nn-declutter`."
+		let empty = "# O\n\n## Cleanup Work\n\nNothing open.\n\n## Optional Work\n\nNothing open.\n"
+		#expect(MorningOverview.withDeclutterTask(in: empty) == "# O\n\n## Cleanup Work\n\n\(task)\n\n## Optional Work\n\nNothing open.\n")
+		let withTasks = "# O\n\n## Cleanup Work\n\n- [ ] Delete [a.md](file:///a.md)\n- [ ] Close [PROJ-1]\n"
+		#expect(MorningOverview.withDeclutterTask(in: withTasks)
+			== "# O\n\n## Cleanup Work\n\n\(task)\n- [ ] Delete [a.md](file:///a.md)\n- [ ] Close [PROJ-1]\n")
+		// Without the section, it comes at the end.
+		#expect(MorningOverview.withDeclutterTask(in: "# O\n\n## Optional Work\n\nNothing open.\n")
+			== "# O\n\n## Optional Work\n\nNothing open.\n\n## Cleanup Work\n\n\(task)\n")
+		// A task with the same text moves to the start, with its ID and its sub-items gone or kept.
+		let kept = "# O\n\n## Cleanup Work\n\n- [ ] Delete a\n- [ ] `C2` Run `/nn-declutter`.\n    Note\n- [ ] Delete b\n"
+		let result = "# O\n\n## Cleanup Work\n\n\(task)\n    Note\n- [ ] Delete a\n- [ ] Delete b\n"
+		#expect(MorningOverview.withDeclutterTask(in: kept) == result)
+		#expect(MorningOverview.withDeclutterTask(in: result) == result)
 	}
 
-	@Test func branchSubsectionsGetADeleteCommand() {
-		let overview = "# Morning overview\n\n## Cleanup Work\n\n- [ ] `C1` Delete [plan.md](file:///plan.md), because it is old.\n\n"
-			+ "### Local & remote\n\n- [ ] `C2` Delete `a` and `origin/a`, because `origin/dev` has all its commits.\n"
-			+ "- [ ] `C3` Delete `b` and `fork/c d`, because it is empty.\n- [x] `C4` Delete `e` and `origin/e`, because it is empty.\n\n"
-			+ "### Local\n\n- [ ] `C5` Delete `feature/f`, because it is empty.\n\n"
-			+ "### Remote\n\n- [ ] `C6` Delete `origin/feature/g`, because it is empty.\n- [ ] `C7` Delete `origin/h`, because it is empty.\n\n"
-			+ "## Optional Work\n\n### Local\n\n- [ ] Delete `i`\n"
-		let result = "# Morning overview\n\n## Cleanup Work\n\n- [ ] `C1` Delete [plan.md](file:///plan.md), because it is old.\n\n"
-			+ "### Local & remote\n\n- [ ] `C2` Delete `a` and `origin/a`, because `origin/dev` has all its commits.\n"
-			+ "- [ ] `C3` Delete `b` and `fork/c d`, because it is empty.\n- [x] `C4` Delete `e` and `origin/e`, because it is empty.\n\n"
-			+ "```sh\ngit branch -D a b && git push origin --delete a && git push fork --delete 'c d'\n```\n\n"
-			+ "### Local\n\n- [ ] `C5` Delete `feature/f`, because it is empty.\n\n```sh\ngit branch -D feature/f\n```\n\n"
-			+ "### Remote\n\n- [ ] `C6` Delete `origin/feature/g`, because it is empty.\n- [ ] `C7` Delete `origin/h`, because it is empty.\n\n"
-			+ "```sh\ngit push origin --delete feature/g h\n```\n\n"
-			+ "## Optional Work\n\n### Local\n\n- [ ] Delete `i`\n"
-		#expect(MorningOverview.withDeleteCommands(in: overview) == result)
-		// A second call changes nothing, and the commands go away again.
-		#expect(MorningOverview.withDeleteCommands(in: result) == result)
-		#expect(MorningOverview.withoutDeleteCommands(in: result) == overview)
-	}
-
-	@Test func remoteTasksWithTheSameReasonGetMerged() {
-		let overview = "# Morning overview\n\n## Cleanup Work\n\n### Local\n\n- [ ] Delete `a`, because it is empty.\n- [ ] Delete `b`, because it is empty.\n\n"
-			+ "### Remote\n\n- [ ] Delete `origin/c`, because `origin/dev` has all its commits.\n- [ ] Delete `origin/d`, because it is empty.\n"
-			+ "- [x] Delete `origin/e`, because it is empty.\n- [ ] Delete `origin/f` and `origin/g`, because `origin/dev` has all its commits.\n"
-			+ "- [ ] Delete `origin/h`, because it is empty.\n\n## Optional Work\n"
-		let result = "# Morning overview\n\n## Cleanup Work\n\n### Local\n\n- [ ] Delete `a`, because it is empty.\n- [ ] Delete `b`, because it is empty.\n\n"
-			+ "### Remote\n\n- [ ] Delete `origin/c`, `origin/f` and `origin/g`, because `origin/dev` has all its commits.\n"
-			+ "- [ ] Delete `origin/d` and `origin/h`, because it is empty.\n- [x] Delete `origin/e`, because it is empty.\n\n## Optional Work\n"
-		#expect(MorningOverview.withRemoteTasksMerged(in: overview) == result)
-		#expect(MorningOverview.withRemoteTasksMerged(in: result) == result)
-		#expect(MorningOverview.deleteCommand(subsection: "remote", tasks: ["Delete `origin/c`, `origin/f` and `origin/g`, because it is empty."])
-			== "git push origin --delete c f g")
-	}
-
-	@Test func deleteCommandAtTheEndOfTheOverviewAndWithoutAnEnd() {
-		let overview = "# Morning overview\n\n## Cleanup Work\n\n### Remote\n\n- [ ] Delete `origin/a`, because it is empty.\n"
-		let result = "# Morning overview\n\n## Cleanup Work\n\n### Remote\n\n- [ ] Delete `origin/a`, because it is empty.\n\n"
-			+ "```sh\ngit push origin --delete a\n```\n"
-		#expect(MorningOverview.withDeleteCommands(in: overview) == result)
-		#expect(MorningOverview.withoutDeleteCommands(in: result) == overview)
-		// A block without an end stops before the next empty line.
-		let open = "# Morning overview\n\n## Cleanup Work\n\n### Local\n\n- [ ] Delete `a`\n\n```sh\ngit branch -D a\n\n### Remote\n\n- [ ] Delete `origin/b`\n"
-		#expect(MorningOverview.withoutDeleteCommands(in: open)
-			== "# Morning overview\n\n## Cleanup Work\n\n### Local\n\n- [ ] Delete `a`\n\n### Remote\n\n- [ ] Delete `origin/b`\n")
-		// A subsection without an open branch task gets no command.
-		let other = "# Morning overview\n\n## Cleanup Work\n\n### Notes\n\n- [ ] Delete `a`\n\n### Local\n\n- [x] Delete `b`\n"
-		#expect(MorningOverview.withDeleteCommands(in: other) == other)
+	@Test func declutterTaskKeepsItsTickOnTheSameDay() {
+		let old = "# O\n\n## 1 × Cleanup Work\n\n- [x] `C1` Run `/nn-declutter`.\n- [ ] `C2` Delete a\n"
+		#expect(MorningOverview.isDeclutterDone(in: old))
+		#expect(!MorningOverview.isDeclutterDone(in: "# O\n\n## Cleanup Work\n\n- [ ] `C1` Run `/nn-declutter`.\n- [x] `C2` Delete a\n"))
+		#expect(MorningOverview.withDeclutterTask(done: true, in: "# O\n\n## Cleanup Work\n\nNothing open.\n")
+			== "# O\n\n## Cleanup Work\n\n- [x] Run `/nn-declutter`.\n")
 	}
 
 	@Test func cleanupWorkWithOnlyDoneTasksIsNothingOpen() {
