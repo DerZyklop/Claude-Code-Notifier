@@ -208,7 +208,7 @@ import Testing
 		let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
 		#expect(body["title"] as? String == "⌛⌛ Fix")
 		#expect(body["reviewers"] as? [[String: String]] == [["uuid": "{r1}"]])
-		#expect(body["description"] as? String == "Text")
+		#expect(body["description"] as? String == MorningOverview.waitNote + "\n\nText")
 		#expect(body["close_source_branch"] as? Bool == true)
 		#expect(put.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Basic ") == true)
 		// On the next day, Bitbucket gives the time of the rename, but the count goes on from Friday.
@@ -218,14 +218,23 @@ import Testing
 		#expect(MorningOverview.waitDays(of: nextDay.pullRequests[0], me: "Nils", now: Self.time("10-29", "07:00"), calendar: utcCalendar) == 3)
 	}
 
+	@Test func theDescriptionHasTheNoteOnlyOnce() {
+		let note = MorningOverview.waitNote
+		#expect(MorningOverview.withWaitNote(2, description: "") == note)
+		#expect(MorningOverview.withWaitNote(2, description: note + "\n\nText") == note + "\n\nText")
+		#expect(MorningOverview.withWaitNote(0, description: note) == "")
+		#expect(MorningOverview.withWaitNote(0, description: "Text") == "Text")
+	}
+
 	@Test func aPullRequestThatDoesNotWaitLosesItsMarks() async throws {
-		let (bitbucket, requests) = try Self.bitbucket(["title": "⌛⌛ Fix", "reviewers": []])
+		let (bitbucket, requests) = try Self.bitbucket(["title": "⌛⌛ Fix", "description": MorningOverview.waitNote + "\n\nText", "reviewers": []])
 		let pullRequest = Self.waiting(title: "⌛⌛ Fix").merging(["isMyTurn": true]) { $1 }
 		let result = await MorningOverview.withWaitMarks(Self.changes([pullRequest]), bitbucket: bitbucket, me: "Nils",
 			now: Self.time("10-28", "07:00"), calendar: utcCalendar)
 		let data = try #require(requests.update { $0 }.last?.httpBody)
 		let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
 		#expect(body["title"] as? String == "Fix")
+		#expect(body["description"] as? String == "Text")
 		#expect(result.changes["12"]?.updated == "2026-10-28T07:00:05.5+00:00")
 	}
 

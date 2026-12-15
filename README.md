@@ -113,7 +113,7 @@ each next action is a sub-item with a checkbox. A sub-item without a checkbox is
   commit after the reviewed commit is from you, your own PR does not get it. The app reads the authors of the
   commits from Bitbucket. A PR that you approved does not get it.
 - **⌛ in PR titles:** each run puts one ⌛ at the start of the Bitbucket title of your PR for each full workday that the
-  PR waits for a reviewer. A workday has 24 hours of Monday to Friday. Only a change or a comment of you starts the
+  PR waits for a reviewer. A workday has 24 hours of Monday to Friday. With the signs, the description of the PR gets a first line that tells what they mean. The line goes away with the signs. Only a change or a comment of you starts the
   count again. A comment or a change of a reviewer does not. A rename of the app and a merge of the target branch,
   for example of `dev`, are no change either. For this, the app saves the change time and the newest commit of each of your
   PRs after each run. When the next step is yours or the PR is a draft, the app removes the signs. A PR without a

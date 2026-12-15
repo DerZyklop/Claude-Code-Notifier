@@ -20,6 +20,24 @@ extension MorningOverview {
 		return count > 0 ? String(repeating: staleMark, count: count) + " " + title : title
 	}
 
+	/// The start of ``waitNote``. A first line of a description with this start is a note of the app.
+	static let waitNoteStart = "\(staleMark) in the title:"
+	/// The first line of the description of a pull request with ⌛ signs. It tells the reviewers what the signs mean.
+	static let waitNote = "\(waitNoteStart) the PR gets one \(staleMark) for each 24 h (on workdays) that it waits for a reviewer."
+
+	/// The description without the ``waitNote`` in its first line, and without the empty lines after it.
+	static func withoutWaitNote(_ description: String) -> String {
+		guard description.hasPrefix(waitNoteStart) else { return description }
+		return String(description.drop { $0 != "\n" && $0 != "\r" }.drop { $0.isNewline })
+	}
+
+	/// `description` with the ``waitNote`` as its first line if `count` is above 0, else without it.
+	static func withWaitNote(_ count: Int, description: String) -> String {
+		let description = withoutWaitNote(description)
+		guard count > 0 else { return description }
+		return description.isEmpty ? waitNote : waitNote + "\n\n" + description
+	}
+
 	/// The number of full workdays from `start` to `now`. A workday has 24 hours of Monday to Friday in `calendar`, so the
 	/// hours of Saturday and Sunday do not count.
 	static func workdays(from start: Date, to now: Date, calendar: Calendar) -> Int {
@@ -192,7 +210,8 @@ extension MorningOverview {
 	}
 
 	/// Sets `count` ⌛ signs at the start of the title of the pull request. Bitbucket removes each reviewer that a change
-	/// leaves out, so the change sends the reviewers again, with the description.
+	/// leaves out, so the change sends the reviewers again, with the description. The description gets the ``waitNote``
+	/// with the signs and loses it without them.
 	/// - Returns: The `updated_on` of the renamed pull request, or `nil` if the title is right already.
 	private static func rename(_ id: Int, to count: Int, bitbucket: Bitbucket) async throws -> String? {
 		let current = try await bitbucket.object("/pullrequests/\(id)")
@@ -201,7 +220,8 @@ extension MorningOverview {
 		let uuids = reviewers?.compactMap { $0["uuid"] as? String } ?? []
 		guard let reviewers, uuids.count == reviewers.count else { throw RenameFailure.noReviewers }
 		var body: [String: Any] = ["title": withWaitMarks(count, title: title), "reviewers": uuids.map { ["uuid": $0] }]
-		if let description = current["description"] as? String { body["description"] = description }
+		let description = current["description"] as? String
+		if description != nil || count > 0 { body["description"] = withWaitNote(count, description: description ?? "") }
 		if let close = current["close_source_branch"] as? Bool { body["close_source_branch"] = close }
 		return try await bitbucket.put("/pullrequests/\(id)", body: body)["updated_on"] as? String
 	}
