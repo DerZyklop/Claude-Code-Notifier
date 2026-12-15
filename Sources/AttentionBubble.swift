@@ -259,10 +259,11 @@ final class AttentionBubble {
 		sound.play()
 	}
 
-	/// The sound setting of the setup window allows sound, silent mode is off, see ``SilentMode``, and no Focus of macOS
-	/// is on.
+	/// The sound setting of the setup window allows sound, silent mode is off, see ``SilentMode``, no Focus of macOS
+	/// is on, and the icon is not blurred at the work goal, see ``WorkGoal/isReached(_:)``.
 	private static var allowsSound: Bool {
 		SoundMode.current().allowsSound && !SilentMode.isOn() && INFocusStatusCenter.default.focusStatus.isFocused != true
+			&& !WorkGoal.isReached(WorkGoalStore.shared.days(at: Date()))
 	}
 
 	/// Plays the chime without a check of the settings, e.g. for the »Play« button of the setup window.

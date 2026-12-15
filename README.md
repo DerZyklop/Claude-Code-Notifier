@@ -247,16 +247,19 @@ Each day with work is one segment of the bar, the oldest on the left. The color 
 - **Assumption:** the 8 hours hold for each such day, also for one or more days between two days with a working time.
   Enter the day in Dr. Plano, and the next update shows its real hours.
 - **Today:** the work time of Timing, like in the time tracking. A gap between two work entries is no work.
-- **Tooltip:** the hours of each source with its days, the missing hours and the time of the data.
-- **Goal reached:** the teal segments are green.
+- **Details:** hold the pointer over the bar. Then a second view opens next to the menu. It has one row for each of
+  the 7 days, with a bar, the hours and the source of the day. Below the rows, it names the missing hours, and the
+  time of the data is its last line.
+- **Goal reached:** the teal segments are green. The icon in the menu bar is blurred, and the app plays no sound.
 - **Year:** below the bar, a second bar shows your overwork or underwork of the year, with its hours behind it, for
   example »−20.7 h«. A line in the center is zero. Underwork goes from the line to the left, in orange. Overwork goes
   to the right, in green. A half of the bar is 30 hours. It is the ledger of your work rule in Dr. Plano, as in the work rule tracker, from 1 January to now.
   The app uses the rule with the shortest period that keeps a ledger, for example the target hours of the week.
   The text shows the ledger before the period that runs, because the full target of that period counts from its
-  start. The tooltip also names the ledger with that period. It also says that a negative number is underwork.
+  start. In the second view, labels below its bar name the side of the underwork, zero and the side of the
+  overwork.
   The app adds the work of the 7 days that Dr. Plano does not have yet: the 8 hours of each assumption, and the work
-  of today from Timing. So a day that you did not enter yet does not look like underwork. The tooltip names these hours. The same request gives the working
+  of today from Timing. So a day that you did not enter yet does not look like underwork. The second view names these hours. The same request gives the working
   times and the ledger. If Dr. Plano has no such rule for you, the text is not there.
 - **Login:** enter your email of Dr. Plano in »Setup …« › »Work Goal«. The app never asks for your password. The tab
   shows a `security` command with a copy button. Run it in the Terminal. macOS then asks for the password and stores
@@ -267,7 +270,7 @@ Each day with work is one segment of the bar, the oldest on the left. The color 
   each time you open the menu. If the goal is reached, it asks once per hour again. After a failure, it waits 1 hour. A click on the arrow
   behind the bars asks now. It
   reads the working times of the page »Auswertung« with GET requests and changes nothing. After a failure, the bar
-  keeps the older data and shows an orange warning sign, and the tooltip names the reason.
+  keeps the older data and shows an orange warning sign, and the second view names the reason.
 - **API version:** the backend only answers a request with its exact API version. The app reads the version from the
   branch `origin/master` of the project folder `~/S/plano`, with `git show`. When the backend refuses the version, the
   app runs `git fetch origin master` and tries one more time.
