@@ -2,18 +2,20 @@ import AppKit
 import SwiftUI
 
 /// The first line of the menu: one pipe for the work of the last 7 days, see ``WorkGoal``. The full width is the
-/// goal. Each day with work is one segment, the oldest on the left. The color of a segment names its source. The
-/// tooltip names the hours of each source, and the days of the assumption. Behind the pipe: the hours that are missing
+/// goal. Each day with work is one segment, the oldest on the left. The color of a segment names its source. Work
+/// above the goal is a red part at the right end, which grows and pushes the segments to the left. The
+/// view next to the menu explains both pipes, see ``WorkGoalDetail``. Behind the pipe: the hours that are missing
 /// to the goal. At the end, a ``RefreshButton`` for both pipes. Below the pipe, a second pipe for the over- or underwork of the year, see ``WorkGoal/Balance``.
 struct WorkGoalBar: View {
 	@ObservedObject var store: WorkGoalStore
 	@ObservedObject var clock: MenuClock
-	var calendar = Calendar.current
 
 	/// The colors of ``UsagePipe``, and the green of a reached goal.
 	static let bookedColor = UsagePipe.weekColor
 	static let todayColor = UsagePipe.fableColor
 	static let reachedColor = Tint.good
+	/// The work above the goal.
+	static let overColor = Tint.bad
 	/// The hours of an assumption are not sure.
 	static let assumedColor = Tint.caution
 	/// Not the yellow of an assumption.
@@ -27,8 +29,6 @@ struct WorkGoalBar: View {
 		let balance = store.balance(at: clock.now)
 		HStack(spacing: Space.s) {
 			bars(days, balance)
-				.contentShape(Rectangle())
-				.menuTooltip(Self.tooltip(days, balance: balance, failure: store.failure, updated: store.updated, calendar: calendar))
 			// A click asks Dr. Plano now, also when the data is newer than one hour.
 			RefreshButton(isLoading: store.isRefreshing, updated: store.updated, now: clock.now, showsLabel: false) {
 				store.refreshToday()
@@ -46,12 +46,12 @@ struct WorkGoalBar: View {
 	private func bars(_ days: [WorkGoal.Day]?, _ balance: WorkGoal.Balance?) -> some View {
 		Grid(alignment: .trailing, horizontalSpacing: 8, verticalSpacing: 5) {
 			GridRow {
-				pipe(days ?? [])
+				Self.pipe(days ?? [])
 				label(days)
 			}
 			if days != nil, let balance {
 				GridRow {
-					balancePipe(balance.hours)
+					Self.balancePipe(balance.hours)
 					Text(WorkGoal.signedHours(balance.hours))
 						.monospacedDigit()
 						.foregroundStyle(.secondary)
@@ -60,7 +60,9 @@ struct WorkGoalBar: View {
 		}
 	}
 
-	private func pipe(_ days: [WorkGoal.Day]) -> some View {
+	/// The first pipe: the work of the 7 days.
+	/// - Parameter showsGoal: A line marks the goal when the work is above it, like the zero of ``balancePipe(_:)``.
+	static func pipe(_ days: [WorkGoal.Day], showsGoal: Bool = false) -> some View {
 		let total = WorkGoal.total(days)
 		return GeometryReader { geometry in
 			HStack(spacing: 1) {
@@ -71,15 +73,37 @@ struct WorkGoalBar: View {
 						.frame(width: max(0, geometry.size.width * day.seconds / max(WorkGoal.goal, total) - 1))
 				}
 			}
+			// The red part lies above the right end of the segments.
+			Rectangle()
+				.fill(Self.overColor)
+				.frame(width: geometry.size.width * Self.overShare(total))
+				.offset(x: geometry.size.width * (1 - Self.overShare(total)))
+			if showsGoal, Self.overShare(total) > 0 {
+				Rectangle()
+					.fill(Color.primary.opacity(0.55))
+					.frame(width: 1)
+					.offset(x: geometry.size.width * (1 - Self.overShare(total)) - 0.5)
+			}
 		}
 		.frame(height: Self.height)
 		.background(Shade.track)
 		.clipShape(Capsule())
 	}
 
+	/// The share of the pipe that the work above the goal fills, from 0 to 1. At 60 h of work, it is a half.
+	static func overShare(_ total: TimeInterval) -> Double {
+		total > WorkGoal.goal ? (total - WorkGoal.goal) / total : 0
+	}
+
+	/// The work above the goal, for example »2.5 h over«, or `nil` when no tenth of an hour is above it.
+	static func over(_ days: [WorkGoal.Day]) -> String? {
+		let text = WorkGoal.hours(WorkGoal.total(days) - WorkGoal.goal)
+		return WorkGoal.total(days) > WorkGoal.goal && text != "0 h" ? "\(text) over" : nil
+	}
+
 	/// The second pipe: the balance of the year. The line in the center is zero. Underwork goes from it to the left,
 	/// overwork to the right. A half of the pipe is ``balanceScale``.
-	private func balancePipe(_ hours: Double) -> some View {
+	static func balancePipe(_ hours: Double) -> some View {
 		GeometryReader { geometry in
 			let half = geometry.size.width / 2
 			let width = half * Self.balanceShare(hours)
@@ -111,6 +135,10 @@ struct WorkGoalBar: View {
 					Text(remaining)
 						.monospacedDigit()
 						.foregroundStyle(.secondary)
+				} else if let over = Self.over(days) {
+					Text(over)
+						.monospacedDigit()
+						.foregroundStyle(Self.overColor)
 				} else {
 					Image(systemName: "checkmark").foregroundStyle(.secondary)
 				}
@@ -123,7 +151,7 @@ struct WorkGoalBar: View {
 	}
 
 	/// The time that is missing to the goal, for example »8.5 h left«, or `nil` when the goal is reached. The bar then shows
-	/// a check mark.
+	/// a check mark, or the work above the goal, see ``over(_:)``.
 	static func remaining(_ days: [WorkGoal.Day]) -> String? {
 		let total = WorkGoal.total(days)
 		return total >= WorkGoal.goal ? nil : "\(WorkGoal.hours(WorkGoal.goal - total)) left"
@@ -135,53 +163,5 @@ struct WorkGoalBar: View {
 		case .booked: isReached ? reachedColor : bookedColor
 		case .today: isReached ? reachedColor.opacity(0.7) : todayColor
 		}
-	}
-
-	/// For example:
-	///
-	///     Work in the last 7 days: 21.5 h of 30 h
-	///     Dr. Plano: 10 h (Tue, Wed)
-	///     Assumption: 8 h for Mon. Dr. Plano has no working time for this day.
-	///     Today, from Timing: 3.5 h
-	///     8.5 h are missing.
-	///     Year, from »Target weekly working hours«: −12.7 h before this period, −39.2 h with it.
-	///     This counts 8 h and 11.5 h that Dr. Plano does not have yet: the assumption and today.
-	///     A negative number is underwork: less work than your target. A positive number is overwork.
-	static func tooltip(_ days: [WorkGoal.Day]?, balance: WorkGoal.Balance? = nil, failure: String?, updated: Date?, calendar: Calendar) -> String {
-		guard let days else { return failure ?? "Asks Dr. Plano for your working times …" }
-		func names(_ source: WorkGoal.Day.Source) -> String {
-			let formatter = TimeTracking.formatter("EEE", calendar)
-			return days.filter { $0.source == source }.map { formatter.string(from: $0.day) }.joined(separator: ", ")
-		}
-		func seconds(_ source: WorkGoal.Day.Source) -> TimeInterval {
-			WorkGoal.total(days.filter { $0.source == source })
-		}
-		let total = WorkGoal.total(days)
-		var lines = ["Work in the last 7 days: \(WorkGoal.hours(total)) of \(WorkGoal.hours(WorkGoal.goal))"]
-		if seconds(.booked) > 0 { lines.append("Dr. Plano: \(WorkGoal.hours(seconds(.booked))) (\(names(.booked)))") }
-		let assumed = days.filter { $0.source == .assumed }
-		if !assumed.isEmpty {
-			lines.append("Assumption: \(WorkGoal.hours(WorkGoal.assumedDay)) for \(names(.assumed)). Dr. Plano has no working time for "
-				+ (assumed.count == 1 ? "this day." : "these days."))
-		}
-		if seconds(.today) > 0 { lines.append("Today, from Timing: \(WorkGoal.hours(seconds(.today)))") }
-		lines.append(total >= WorkGoal.goal ? "The goal is reached." : "\(WorkGoal.hours(WorkGoal.goal - total)) are missing.")
-		if let balance {
-			let rule = balance.ruleName.isEmpty ? "the ledger of Dr. Plano" : "»\(balance.ruleName)«"
-			lines.append("Year, from \(rule): \(WorkGoal.signedHours(balance.hours))" + (balance.runningHours == balance.hours ? "."
-				: " before this period, \(WorkGoal.signedHours(balance.runningHours)) with it."))
-			if balance.runningAddedHours > 0 {
-				let hours = balance.runningHours == balance.hours || balance.addedHours == balance.runningAddedHours
-					? WorkGoal.hours(balance.runningAddedHours * 3600)
-					: "\(WorkGoal.hours(balance.addedHours * 3600)) and \(WorkGoal.hours(balance.runningAddedHours * 3600))"
-				lines.append("This counts \(hours) that Dr. Plano does not have yet: the assumption and today.")
-			}
-			lines.append("A negative number is underwork: less work than your target. A positive number is overwork.")
-		}
-		if let failure {
-			lines.append("The last update failed: \(failure)")
-		}
-		if let updated { lines.append("Dr. Plano data from \(TimeTracking.formatter("EEE HH:mm", calendar).string(from: updated))") }
-		return lines.joined(separator: "\n")
 	}
 }

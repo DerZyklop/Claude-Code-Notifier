@@ -57,7 +57,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	}
 	/// The count of the accounts in the flyout of the usage card.
 	private var usageListCount: Int?
-	private var flyoutCards: [FlyoutCard] { [responseFlyout, usageFlyout] }
+	/// The bar of the work goal, and in its flyout the view that explains it, see ``WorkGoalDetail``.
+	private lazy var workGoalFlyout = FlyoutCard(title: WorkGoalDetail.title) { [clock] in
+		WorkGoalBar(store: .shared, clock: clock)
+	}
+	private var flyoutCards: [FlyoutCard] { [workGoalFlyout, responseFlyout, usageFlyout] }
 	/// The row of each report, see ``ReportMenu``.
 	private lazy var reportMenus = Report.all.map { ReportMenu(report: $0) }
 	/// The card with the issues of the Sentry filter, see ``SentryCard``.
@@ -113,7 +117,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		Publishers.MergeMany([SessionStore.shared.objectWillChange.eraseToAnyPublisher(), HookSetup.shared.objectWillChange.eraseToAnyPublisher(),
 			LightSimulation.shared.objectWillChange.eraseToAnyPublisher(), SlackReplies.shared.objectWillChange.eraseToAnyPublisher(),
 			SettingsStore.shared.objectWillChange.eraseToAnyPublisher(), AccountUsageStore.shared.objectWillChange.eraseToAnyPublisher(),
-			SentryIssues.shared.objectWillChange.eraseToAnyPublisher()]
+			SentryIssues.shared.objectWillChange.eraseToAnyPublisher(),
+			WorkGoalStore.shared.objectWillChange.eraseToAnyPublisher()]
 			+ Report.all.map { $0.objectWillChange.eraseToAnyPublisher() })
 			.receive(on: DispatchQueue.main)
 			.sink { [weak self] _ in self?.updateIcon() }
@@ -141,6 +146,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		updateIcon()
 	}
 
+	/// The blur of the icon at the work goal, see ``WorkGoal/isReached(_:)``. The numbers are not readable with it.
+	private static let goalBlur: CIFilter = {
+		let filter = CIFilter(name: "CIGaussianBlur")!
+		filter.setValue(2, forKey: kCIInputRadiusKey)
+		return filter
+	}()
+
 	/// The icon always has the same width, so that the menu bar never shifts. From the right: the bubble of the waiting
 	/// sessions, the number of working sessions, and the wave in the space that is left. A report file that you did not
 	/// open yet puts a purple dot left of the wave. Without work, the wave stands
@@ -154,6 +166,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	/// end left of the wave.
 	private func updateIcon() {
 		guard let button = statusItem.button else { return }
+		// At the work goal, the full icon is blurred: the image, the wave and the bubble.
+		let isBlurred = WorkGoal.isReached(WorkGoalStore.shared.days(at: Date()))
+		if isBlurred != !button.contentFilters.isEmpty { button.contentFilters = isBlurred ? [Self.goalBlur] : [] }
 		let hasProblem = HookSetup.shared.hasProblem
 		let simulation = LightSimulation.shared
 		// Only the rows of the short cards change the icon. A row that only an expanded card shows does not change it,
@@ -748,7 +763,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		}
 		store.refreshToday()
 		store.refreshIfStale(isOpen: true)
-		menu.addItem(cardItem(WorkGoalBar(store: store, clock: clock)))
+		menu.addItem(workGoalFlyout.item)
+		workGoalFlyout.show(hasMore: true)
+		workGoalFlyout.flyout.removeAllItems()
+		workGoalFlyout.flyout.addItem(cardItem(WorkGoalDetail(store: store, clock: clock)))
 	}
 
 	/// The usage limits of the accounts, see ``AccountUsageStore``. The card is one item with the account that VS Code

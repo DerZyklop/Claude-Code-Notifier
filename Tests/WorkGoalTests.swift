@@ -85,23 +85,25 @@ private func days(_ workingTimes: [DrPlano.WorkingTime], today: [TimeTracking.En
 		#expect(WorkGoal.hours(7.96 * hour) == "8 h")
 	}
 
-	@Test func theTooltipNamesEachSource() {
+	@Test func theDetailHasOneRowForEachDayWithItsSource() {
 		let timing = [TimeTracking.Entry(start: at(14, 8), end: at(14, 9, 30), kind: .work)]
-		let text = WorkGoalBar.tooltip(days([booked(8, 9, 17), booked(10, 9, 17)], today: timing), failure: nil, updated: at(14, 9, 5),
-			calendar: utcCalendar)
-		#expect(text == """
-			Work in the last 7 days: 25.5 h of 30 h
-			Dr. Plano: 16 h (Tue, Thu)
-			Assumption: 8 h for Wed. Dr. Plano has no working time for this day.
-			Today, from Timing: 1.5 h
-			4.5 h are missing.
-			Dr. Plano data from Mon 09:05
-			""")
+		let week = days([booked(8, 9, 17), booked(10, 9, 17)], today: timing)
+		let rows = WorkGoalDetail.rows(week, dates: (8...14).map { at($0) }, calendar: utcCalendar)
+		#expect(rows.map(\.name) == ["Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon"])
+		#expect(rows.map { $0.day?.source } == [.booked, .assumed, .booked, nil, nil, nil, .today])
+		#expect(rows.map { $0.day.map { WorkGoal.hours($0.seconds) } } == ["8 h", "8 h", "8 h", nil, nil, nil, "1.5 h"])
+		#expect(WorkGoalDetail.totalText(week) == "25.5 h of 30 h")
+		#expect(WorkGoalDetail.sourceName(.booked) == "Dr. Plano")
+		#expect(WorkGoalDetail.sourceName(.assumed) == "Assumption")
+		#expect(WorkGoalDetail.sourceName(.today) == "Today, from Timing")
+		#expect(WorkGoalDetail.updatedText(at(14, 9, 5), calendar: utcCalendar) == "Dr. Plano data from Mon 09:05")
 		#expect(WorkGoalBar.remaining(days([booked(8, 9, 17), booked(10, 9, 17)], today: timing)) == "4.5 h left")
 		#expect(WorkGoalBar.remaining(days([booked(8, 0, 23), booked(9, 0, 23)])) == nil)
-		#expect(WorkGoalBar.tooltip(nil, failure: "No network.", updated: nil, calendar: utcCalendar) == "No network.")
-		#expect(WorkGoalBar.tooltip(days([booked(8, 0, 23), booked(9, 0, 23)]), failure: "No network.", updated: nil, calendar: utcCalendar)
-			.contains("The goal is reached.\nThe last update failed: No network."))
+		#expect(WorkGoalBar.over(days([booked(8, 9, 17), booked(10, 9, 17)], today: timing)) == nil)
+		#expect(WorkGoalBar.over([WorkGoal.Day(day: at(14), source: .booked, seconds: 32.5 * 3600)]) == "2.5 h over")
+		#expect(WorkGoalBar.over([WorkGoal.Day(day: at(14), source: .booked, seconds: 30 * 3600 + 60)]) == nil)
+		#expect(WorkGoalBar.overShare(30 * 3600) == 0)
+		#expect(WorkGoalBar.overShare(60 * 3600) == 0.5)
 	}
 }
 
@@ -124,7 +126,7 @@ private func days(_ workingTimes: [DrPlano.WorkingTime], today: [TimeTracking.En
 		#expect(WorkGoal.balance([], now: at(14)) == nil)
 	}
 
-	@Test func workThatDrPlanoDoesNotHaveYetIsAdded() {
+	@Test func workThatDrPlanoDoesNotHaveYetIsAdded() throws {
 		let weeks = [week(14, actual: 0, ledger: -50.7, previous: -20.7), week(7, actual: 20, ledger: -20.7, previous: -10.7)]
 		// Now is Tuesday the 15th. Thursday the 10th and Monday the 14th are assumptions, and today has 2 h in Timing.
 		let days: [WorkGoal.Day] = [.init(day: at(9), source: .booked, seconds: 8 * hour), .init(day: at(10), source: .assumed, seconds: 8 * hour),
@@ -132,8 +134,9 @@ private func days(_ workingTimes: [DrPlano.WorkingTime], today: [TimeTracking.En
 		let balance = WorkGoal.balance(weeks, days: days, now: at(15, 10))
 		// Thursday is before the period that runs. The other two days are in it.
 		#expect(balance == .init(ruleName: "Weekly hours", hours: -12.7, runningHours: -32.7, addedHours: 8, runningAddedHours: 18))
-		#expect(WorkGoalBar.tooltip([], balance: balance, failure: nil, updated: nil, calendar: utcCalendar)
-			.contains("−12.7 h before this period, −32.7 h with it.\nThis counts 8 h and 18 h that Dr. Plano does not have yet: the assumption and today."))
+		let added = try #require(balance)
+		// Only the work before the period that runs is in the number of the year.
+		#expect(WorkGoalDetail.addedText(added) == "Counts 8 h that Dr. Plano does not have yet.")
 	}
 
 	@Test func theYearStartsOnItsFirstDay() {
@@ -149,9 +152,9 @@ private func days(_ workingTimes: [DrPlano.WorkingTime], today: [TimeTracking.En
 		#expect(WorkGoalBar.balanceShare(-15) == 0.5)
 		#expect(WorkGoalBar.balanceShare(45) == 1)
 		let balance = WorkGoal.Balance(ruleName: "Weekly hours", hours: -20.7, runningHours: -46.7)
-		#expect(WorkGoalBar.tooltip([], balance: balance, failure: nil, updated: nil, calendar: utcCalendar)
-			.contains("Year, from »Weekly hours«: −20.7 h before this period, −46.7 h with it.\n"
-				+ "A negative number is underwork: less work than your target. A positive number is overwork."))
+		#expect(WorkGoalDetail.addedText(balance) == nil)
+		#expect(WorkGoalDetail.balanceTooltip(balance) == "Your work of this year minus your target, up to the end of the last week.")
+		#expect(WorkGoalDetail.periodName(.init(ruleName: "Monthly hours", hours: -5, runningHours: -90, periodDays: 30)) == "month")
 	}
 }
 
@@ -180,6 +183,13 @@ private func days(_ workingTimes: [DrPlano.WorkingTime], today: [TimeTracking.En
 		return (store, paths)
 	}
 
+	@Test func theGoalIsReachedAtThirtyHours() {
+		func day(_ hours: Double) -> WorkGoal.Day { WorkGoal.Day(day: at(14, 0), source: .booked, seconds: hours * 3600) }
+		#expect(!WorkGoal.isReached(nil))
+		#expect(!WorkGoal.isReached([day(8), day(8), day(8), day(5.9)]))
+		#expect(WorkGoal.isReached([day(8), day(8), day(8), day(6)]))
+	}
+
 	@Test func onlyTheWorkingTimesOfTheUserCount() async {
 		let (store, paths) = Self.store()
 		#expect(store.days(at: at(14, 10)) == nil)
@@ -202,6 +212,13 @@ private func days(_ workingTimes: [DrPlano.WorkingTime], today: [TimeTracking.En
 		await store.refresh()
 		#expect(store.failure == "Dr. Plano answered with HTTP 500.")
 		#expect(store.workingTimes == [booked(8, 9, 17)])
+	}
+
+	@Test func theDatesAreTheSevenDaysWithTheOldestFirst() {
+		let (store, _) = Self.store()
+		#expect(store.dates(at: at(14, 10)) == (8...14).map { at($0) })
+		// Before the time of the schedule, the day before still runs.
+		#expect(store.dates(at: at(14, 5)) == (7...13).map { at($0) })
 	}
 
 	@Test func aRestartBeforeTheDataIsOldAsksNothing() async {

@@ -1,8 +1,9 @@
 import Foundation
 
 // The work goal of the user: 30 hours of work in the last 7 days. To remove the feature, delete this file,
-// `WorkGoalBar.swift`, `WorkGoalView.swift`, `DrPlano.swift`, their tests, `addWorkGoal(to:)` with its call in
-// `StatusMenu`, the start of the store in `NotifierApp` and the tab `SetupTab.workGoal`.
+// `WorkGoalBar.swift`, `WorkGoalDetail.swift`, `WorkGoalView.swift`, `DrPlano.swift`, their tests, `addWorkGoal(to:)` with its call in
+// `StatusMenu`, the blur in `StatusMenu.updateIcon()`, the start of the store in `NotifierApp` and the tab
+// `SetupTab.workGoal`.
 
 /// The work of the last 7 days: today and the 6 days before it. A day goes from the time of the schedule to the same
 /// time on the next date, like in ``TimeTracking``.
@@ -89,6 +90,8 @@ enum WorkGoal {
 		var addedHours: Double = 0
 		/// ``addedHours``, and such work in the period that runs.
 		var runningAddedHours: Double = 0
+		/// The length of a period of the rule in days, e.g. 7 for the target hours of the week.
+		var periodDays: Int = 7
 	}
 
 	/// From the first moment of the year of `now` to `now`: the time for which the store asks for the ledger.
@@ -112,7 +115,7 @@ enum WorkGoal {
 		let added = isRunning ? total(missing.filter { $0.day < period.start }) / 3600 : runningAdded
 		let ledger = isRunning ? period.previous ?? period.ledger - (period.actual - period.threshold) : period.ledger
 		return Balance(ruleName: period.ruleName, hours: ledger + added, runningHours: period.ledger + runningAdded, addedHours: added,
-			runningAddedHours: runningAdded)
+			runningAddedHours: runningAdded, periodDays: Int((period.end.timeIntervalSince(period.start) / 86_400).rounded()))
 	}
 
 	/// For example »+2.5 h« or »−20.7 h«.
@@ -123,6 +126,12 @@ enum WorkGoal {
 
 	static func total(_ days: [Day]) -> TimeInterval {
 		days.reduce(0) { $0 + $1.seconds }
+	}
+
+	/// The work of the 7 days is at ``goal`` or above it. Then the icon in the menu bar is blurred, so that it is
+	/// unpleasant to look at.
+	static func isReached(_ days: [Day]?) -> Bool {
+		total(days ?? []) >= goal
 	}
 
 	/// For example »21.5 h«, or »30 h« for full hours.
@@ -207,6 +216,12 @@ final class WorkGoalStore: ObservableObject {
 		workingTimes.map {
 			WorkGoal.days(workingTimes: $0, todayEntries: todayEntries, now: now, schedule: schedule(), calendar: calendar)
 		}
+	}
+
+	/// The 7 days at `now`, the oldest first, each as the start of its calendar day.
+	func dates(at now: Date) -> [Date] {
+		let today = WorkGoal.today(now: now, schedule: schedule(), calendar: calendar)
+		return (0..<WorkGoal.dayCount).reversed().map { TimeTracking.day(today, plus: -$0, calendar) }
 	}
 
 	/// The over- or underwork of the year at `now`, or `nil` when Dr. Plano has no work rule with a ledger for the user.
