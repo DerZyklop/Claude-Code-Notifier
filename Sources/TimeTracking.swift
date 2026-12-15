@@ -99,7 +99,8 @@ enum TimeTracking {
 	enum Day: Equatable {
 		/// Too much time has no project. The user assigns it in Timing first, and a later run gives the times.
 		case assignFirst(percent: Int)
-		/// With a real pause above ``maximumPause``, `end` is not the real end, see ``maximumPause``.
+		/// `end` − `start` − pause is the work time of Timing in whole minutes. So `end` is not the real end, if the real
+		/// pause is above ``maximumPause`` or the times have seconds.
 		case times(start: Date, end: Date, pauseMinutes: Int)
 	}
 
@@ -114,8 +115,6 @@ enum TimeTracking {
 	static let title = "🕰️ Zeiterfassung für "
 	/// A day with less work than this gets no task.
 	static let minimumWork: TimeInterval = 30 * 60
-	/// A gap between two work entries counts as pause from this length on. A shorter gap is work.
-	static let pauseGap: TimeInterval = 10 * 60
 	/// The longest pause that the time tracking of Dr. Plano takes. A day with more pause shows this pause and an earlier end.
 	static let maximumPause: TimeInterval = 180 * 60
 	/// Above this share of time without a project in all recorded time, the task asks the user to assign it first.
@@ -155,18 +154,14 @@ enum TimeTracking {
 		guard work + unassigned >= minimumWork else { return nil }
 		let share = unassigned / (work + unassigned + seconds(.other))
 		if share > unassignedLimit { return .assignFirst(percent: Int((share * 100).rounded())) }
-		let spans = entries.filter { $0.kind == .work }.sorted { $0.start < $1.start }
-		guard work >= minimumWork, let first = spans.first else { return nil }
-		var end = first.end
-		var pause: TimeInterval = 0
-		for span in spans.dropFirst() {
-			let gap = span.start.timeIntervalSince(end)
-			if gap >= pauseGap { pause += gap }
-			end = max(end, span.end)
-		}
-		// The end is that much earlier, so that the worked time stays the same.
-		let overLimit = max(0, pause - maximumPause)
-		return .times(start: first.start, end: end.addingTimeInterval(-overLimit), pauseMinutes: Int(((pause - overLimit) / 60).rounded()))
+		let spans = entries.filter { $0.kind == .work }
+		guard work >= minimumWork, let first = spans.map(\.start).min(), let last = spans.map(\.end).max() else { return nil }
+		// Each time between the work entries is pause, so the worked time is the work time that Timing shows.
+		let pause = min(maximumPause, max(0, last.timeIntervalSince(first) - work))
+		// Dr. Plano takes whole minutes. The end comes from the rounded values, so that they give the work time.
+		let start = Date(timeIntervalSince1970: (first.timeIntervalSince1970 / 60).rounded(.down) * 60)
+		let workMinutes = Int((work / 60).rounded()), pauseMinutes = Int((pause / 60).rounded())
+		return .times(start: start, end: start.addingTimeInterval(Double(workMinutes + pauseMinutes) * 60), pauseMinutes: pauseMinutes)
 	}
 
 	static func formatter(_ format: String, _ calendar: Calendar) -> DateFormatter {

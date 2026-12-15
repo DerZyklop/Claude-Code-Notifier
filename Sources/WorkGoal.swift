@@ -72,19 +72,9 @@ enum WorkGoal {
 		}
 	}
 
-	/// The work in the entries of Timing.app: from the first start to the last end of the work entries, without each
-	/// gap of ``TimeTracking/pauseGap`` or more. So a short gap is work, like in ``TimeTracking/day(of:)``.
+	/// The work time in the entries of Timing.app: the sum of the work entries, like in ``TimeTracking/day(of:)``.
 	static func worked(_ entries: [TimeTracking.Entry]) -> TimeInterval {
-		let spans = entries.filter { $0.kind == .work }.sorted { $0.start < $1.start }
-		guard let first = spans.first else { return 0 }
-		var end = first.end
-		var pause: TimeInterval = 0
-		for span in spans.dropFirst() {
-			let gap = span.start.timeIntervalSince(end)
-			if gap >= TimeTracking.pauseGap { pause += gap }
-			end = max(end, span.end)
-		}
-		return max(0, end.timeIntervalSince(first.start) - pause)
+		entries.filter { $0.kind == .work }.reduce(0) { $0 + $1.end.timeIntervalSince($1.start) }
 	}
 
 	/// The over- or underwork of the user since the start of the year: the ledger of a work rule of Dr. Plano, plus

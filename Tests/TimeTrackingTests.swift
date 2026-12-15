@@ -25,8 +25,14 @@ private func daily(_ text: String = "## Daily", isNewDay: Bool = true, state: Ti
 @Suite struct TimeTrackingTests {
 	@Test func aDayGivesStartEndAndPause() {
 		let entries = [entry(8, (9, 0), (10, 0)), entry(8, (10, 9), (12, 0)), entry(8, (12, 10), (13, 0)), entry(8, (12, 0), (12, 5), .other)]
-		// The gap of 9 minutes is work, the gap of 10 minutes is pause.
-		#expect(TimeTracking.day(of: entries) == .times(start: at(8, 9), end: at(8, 13), pauseMinutes: 10))
+		// Each gap between the work entries is pause, also a short one.
+		#expect(TimeTracking.day(of: entries) == .times(start: at(8, 9), end: at(8, 13), pauseMinutes: 19))
+	}
+
+	@Test func theValuesGiveTheWorkTimeInWholeMinutes() {
+		// 39:40 minutes of work with seconds: start and end have no seconds, and end − start is 40 minutes.
+		let work = TimeTracking.Entry(start: at(8, 9).addingTimeInterval(40), end: at(8, 9, 40).addingTimeInterval(20), kind: .work)
+		#expect(TimeTracking.day(of: [work]) == .times(start: at(8, 9), end: at(8, 9, 40), pauseMinutes: 0))
 	}
 
 	@Test func aPauseAboveTheLimitMovesTheEndToAnEarlierTime() {

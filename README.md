@@ -81,7 +81,7 @@ each next action is a sub-item with a checkbox. A sub-item without a checkbox is
   `🕰️ Zeiterfassung für 08.12.`. Its sub-items are the values for the time tracking of Dr. Plano: date, start, end and
   pause in minutes. The app reads them read-only from the database of Timing.app, from the entries of the project
   »Work«. A day goes from the time of the schedule to the same time on the next date. So work after midnight counts for
-  the day before. A gap of 10 minutes or more between two work entries is pause. Dr. Plano takes a pause of at most 180 minutes. So a day with more pause
+  the day before. The start is the start of the first work entry. Each time between the work entries is pause, so the values give the work time that Timing shows, in whole minutes. Dr. Plano takes a pause of at most 180 minutes. So a day with more pause
   shows 180 minutes, and its end is earlier by the minutes above 180. The worked time stays the same. A day with less than 30 minutes of work
   gets no task. If more than 10 % of the recorded time has no project, the task asks you to assign it in Timing first. A
   later run then shows the values. The day that runs gets no task, because its times can still change. A task stays until
@@ -237,7 +237,7 @@ Each day with work is one segment of the bar, the oldest on the left. The color 
 
 - **Assumption:** the 8 hours hold for each such day, also for one or more days between two days with a working time.
   Enter the day in Dr. Plano, and the next update shows its real hours.
-- **Today:** a gap of less than 10 minutes between two work entries of Timing is work, like in the time tracking.
+- **Today:** the work time of Timing, like in the time tracking. A gap between two work entries is no work.
 - **Tooltip:** the hours of each source with its days, the missing hours and the time of the data.
 - **Goal reached:** the teal segments are green.
 - **Year:** below the bar, a second bar shows your overwork or underwork of the year, with its hours behind it, for

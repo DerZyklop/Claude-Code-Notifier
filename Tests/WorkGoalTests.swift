@@ -67,13 +67,13 @@ private func days(_ workingTimes: [DrPlano.WorkingTime], today: [TimeTracking.En
 		#expect(WorkGoal.interval(now: at(14, 10), schedule: schedule, calendar: utcCalendar) == DateInterval(start: at(8, 6), end: at(15, 6)))
 	}
 
-	@Test func aShortGapInTimingIsWork() {
+	@Test func onlyTheWorkEntriesOfTimingAreWork() {
 		func entry(_ from: (Int, Int), _ to: (Int, Int), _ kind: TimeTracking.Entry.Kind = .work) -> TimeTracking.Entry {
 			.init(start: at(14, from.0, from.1), end: at(14, to.0, to.1), kind: kind)
 		}
-		// The gap of 9 minutes is work, the gap of 10 minutes is pause. Time of another project is no work.
+		// The gaps of 9 and 10 minutes are no work. Time of another project is no work.
 		#expect(WorkGoal.worked([entry((9, 0), (10, 0)), entry((10, 9), (12, 0)), entry((12, 10), (13, 0)), entry((13, 0), (14, 0), .other)])
-			== 4 * hour - 10 * 60)
+			== 4 * hour - 19 * 60)
 		#expect(WorkGoal.worked([]) == 0)
 		#expect(WorkGoal.worked([entry((9, 0), (10, 0), .unassigned)]) == 0)
 	}
