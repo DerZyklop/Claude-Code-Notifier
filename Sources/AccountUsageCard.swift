@@ -168,22 +168,25 @@ struct AccountUsageRows: View {
 	}
 }
 
-/// One rounded pipe for both weekly limits: the week fills the upper 2/3, Fable the lower 1/3, each from the left.
-/// From 80 % on, a part is red. On hover, one tooltip shows both percentages. The hover area covers the full pipe, and
+/// One rounded pipe for the limits: the week fills the upper half, Fable a quarter below it, and the 5 hours the last
+/// quarter, each from the left. An account without a limit of 5 hours has no part for it, so its pipe is lower.
+/// From 80 % on, a part is red. On hover, one tooltip shows the percentages. The hover area covers the full pipe, and
 /// also the free space above and below it.
 struct UsagePipe: View {
 	let usage: AccountUsage?
 	let now: Date
 
-	/// Teal, a darker teal, and red for a part that is almost full.
+	/// Teal, a darker teal, blue, and red for a part that is almost full.
 	static let weekColor = Tint.data
 	static let fableColor = Tint.dataDark
+	static let fiveHourColor = Tint.info
 	static let fullColor = Tint.bad
 	/// The free space above and below the pipe in the row, see ``AccountUsageRows``.
 	static let hoverMargin: CGFloat = 4
-	/// The week gets 2/3 of the height, Fable 1/3.
+	/// The week gets a half of the height. Fable and the 5 hours get a quarter each.
 	static let weekHeight: CGFloat = 12
 	static let fableHeight: CGFloat = 6
+	static let fiveHourHeight: CGFloat = 6
 
 	var body: some View {
 		VStack(spacing: 0) {
@@ -191,6 +194,10 @@ struct UsagePipe: View {
 				.frame(height: Self.weekHeight)
 			part(usage?.fable, color: Self.fableColor)
 				.frame(height: Self.fableHeight)
+			if let fiveHour = usage?.fiveHour {
+				part(fiveHour, color: Self.fiveHourColor)
+					.frame(height: Self.fiveHourHeight)
+			}
 		}
 		.background(Shade.track)
 		.clipShape(Capsule())
@@ -211,12 +218,17 @@ struct UsagePipe: View {
 		}
 	}
 
-	/// For example »Week: 25 %« and »Fable: 6 %« in two lines.
+	/// For example »Week: 25 %« and »Fable: 6 %« in two lines. An account with a limit of 5 hours has a third line,
+	/// for example »5 hours: 40 %, reset in 2h«.
 	static func tooltip(_ usage: AccountUsage?, now: Date) -> String {
 		guard let usage else { return "No data yet" }
-		return [tooltip("Week", usage.sevenDay, hasData: true, reset: usage.resetsAt, now: now),
-			tooltip("Fable", usage.fable, hasData: true, reset: usage.resetsAt, now: now)].joined(separator: "\n")
+		var lines = [tooltip("Week", usage.sevenDay, hasData: true, reset: usage.resetsAt, now: now),
+			tooltip("Fable", usage.fable, hasData: true, reset: usage.resetsAt, now: now)]
+		if usage.fiveHour != nil { lines.append(tooltip(fiveHourTitle, usage.fiveHour, hasData: true, reset: usage.resetsAt, now: now)) }
+		return lines.joined(separator: "\n")
 	}
+
+	static let fiveHourTitle = "5 hours"
 
 	/// For example »Week: 25 %«. A reset time that differs from `reset`, the time on the name line, is added.
 	static func tooltip(_ title: String, _ window: AccountUsage.Window?, hasData: Bool, reset: Date?, now: Date) -> String {

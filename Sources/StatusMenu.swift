@@ -55,8 +55,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 			NSWorkspace.shared.open(AccountUsageCard.usageURL)
 		})
 	}
-	/// The count of the accounts in the flyout of the usage card.
-	private var usageListCount: Int?
+	/// The accounts in the flyout of the usage card: for each one, whether it has a limit of 5 hours. Such a row is
+	/// higher.
+	private var usageListRows: [Bool]?
 	/// The bar of the work goal, and in its flyout the view that explains it, see ``WorkGoalDetail``.
 	private lazy var workGoalFlyout = FlyoutCard(title: WorkGoalDetail.title) { [clock] in
 		WorkGoalBar(store: .shared, clock: clock)
@@ -774,18 +775,19 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	private func addUsageCard(to menu: NSMenu) {
 		AccountUsageStore.shared.refreshIfStale()
 		menu.addItem(usageFlyout.item)
-		usageListCount = nil
+		usageListRows = nil
 		syncUsageCard()
 	}
 
 	/// Makes the usage card and its flyout match the accounts, also while the menu is open. The flyout gets a new item
-	/// only for another count of accounts: a row keeps its height while its data loads.
+	/// only for another count of accounts or another height of a row: a row keeps its height while its data loads.
 	private func syncUsageCard() {
 		guard usageFlyout.item.menu != nil else { return }
 		let entries = AccountUsageStore.shared.entries
 		usageFlyout.show(hasMore: AccountUsageCard.rest(entries) > 0)
-		guard usageListCount != entries.count else { return }
-		usageListCount = entries.count
+		let rows = entries.map { $0.usage?.fiveHour != nil }
+		guard usageListRows != rows else { return }
+		usageListRows = rows
 		usageFlyout.flyout.removeAllItems()
 		usageFlyout.flyout.addItem(cardItem(AccountUsageList(store: .shared, clock: clock)))
 	}

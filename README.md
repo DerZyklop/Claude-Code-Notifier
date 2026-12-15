@@ -301,8 +301,9 @@ account has the login of VS Code, the card shows all accounts. A click on a row 
 claude.ai, `https://claude.ai/new#settings/usage`. The page shows the account that the browser is logged in to.
 
 Each account has one line with its name
-and the reset time, and below it one bar. The upper two thirds of the bar show the weekly limit, the lower third the
-Fable limit. From 80 % on, a part is red. Hover over the bar to see both percentages. Hover over the name to see the full
+and the reset time, and below it one bar. The upper half of the bar shows the weekly limit. Below it, a thin part
+shows the Fable limit. Only an account with a limit of 5 hours has a second thin part for it, in blue. From 80 % on,
+a part is red. Hover over the bar to see the percentages, and the time until the reset of the 5 hours. Hover over the name to see the full
 email.
 A »VS Code« tag marks the account that the VS Code sessions use. In the full list, that account comes first. The other
 accounts follow by their reset time, the soonest first.

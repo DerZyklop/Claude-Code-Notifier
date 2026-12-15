@@ -32,6 +32,16 @@ private func output(sevenDay: String = #"{"utilization":0.405,"resetsAt":9000}"#
 		#expect(usage?.sevenDay?.percent == 40.5)
 	}
 
+	@Test func readsTheWindowOfThe5Hours() {
+		let text = #"{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.4,"resetsAt":3000},"#
+			+ #""seven_day":{"utilization":0.1,"resetsAt":9000}}}}"#
+		let usage = AccountUsage.parse(streamJSON: text, now: Date(timeIntervalSince1970: 1000))
+		#expect(usage?.fiveHour == .init(percent: 40, resetsAt: Date(timeIntervalSince1970: 3000)))
+		// The weekly limit gives the reset time of the row.
+		#expect(usage?.resetsAt == Date(timeIntervalSince1970: 9000))
+		#expect(AccountUsage.parse(streamJSON: output())?.fiveHour == nil)
+	}
+
 	@Test func leavesOutAMissingWindow() {
 		let text = #"{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":1}}}}"#
 		#expect(AccountUsage.parse(streamJSON: text) == AccountUsage(sevenDay: .init(percent: 100)))
@@ -289,6 +299,10 @@ private func output(sevenDay: String = #"{"utilization":0.405,"resetsAt":9000}"#
 		#expect(UsagePipe.tooltip("Fable", nil, hasData: true, reset: nil, now: now) == "No Fable limit")
 		#expect(UsagePipe.tooltip("Week", nil, hasData: false, reset: nil, now: now) == "Week: no data yet")
 		#expect(UsagePipe.tooltip(AccountUsage(sevenDay: week), now: now) == "Week: 25 %\nNo Fable limit")
+		// Only an account with a limit of 5 hours has its line. The limit has its own reset time, so the line names it.
+		let session = AccountUsage.Window(percent: 40, resetsAt: now.addingTimeInterval(2 * 3600))
+		#expect(UsagePipe.tooltip(AccountUsage(sevenDay: week, fiveHour: session), now: now)
+			== "Week: 25 %\nNo Fable limit\n5 hours: 40 %, reset in 2h")
 		#expect(UsagePipe.tooltip(nil, now: now) == "No data yet")
 	}
 

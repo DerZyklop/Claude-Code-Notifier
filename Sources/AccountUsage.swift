@@ -24,6 +24,9 @@ struct AccountUsage: Equatable {
 	var sevenDay: Window?
 	/// The weekly Fable limit. Only some accounts have it.
 	var fable: Window?
+	/// The limit of the 5 hours that run, the session limit of Claude Code. Only some accounts have it. It has its own
+	/// reset time.
+	var fiveHour: Window?
 
 	/// The reset time of the weekly limit. The Fable limit resets at the same time.
 	var resetsAt: Date? { sevenDay?.resetsAt ?? fable?.resetsAt }
@@ -51,7 +54,7 @@ struct AccountUsage: Equatable {
 				return Window(percent: raw.utilization * 100, resetsAt: reset)
 			}
 		}
-		return AccountUsage(sevenDay: window("seven_day"), fable: window("seven_day_overage_included"))
+		return AccountUsage(sevenDay: window("seven_day"), fable: window("seven_day_overage_included"), fiveHour: window("five_hour"))
 	}
 }
 
