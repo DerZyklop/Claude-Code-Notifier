@@ -844,8 +844,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 	}
 
 	/// One item for each part of a Slack card, see ``SlackCardPart``. The arrow keys stop only at the rows. A click
-	/// on a row opens the newest message, silences the conversation for a time and closes the menu, like a click on the
-	/// row of a session. A right-click on a row and a press on its bell open its silence choices, see ``SilenceMenu``.
+	/// on a row opens the newest message and silences the conversation for a time, and the menu stays open. A right-click on a row and a press on its bell open its silence choices, see ``SilenceMenu``.
 	/// »Done« hides the conversation until a new message comes, and the menu stays open. A click on the fold row or
 	/// Return shows or hides the hidden conversations.
 	/// - Parameter fold: The item of the fold row of the card until now. The same fold row keeps it.
@@ -883,12 +882,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 		}
 	}
 
-	/// Opens the newest message of the conversation in Slack and closes the menu. A conversation that reminds you
-	/// gets silent for a time, see ``SlackReplies/silenceForOpen(_:)``.
+	/// Opens the newest message of the conversation in Slack. The menu stays open, so that you can open the next
+	/// message. A conversation that reminds you gets silent for a time, see ``SlackReplies/silenceForOpen(_:)``, and
+	/// the card follows the silence.
 	private func openSlack(_ waiting: SlackWaiting) {
-		menu.cancelTracking()
 		SlackReplies.shared.silenceForOpen(waiting)
 		SlackReplies.shared.open(waiting)
+		followSlackSilence()
 	}
 
 	/// Hides the conversation and builds the Slack card again, so that the next conversation moves up. The menu

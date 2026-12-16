@@ -344,7 +344,7 @@ in their order, as for the session card.
 Each item names the person,
 the place and the age of the newest message. Below it, the item shows the start of that message. Hover over the item
 to see all messages since your last one. A click on the item opens the newest message in the Slack app. Without the
-Slack app, the click opens the message in the browser. The click also silences the conversation for 3 minutes, like a
+Slack app, the click opens the message in the browser. The menu stays open after the click. The click also silences the conversation for 3 minutes, like a
 click on the row of a session. A click on a merge, a channel post or a reaction of a colleague silences nothing. The icon of an item is a filled orange bubble. While the conversation is silent, the icon is a
 dark outline.
 
