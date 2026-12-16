@@ -146,12 +146,13 @@ import Testing
 		#expect(MorningOverview.waitStart(of: pullRequest, me: "Nils") == Self.time("10-23", "15:00"))
 	}
 
-	@Test func theLastOwnChangeIsTheNewestChangeOfTheUserThatIsNoRename() async throws {
+	@Test func theLastOwnChangeIsTheNewestChangeOfTheUserThatIsNoRenameAndNoDescriptionChange() async throws {
 		let update = { (author: String, day: String, changes: [String: Any]) -> [String: Any] in
 			["update": ["author": ["display_name": author], "date": Self.text(day, "09:00"), "changes": changes]]
 		}
 		let (bitbucket, requests) = try Self.bitbucket(activity: [
 			update("Nils", "10-28", ["title": ["old": "Fix", "new": "⌛ Fix"]]),
+			update("Nils", "10-27", ["description": ["old": "a", "new": "b"]]),
 			["comment": ["user": ["display_name": "Nils"], "created_on": Self.text("10-27", "12:00")]],
 			update("Rui", "10-27", ["description": ["old": "a", "new": "b"]]),
 			update("Nils", "10-22", [:]),

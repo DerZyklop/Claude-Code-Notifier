@@ -2,7 +2,8 @@ import Foundation
 
 /// The ⌛ signs at the start of the Bitbucket title of each pull request of the user that waits for a reviewer. Each full
 /// workday after the last change of the user adds one sign. Only a change or a comment of the user starts the count
-/// again. A comment or a change of a reviewer, a rename of the app and a merge of the target branch, e.g. of `dev`, do not.
+/// again. A comment or a change of a reviewer, a rename of the app, a change of only the description and a merge of the
+/// target branch, e.g. of `dev`, do not.
 extension MorningOverview {
 	/// The time in which a reviewer must react: 24 hours of Monday to Friday.
 	static let reactionTime: TimeInterval = 24 * 60 * 60
@@ -84,16 +85,19 @@ extension MorningOverview {
 	static let activityPages = 2
 
 	/// The time of the newest change of the user in the activity of the pull request, e.g. a push or a new reviewer. A
-	/// change of only the ⌛ signs in the title is a rename of the app, so it does not count. Without such a change in
-	/// the pages, or without an answer of Bitbucket, the result is `nil`.
+	/// change of only the ⌛ signs in the title is a rename of the app, so it does not count. A change of only the
+	/// description does not count either. Without such a change in the pages, or without an answer of Bitbucket, the
+	/// result is `nil`.
 	static func lastOwnChange(_ id: Int, bitbucket: Bitbucket, me: String) async -> String? {
 		let updates = (try? await bitbucket.values("/pullrequests/\(id)/activity", query: ["pagelen": "50"],
-			fields: ["update.date", "update.author.display_name", "update.changes.title"], maxPages: activityPages)) ?? []
+			fields: ["update.date", "update.author.display_name", "update.changes"], maxPages: activityPages)) ?? []
 		return updates.compactMap { $0["update"] as? [String: Any] }
 			.filter { update in
-				let title = (update["changes"] as? [String: Any])?["title"] as? [String: Any]
+				let changes = update["changes"] as? [String: Any]
+				let title = changes?["title"] as? [String: Any]
 				let isRename = (title?["old"] as? String).map(withoutWaitMarks) == (title?["new"] as? String).map(withoutWaitMarks) && title != nil
-				return (update["author"] as? [String: Any])?["display_name"] as? String == me && !isRename
+				let isDescriptionOnly = changes?.keys.sorted() == ["description"]
+				return (update["author"] as? [String: Any])?["display_name"] as? String == me && !isRename && !isDescriptionOnly
 			}
 			.compactMap { update in (update["date"] as? String).flatMap { text in Bitbucket.date(text).map { (text, $0) } } }
 			.max { $0.1 < $1.1 }?.0
