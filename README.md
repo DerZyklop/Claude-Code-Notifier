@@ -348,14 +348,18 @@ Slack app, the click opens the message in the browser. The click also silences t
 click on the row of a session. A click on a merge, a channel post or a reaction of a colleague silences nothing. The icon of an item is a filled orange bubble. While the conversation is silent, the icon is a
 dark outline.
 
+- **Stays until »Done«:** an item stays in the list until you click »Done«. A reply, a reaction or a read in Slack
+  does not remove it, and its age does not either. The rules below only decide which messages come into the list. The
+  list stays after a restart of the app. A filter removes the items that it hides, see »Filters«.
 - **Waits for you:** a conversation of yours in which a person wrote after your last message. A message of a bot does not count.
 - **Yours:** a DM or a group DM, a thread with a message of yours, or a message that mentions you.
 - **Reaction:** an emoji reaction of yours on a message answers it, and the older messages of its conversation. This
-  also holds for an unread post in a channel, also in #feueralarm and #bitbucket-merge-watch.
+  also holds for an unread post in a channel, also in #feueralarm and #bitbucket-merge-watch. An answered message does
+  not come into the list. An item that is already in the list stays.
 - **Answered:** a later message of yours in the same thread. Outside threads, a later message of yours anywhere in the DM
   counts too, and in a channel, a later message of yours outside threads.
 - **No reply needed:** a message with fewer than 15 characters and no »?«, for example »ok« or »merged«.
-- **Channels:** each post of another person or a bot in a channel of yours waits until you read it in Slack. This
+- **Channels:** each post of another person or a bot in a channel of yours that you did not read in Slack waits. This
   includes a short message. An answer in a thread does not count. Its item comes last, with a gray »#« as its icon.
   Like a merge, it has no light, no sound and no place in the bubble. A post that mentions you reminds you as usual.
   The app reads the 500 newest messages of all channels, so an older unread post can be missing.
@@ -370,15 +374,15 @@ dark outline.
     alarm stays.
 - **#feueralarm:** each unread message in #feueralarm is an alarm. It waits like a message in #general, and it is as
   important as an important session. Its item comes first, with a red bubble with an exclamation mark. The red lights
-  stay on, and the sound of an important session plays every 15 s. A click on the item turns them off for 3 minutes. When you read the message
-  in Slack or click »Done«, they end. The channels are `alarmChannels` in `Sources/SlackReplies.swift`.
+  stay on, and the sound of an important session plays every 15 s. A click on the item turns them off for 3 minutes. When you click »Done«,
+  they end. The channels are `alarmChannels` in `Sources/SlackReplies.swift`.
 - **#bitbucket-merge-watch:** each unread message in #bitbucket-merge-watch is a merge. A post of yours in this channel
   does not read the merges before it: Slack moves its read mark to your post, but the app keeps the mark from before.
-  After you read a later post of another person in Slack, the merges go. »Done« removes them too. Its item comes last, with gray
+  After you read a later post of another person in Slack, no older merge comes into the list. Its item comes last, with gray
   merge arrows as its icon. The item names the merge, for example »@Mui merged pull request #12«, and below it the
   title and the branches of the pull request. A merge is only in the list: it has no light, no sound and no place in the
   bubble. You can silence it like each other item, see »Silence«. Each merge has its own silence, so a new merge
-  shows in the card while an older one is silent. When you read the message in Slack or click »Done«, the item goes. The channels are
+  shows in the card while an older one is silent. When you click »Done«, the item goes. The channels are
   `mergeChannels` in `Sources/SlackReplies.swift`.
 - **Reaction of a colleague:** a reaction of another person on a message of yours is an item too, for example
   »Mui · #dev · 5m«. Below it, the item shows your message. Its icon is the emoji of the reaction, for example 👍.
@@ -406,7 +410,7 @@ dark outline.
 - **When:** at the start of the app, every 5 minutes and after a wake. If the list is older than 1 minute, an open of
   the menu also updates it. The app searches the messages of the last 7 days.
 - **Reminder:** while a conversation waits, the app reminds you in three ways. You set them in the »Slack« section of
-  the »Outputs« tab in the setup window. The reminder stays on until you reply or click »Done«.
+  the »Outputs« tab in the setup window. The reminder stays on until you click »Done«.
   - **Lights:** an orange mark on the keyboard and the blink(1). It uses the areas of »Waiting« until you choose
     other ones. A silent conversation does not light it.
   - **Sound:** a sound every 15 seconds, like the one of an important session. It is »Soft Knock« until you choose another one or »Off«. An

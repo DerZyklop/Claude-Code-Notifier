@@ -252,7 +252,7 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 }
 
 @MainActor @Suite struct SlackRepliesStoreTests {
-	@Test func reactionOfYoursRemovesTheConversation() async {
+	@Test func reactionOfYoursKeepsTheItemUntilDone() async {
 		let reacted = Locked<[[String: Any]]>([])
 		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [dmMatch(1)], reacted: reacted.update { $0 }, queries: Locked([])) }
 		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base.addingTimeInterval(3600) },
@@ -262,7 +262,47 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 
 		reacted.update { $0 = [dmMatch(1)] }
 		await replies.refresh()
+		#expect(replies.shown.count == 1)
+		replies.hide(replies.shown[0])
+		await replies.refresh()
 		#expect(replies.shown.isEmpty)
+	}
+
+	@Test func itemStaysAfterYourReplyAndARestartUntilDone() async {
+		let toMe = Locked([dmMatch(1)])
+		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: toMe.update { $0 }, queries: Locked([])) }
+		let defaults = MemoryDefaults()
+		let replies = SlackReplies(client: { slack }, defaults: defaults, now: { base.addingTimeInterval(3600) }, calendar: utcCalendar)
+		await replies.refresh()
+		#expect(replies.shown.map(\.ts) == [ts(1)])
+
+		// You answer in Slack, and the search finds the DM no more.
+		toMe.update { $0 = [] }
+		await replies.refresh()
+		#expect(replies.shown.map(\.ts) == [ts(1)])
+		#expect(replies.holdsSound)
+
+		// The list stays after a restart of the app, also before the first update.
+		let restarted = SlackReplies(client: { slack }, defaults: defaults, now: { base.addingTimeInterval(3600) }, calendar: utcCalendar)
+		#expect(restarted.shown.map(\.ts) == [ts(1)])
+		await restarted.refresh()
+		#expect(restarted.shown.map(\.ts) == [ts(1)])
+
+		restarted.hide(restarted.shown[0])
+		await restarted.refresh()
+		#expect(restarted.shown.isEmpty)
+		#expect(restarted.waiting.isEmpty)
+	}
+
+	@Test func mergedKeepsEachItemUntilAFilterRemovesIt() {
+		func item(_ conversation: String, _ minute: Double) -> SlackWaiting {
+			SlackWaiting(conversation: conversation, user: "Mui", channel: "DM", texts: [], time: base.addingTimeInterval(minute * 60),
+				ts: ts(minute), channelID: "D1", permalink: "")
+		}
+		// A found item replaces the kept item of its conversation.
+		#expect(SlackReplies.merged(kept: [item("A", 1), item("B", 5), item("C", 3)], found: [item("A", 2), item("B", 4)], filtered: [])
+			== [item("B", 4), item("C", 3), item("A", 2)])
+		#expect(SlackReplies.merged(kept: [item("A", 1), item("C", 3)], found: [], filtered: ["C"]) == [item("A", 1)])
 	}
 
 	@Test func unreadMergeIsInTheListButRemindsOfNothing() async {
@@ -280,31 +320,31 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		#expect(replies.reminders.map(\.channel) == ["DM"])
 		#expect(replies.unsilenced.map(\.channel) == ["DM"])
 
-		toMe.update { $0 = [] }
+		replies.hide(replies.shown[0])
 		await replies.refresh()
 		#expect(replies.shown.map(\.channel) == ["#bitbucket-merge-watch"])
 		#expect(replies.reminders.isEmpty)
 		#expect(!replies.holdsSound)
 
-		// The user read the channel in Slack.
+		// The user read the channel in Slack. The merge stays until »Done«.
 		lastRead.update { $0 = ts(5) }
 		await replies.refresh()
-		#expect(replies.shown.isEmpty)
+		#expect(replies.shown.map(\.channel) == ["#bitbucket-merge-watch"])
 	}
 
 	@Test func aPostOfYoursInAMergeChannelReadsNoMerge() async {
-		let lastRead = Locked<String?>(ts(0))
-		let merges = Locked([mergeMatch(5)])
+		let lastRead = Locked<String?>(ts(4))
+		let merges = Locked([mergeMatch(4)])
 		let slack = Slack(token: "t") {
 			slackAnswer(to: $0, toMe: [], merge: merges.update { $0 }, lastRead: lastRead.update { $0 }, queries: Locked([]))
 		}
 		let replies = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base.addingTimeInterval(3600) },
 			calendar: utcCalendar)
 		await replies.refresh()
-		#expect(replies.shown.map(\.ts) == [ts(5)])
+		#expect(replies.shown.isEmpty)
 
-		// Slack moves the read mark to a post of yours. The merge before it stays.
-		merges.update { $0.insert(mergeMatch(6).merging(["user": me]) { _, new in new }, at: 0) }
+		// A merge comes, and then a post of yours. Slack moves the read mark to your post. The merge before it is unread.
+		merges.update { $0.insert(contentsOf: [mergeMatch(6).merging(["user": me]) { _, new in new }, mergeMatch(5)], at: 0) }
 		lastRead.update { $0 = ts(6) }
 		await replies.refresh()
 		#expect(replies.shown.map(\.ts) == [ts(5)])
@@ -312,11 +352,6 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		merges.update { $0.insert(mergeMatch(7), at: 0) }
 		await replies.refresh()
 		#expect(replies.shown.map(\.ts) == [ts(7), ts(5)])
-
-		// You read the channel in Slack: the mark is at a post of another person.
-		lastRead.update { $0 = ts(7) }
-		await replies.refresh()
-		#expect(replies.shown.isEmpty)
 	}
 
 	@Test func readMarkAtAPostOfYoursDoesNotCount() {
@@ -343,16 +378,19 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		#expect(!replies.holdsRing)
 		replies.unsilence(replies.shown[0])
 		#expect(replies.holdsRing)
+
+		// The user read the channel in Slack. The alarm stays until »Done«.
+		lastRead.update { $0 = ts(1) }
+		await replies.refresh()
+		#expect(replies.shown.map(\.channel) == ["#feueralarm", "DM"])
+		#expect(replies.holdsRing)
 		replies.hide(replies.shown[0])
 		#expect(!replies.holdsRing)
-
-		// The user read the channel in Slack.
-		lastRead.update { $0 = ts(1) }
 		await replies.refresh()
 		#expect(replies.waiting.map(\.channel) == ["DM"])
 	}
 
-	@Test func unreadMessagesOfGeneralWaitUntilYouReadThem() async {
+	@Test func unreadMessagesOfGeneralWaitUntilDone() async {
 		let lastRead = Locked<String?>(ts(1))
 		let general = [generalMatch(4, user: "U1"), generalMatch(3, thread: 2), generalMatch(2), generalMatch(1), generalMatch(0)]
 		let slack = Slack(token: "t") { slackAnswer(to: $0, toMe: [], general: general, lastRead: lastRead.update { $0 }, queries: Locked([])) }
@@ -368,14 +406,18 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		#expect(replies.reminders.isEmpty)
 		#expect(!replies.holdsSound)
 
+		// The user read the channel in Slack. The post stays until »Done«.
 		lastRead.update { $0 = ts(2) }
 		await replies.refresh()
+		#expect(replies.shown.map(\.ts) == [ts(2)])
+		replies.hide(replies.shown[0])
 		#expect(replies.shown.isEmpty)
 
 		// A channel without the user has no read mark.
 		lastRead.update { $0 = nil }
-		await replies.refresh()
-		#expect(replies.shown.isEmpty)
+		let other = SlackReplies(client: { slack }, defaults: MemoryDefaults(), now: { base.addingTimeInterval(3600) }, calendar: utcCalendar)
+		await other.refresh()
+		#expect(other.shown.isEmpty)
 	}
 
 	@Test func onlyThePostsOfYourChannelsWaitAndAMentionInThemReminds() async {
@@ -802,7 +844,8 @@ private func mineMatch(_ minute: Double) -> [String: Any] {
 		let wait = SlackResponseTime.Response(key: "D1/\(ts(200))", start: base.addingTimeInterval(180 * 60), end: base.addingTimeInterval(200 * 60),
 			isReaction: false)
 		#expect(replies.responses == [wait])
-		#expect(replies.shown.isEmpty)
+		// The item stays until »Done«.
+		#expect(replies.shown.map(\.ts) == [ts(180)])
 
 		// The history stays after a restart of the app, also before the first update and when Slack names the messages no more.
 		let restarted = SlackReplies(client: { slack }, history: file, historyPause: 0, defaults: MemoryDefaults(), now: { time.update { $0 } },

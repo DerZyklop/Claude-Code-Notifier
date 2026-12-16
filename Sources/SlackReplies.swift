@@ -35,8 +35,9 @@ struct SlackSearchMessage: Equatable {
 	var mentionsAll = false
 }
 
-/// A conversation in Slack that waits for your reply: its messages of others after your last message.
-struct SlackWaiting: Equatable {
+/// A conversation in Slack that waits for your reply: its messages of others after your last message. The list keeps
+/// it after a restart of the app, see ``SlackReplies/listKey``.
+struct SlackWaiting: Equatable, Codable {
 	/// The key of the conversation, see ``SlackReplies/conversation(of:)``.
 	var conversation: String
 	/// The author of the newest message.
@@ -78,7 +79,7 @@ struct SlackWaiting: Equatable {
 /// - A conversation: a thread, the messages of a DM outside threads, or a message in a channel with its thread.
 /// - A short message without »?«, e.g. »ok« or »merged«, needs no reply.
 /// - A reaction of yours answers the message and the older messages of its conversation, also an unread one.
-/// - A post in a channel of the user also waits until the user reads it in Slack, also a short one and one of a bot.
+/// - A post in a channel of the user that the user did not read in Slack also waits, also a short one and one of a bot.
 ///   When the conversation is not yours, it waits only in the menu, like a merge, see ``reminders``. The filters of the user
 ///   hide some of these posts, see ``SlackFilters``.
 /// - A message in a channel of ``alarmChannels`` waits in the same way, and it is as important as an important
@@ -88,6 +89,8 @@ struct SlackWaiting: Equatable {
 ///   has no light, no sound and no place in the bubble, see ``reminders``.
 /// - A reaction of another person on a message of yours is an item too, only in the menu like a merge, see
 ///   ``reactions(_:me:users:since:calendar:)``.
+/// These rules decide which conversations come into the list. An item leaves the list only by »Done« or by a filter of
+/// the user: a reply, a reaction or a read in Slack does not remove it, see ``merged(kept:found:filtered:)``.
 /// The menu bar shows the waiting conversations with a light, a sound and the bubble, see ``StatusMenu``. A silenced
 /// conversation plays no sound and does not count in the bubble for a time, see ``silence(_:for:)``. A merge and a
 /// reaction have a silence too: it only moves them out of the short card, see ``SlackCard/short(_:max:isSilent:)``.
@@ -112,10 +115,13 @@ final class SlackReplies: ObservableObject {
 	static let hiddenKey = "hiddenSlackReplies"
 	/// The read mark of each channel of ``mergeChannels``, by its name, see ``readMark(lastRead:mine:known:)``.
 	static let readMarksKey = "slackReadMarks"
+	/// The list as JSON, so that it stays after a restart of the app, see ``merged(kept:found:filtered:)``.
+	static let listKey = "slackRepliesList"
 
 	/// Whether the login shell has a Slack token. Without one, the menu has no Slack card.
 	@Published private(set) var hasToken = false
-	/// The waiting conversations and the reactions on your messages, also the hidden ones, see ``comesBefore(_:_:)``.
+	/// The list: the waiting conversations and the reactions on your messages, also the hidden ones, see
+	/// ``comesBefore(_:_:)`` and ``merged(kept:found:filtered:)``.
 	@Published private(set) var waiting: [SlackWaiting] = []
 	/// The reason why the last update failed.
 	@Published private(set) var failure: String?
@@ -176,6 +182,7 @@ final class SlackReplies: ObservableObject {
 		(places, responseTimes) = Self.times(of: stored, known: [:], calendar: calendar)
 		self.openURL = openURL
 		self.hasApp = hasApp
+		waiting = Self.storedList(in: defaults)
 		silences = SilenceStorage.load(SettingsKey.slackSilences, from: defaults, at: now())
 		for key in silences.keys { endSilenceInTime(key) }
 	}
@@ -221,8 +228,8 @@ final class SlackReplies: ObservableObject {
 			let (messages, complete, readMarks) = try await Self.search(slack, me: me, users: users?.list ?? [:], since: start, calendar: calendar,
 				readMarks: defaults.dictionary(forKey: Self.readMarksKey) as? [String: Double] ?? [:])
 			defaults.set(readMarks, forKey: Self.readMarksKey)
-			var items = Self.waiting(SlackFilters.load(from: defaults).applied(to: messages), me: me)
 			source = (messages, [], me)
+			var reactionItems: [SlackWaiting] = []
 			if let reactions = try await Self.reactions(slack, me: me, users: users?.list ?? [:], since: start, calendar: calendar) {
 				let known = defaults.dictionary(forKey: Self.seenReactionsKey) as? [String: Double]
 				let seen = Self.seenTimes(of: reactions, known: known, now: now, since: start)
@@ -230,12 +237,12 @@ final class SlackReplies: ObservableObject {
 				let found = Self.reactionItems(reactions, seen: seen)
 				// The reactions of the first read are old, so the list starts without them.
 				if known == nil { for item in found { hidden[item.conversation] = item.ts } }
-				items += found
+				reactionItems = found
 				source?.reactions = found
 			}
 			record(messages, me: me, now: now, since: start, complete: complete)
-			waiting = items.sorted(by: Self.comesBefore)
-			// A silence ends with a new message in its conversation, and with your reply.
+			update(messages: messages, reactions: reactionItems, me: me)
+			// A silence ends with a new message in its conversation, and when its item leaves the list.
 			let ongoing = silences.filter { key, silence in waiting.contains { $0.conversation == key && Self.holds(silence, for: $0) } }
 			if ongoing.count != silences.count { silences = ongoing }
 			failure = nil
@@ -371,8 +378,30 @@ final class SlackReplies: ObservableObject {
 	/// Applies the filters of the user to the messages of the last update, without a new search.
 	func filtersChanged() {
 		guard let source else { return }
-		waiting = (Self.waiting(SlackFilters.load(from: defaults).applied(to: source.messages), me: source.me) + source.reactions)
-			.sorted(by: Self.comesBefore)
+		update(messages: source.messages, reactions: source.reactions, me: source.me)
+	}
+
+	/// Makes the list from the messages and the reactions of an update and from the stored list, see
+	/// ``merged(kept:found:filtered:)``, and stores it.
+	private func update(messages: [SlackSearchMessage], reactions: [SlackWaiting], me: String) {
+		let found = Self.waiting(SlackFilters.load(from: defaults).applied(to: messages), me: me) + reactions
+		let filtered = Set(Self.waiting(messages, me: me).map(\.conversation)).subtracting(found.map(\.conversation))
+		waiting = Self.merged(kept: Self.unhidden(Self.storedList(in: defaults), hidden: hidden), found: found, filtered: filtered)
+		defaults.set(try? JSONEncoder().encode(waiting), forKey: Self.listKey)
+	}
+
+	/// The stored list, see ``listKey``.
+	private static func storedList(in defaults: UserDefaults) -> [SlackWaiting] {
+		defaults.data(forKey: listKey).flatMap { try? JSONDecoder().decode([SlackWaiting].self, from: $0) } ?? []
+	}
+
+	/// The list after an update: each item of `found`, and each item of `kept` whose conversation `found` does not have.
+	/// So an item leaves the list only by »Done«, see ``hide(_:)``: a reply, a reaction or a read in Slack does not
+	/// remove it, and its age does not either. A filter of the user removes the conversations of `filtered`.
+	nonisolated static func merged(kept: [SlackWaiting], found: [SlackWaiting], filtered: Set<String>) -> [SlackWaiting] {
+		var items = Dictionary(kept.filter { !filtered.contains($0.conversation) }.map { ($0.conversation, $0) }) { first, _ in first }
+		for item in found { items[item.conversation] = item }
+		return items.values.sorted(by: comesBefore)
 	}
 
 	/// Reads the names of the channels of the user from Slack. After a failure, the old names stay.
@@ -385,8 +414,12 @@ final class SlackReplies: ObservableObject {
 
 	/// The waiting conversations without the hidden ones.
 	var shown: [SlackWaiting] {
-		let hidden = hidden
-		return waiting.filter { item in hidden[item.conversation].flatMap(Double.init).map { (Double(item.ts) ?? 0) > $0 } ?? true }
+		Self.unhidden(waiting, hidden: hidden)
+	}
+
+	/// The items without the ones that the user hid, see ``hide(_:)``.
+	private nonisolated static func unhidden(_ items: [SlackWaiting], hidden: [String: String]) -> [SlackWaiting] {
+		items.filter { item in hidden[item.conversation].flatMap(Double.init).map { (Double(item.ts) ?? 0) > $0 } ?? true }
 	}
 
 	/// Hides the conversation until a newer message of another person waits in it.
