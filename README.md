@@ -135,10 +135,6 @@ each next action is a sub-item with a checkbox. A sub-item without a checkbox is
   names, for example a plan of another project, needs no new check until it changes. For this, the app saves the outdated files after each run
   that wrote a file. If the file of a »Delete <file>« task is gone, the task leaves »Cleanup Work«. The same applies
   to a file that is no plan or report of the folders any more.
-- **Declutter:** the app writes the task »Run `/nn-declutter`« as the first task of »Cleanup Work« in each overview.
-  The skill `/nn-declutter` deletes the merged and the empty branches, and the outdated plans in `~/.claude/plans`. So
-  the overview has no task for them. »Cleanup Work« keeps the tickets in no sprint, and the »Delete <file>« tasks for
-  the plans and reports of the two folders. A ticked task keeps its tick until the next day.
 - **Stats:** after each run, also after a failure or a stop, the app writes `stats.md` in the same folder. It shows the
   time of each step of the last run, for example the Bitbucket requests and the Claude run, and its share of the total.
   »Stats« below »Open« in the submenu of »Morning Overview« opens the file.

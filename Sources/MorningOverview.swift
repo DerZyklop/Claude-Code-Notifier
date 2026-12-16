@@ -56,7 +56,10 @@ enum MorningOverview {
 		report.step("Local branches")
 		let workspaces = await workspaces(report)
 		report.step("Git workspaces")
-		var data: [String: Any] = ["me": me, "workspaces": workspaces.map { $0.filter { $0.key != "head" } }, "branches": branches]
+		let remoteBranches = await remoteBranches(report, me: me, local: Set(branches.compactMap { $0["name"] as? String }))
+		report.step("Remote branches")
+		var data: [String: Any] = ["me": me, "workspaces": workspaces.map { $0.filter { $0.key != "head" } }, "branches": branches,
+			"remoteBranches": remoteBranches]
 		var appData: [String: Any] = [:]
 		var pullRequests: [[String: Any]]
 		var changes: [String: LastChange] = [:]
@@ -146,7 +149,7 @@ enum MorningOverview {
 		if let old {
 			appData[oldOverviewKey] = old
 			// The same text that KEEP uses, so that Claude needs no read and the app sections do not count.
-			data["oldOverview"] = withoutAppSections(old)
+			data["oldOverview"] = withoutDeleteCommands(in: withoutAppSections(old))
 		}
 		let memoryIndex = claudeProjectFolder(of: system.folder.path).appendingPathComponent("memory/MEMORY.md")
 		if let index = try? String(contentsOf: memoryIndex, encoding: .utf8) { data["memoryIndex"] = index }
@@ -156,7 +159,7 @@ enum MorningOverview {
 		report.step("Sessions")
 		data["sessions"] = sessions.open
 		data["archivedSessions"] = sessions.archivedTitles
-		let texts = branches.compactMap { $0["name"] as? String }
+		let texts = branches.compactMap { $0["name"] as? String } + remoteBranches.compactMap { $0["name"] as? String }
 			+ pullRequests.flatMap { [$0["title"] as? String, sourceBranch(of: $0)].compactMap { $0 } }
 			+ (plans + projectFacts).flatMap { $0["tickets"] as? [String] ?? [] } + sessions.open.compactMap { $0["title"] as? String }
 			+ projectFiles.map(\.lastPathComponent) + [old ?? ""]
@@ -194,7 +197,7 @@ enum MorningOverview {
 			// The parent of a project folder also counts, e.g. for `[reviews/a.md]`.
 			folders: [system.folder.path, plansFolder.path] + projectFolders(system: system).flatMap { [$0.path, $0.deletingLastPathComponent().path] })
 		let memoryFolder = claudeProjectFolder(of: system.folder.path).appendingPathComponent("memory")
-		let namedStates = namedStates(branches: branches, tips: tips, workspaces: workspaces, sessions: sessions.open,
+		let namedStates = namedStates(branches: branches + remoteBranches, tips: tips, workspaces: workspaces, sessions: sessions.open,
 			tickets: jira["tickets"] as? [String: [String: Any]], memory: memoryState(of: memoryFolder))
 		appData[namedStatesKey] = namedStates
 		var unchanged: [String] = []
@@ -471,7 +474,7 @@ enum MorningOverview {
 		let system = report.system
 		let old = old ?? ""
 		let isSameDay = isSameDay(old, now: system.now(), calendar: system.calendar)
-		var text = withKeptByID(in: withoutAppSections(output), old: input.appData[oldOverviewKey] as? String ?? "")
+		var text = withKeptByID(in: withoutDeleteCommands(in: withoutAppSections(output)), old: input.appData[oldOverviewKey] as? String ?? "")
 		let links = input.appData[linksKey] as? Links
 		text = withLinks(links ?? Links(), in: text)
 		// A file that is no plan or project file any more counts as gone too, e.g. after a change of a folder setting.
@@ -483,12 +486,12 @@ enum MorningOverview {
 		text = withNewReviewTasks(input.appData[newReviewsKey] as? [NewReview] ?? [],
 			jiraBrowseURL: (input.data["jira"] as? [String: Any])?["browseURL"] as? String, in: text)
 		text = withDeleteTasks(input.appData[deleteTasksKey] as? [DeleteTask] ?? [], in: text)
-		text = withDeclutterTask(done: isSameDay && isDeclutterDone(in: old), in: text)
+		text = withRemoteTasksMerged(in: text)
 		text = withWeekdayTasks(tasks(of: system), done: isSameDay ? doneWeekdayTasks(in: old) : [], in: text)
 		text = Report.hashLinksAsCode(in: subItemsIndented(in: text))
 		text = withMarks(othersTurn: input.appData[othersTurnKey] as? Set<Int> ?? [], stale: input.appData[staleKey] as? Set<Int> ?? [],
 			blocked: input.appData[blockedKey] as? Set<Int> ?? [], in: text)
-		text = numbered(withTasksSorted(in: text))
+		text = withDeleteCommands(in: numbered(withTasksSorted(in: text)))
 		if let file = report.newFileURL { text = withVSCodeLink(to: file, in: text) }
 		let mentions = mentionsSection(input.appData[mentionsSection] as? [Mention] ?? [], old: old, now: system.now(),
 			calendar: system.calendar)
@@ -575,12 +578,17 @@ enum MorningOverview {
 	/// The section that Claude writes and the app moves below »My Notes«.
 	static let cleanupSection = "Cleanup Work"
 
-	/// The overview without the ticked tasks of »Cleanup Work«. A section with no task left gets »Nothing open.«.
+	/// The overview without the ticked tasks of »Cleanup Work«, and without a `###` subheading with no task left. A section
+	/// with no task left gets »Nothing open.«.
 	static func withoutDoneCleanupTasks(in overview: String) -> String {
 		var parts = overview.components(separatedBy: "\n## ")
 		guard let index = index(ofSection: cleanupSection, in: parts) else { return overview }
 		let ending = String(parts[index].reversed().prefix { $0 == "\n" })
-		let lines = parts[index].components(separatedBy: "\n").filter { !isTicked($0) }
+		var lines = parts[index].components(separatedBy: "\n").filter { !isTicked($0) }
+		lines = lines.indices.filter { line in
+			guard lines[line].hasPrefix("### ") else { return true }
+			return lines[(line + 1)...].prefix { !$0.hasPrefix("### ") }.contains { $0.hasPrefix("- ") }
+		}.map { lines[$0] }
 		var section = lines.joined(separator: "\n").replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
 			.trimmingCharacters(in: .newlines)
 		if !lines.contains(where: { $0.hasPrefix("- ") || $0 == "Nothing open." }) { section += "\n\nNothing open." }
@@ -1042,17 +1050,17 @@ enum MorningOverview {
 	private static func branches(_ report: Report, me: String) async -> [[String: Any]] {
 		let format = "%(refname:short)%09%(upstream:short)%09%(upstream:track)%09%(committerdate:short)%09%(subject)"
 		var result = branches(in: await report.git(["for-each-ref", "--sort=-committerdate", "--count=\(branchLimit)", "--format=\(format)", "refs/heads"]))
-		await addMerges(to: &result, report: report)
-		return ofMe(result, authors: await authors(of: result, report: report), me: me, keepingEmpty: true)
+		await addMerges(to: &result, report: report, remote: false)
+		return ofMe(result, authors: await authors(of: result, report: report, prefix: "refs/heads/"), me: me, keepingEmpty: true)
 	}
 
 	/// The author of the newest commit that is no merge commit, for each branch in `branches` that is not empty.
 	@MainActor
-	private static func authors(of branches: [[String: Any]], report: Report) async -> [String: String] {
+	private static func authors(of branches: [[String: Any]], report: Report, prefix: String) async -> [String: String] {
 		var result: [String: String] = [:]
 		for branch in branches where branch["empty"] == nil {
 			guard let name = branch["name"] as? String else { continue }
-			result[name] = await report.git(["log", "-1", "--no-merges", "--format=%an", "refs/heads/" + name]).trimmingCharacters(in: .whitespacesAndNewlines)
+			result[name] = await report.git(["log", "-1", "--no-merges", "--format=%an", prefix + name]).trimmingCharacters(in: .whitespacesAndNewlines)
 		}
 		return result
 	}
@@ -1071,16 +1079,16 @@ enum MorningOverview {
 	/// its own. A merge commit puts the commits of a branch beside the first-parent line of the base. The newest commit of an
 	/// empty branch is on that line.
 	@MainActor
-	private static func addMerges(to branches: inout [[String: Any]], report: Report) async {
+	private static func addMerges(to branches: inout [[String: Any]], report: Report, remote: Bool) async {
 		var tips: [String: String]?
 		for base in baseBranches {
 			guard !(await report.git(["rev-parse", "--verify", "--quiet", base])).isEmpty else { continue }
-			let merged = Set(await report.git(["branch", "--merged", base, "--format=%(refname:short)"])
+			let merged = Set(await report.git(["branch"] + (remote ? ["-r"] : []) + ["--merged", base, "--format=%(refname:short)"])
 				.split(separator: "\n").map(String.init))
 			guard branches.contains(where: { merged.contains($0["name"] as? String ?? "") }) else { continue }
 			if tips == nil {
 				let names = branches.compactMap { $0["name"] as? String }
-				let hashes = await report.git(["rev-parse"] + names.map { "refs/heads/" + $0 }).split(separator: "\n").map(String.init)
+				let hashes = await report.git(["rev-parse"] + names.map { (remote ? "refs/remotes/" : "refs/heads/") + $0 }).split(separator: "\n").map(String.init)
 				tips = hashes.count == names.count ? Dictionary(zip(names, hashes), uniquingKeysWith: { first, _ in first }) : [:]
 			}
 			let firstParent = Set(await report.git(["rev-list", "--first-parent", base]).split(separator: "\n").map(String.init))
@@ -1096,6 +1104,32 @@ enum MorningOverview {
 			guard merged.contains(name) else { continue }
 			branches[index]["mergedInto"] = (branches[index]["mergedInto"] as? [String] ?? []) + [base]
 			if let tip = tips[name], firstParent.contains(tip) { branches[index]["empty"] = true }
+		}
+	}
+
+	/// The branches on `origin` of `me` that a base branch holds and that have no local branch, the newest first. An empty
+	/// branch does not count, because git cannot tell who made it.
+	@MainActor
+	private static func remoteBranches(_ report: Report, me: String, local: Set<String>) async -> [[String: Any]] {
+		let format = "%(refname:short)%09%(authorname)%09%(committerdate:short)%09%(subject)"
+		var result = remoteBranches(in: await report.git(["for-each-ref", "--sort=-committerdate", "--format=\(format)", "refs/remotes/origin"]),
+			me: me, local: local)
+		await addMerges(to: &result, report: report, remote: true)
+		result = result.filter { $0["mergedInto"] != nil }
+		return Array(ofMe(result, authors: await authors(of: result, report: report, prefix: "refs/remotes/"), me: me, keepingEmpty: false)
+			.prefix(branchLimit))
+	}
+
+	/// The branches in the output of `git for-each-ref` with the format of ``remoteBranches(_:me:local:)``, without
+	/// `origin/HEAD`, the base branches and the branches in `local`. Only a branch whose newest commit has `me` as author
+	/// counts. This keeps the later checks of the authors few.
+	static func remoteBranches(in output: String, me: String, local: Set<String>) -> [[String: Any]] {
+		output.split(separator: "\n").compactMap { line in
+			let fields = line.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+			guard fields.count == 4, fields[1] == me, fields[0].hasPrefix("origin/") else { return nil }
+			let name = String(fields[0].dropFirst("origin/".count))
+			guard name != "HEAD", !localBaseBranches.contains(name), !local.contains(name) else { return nil }
+			return ["name": fields[0], "lastCommit": fields[2], "subject": fields[3]]
 		}
 	}
 
@@ -1617,48 +1651,141 @@ enum MorningOverview {
 		return parts.joined(separator: "\n## ")
 	}
 
-	/// The overview with the line of each task of `tasks` at the end of »Cleanup Work«, unless a line of »Cleanup Work«
-	/// already links the file of the task. Without »Cleanup Work«, the section comes at the end.
+	/// The overview with the line of each task of `tasks` in »Cleanup Work«, above its `###` subsections, unless a line of
+	/// »Cleanup Work« already links the file of the task. Without »Cleanup Work«, the section comes at the end.
 	static func withDeleteTasks(_ tasks: [DeleteTask], in overview: String) -> String {
-		let parts = overview.components(separatedBy: "\n## ")
+		var parts = overview.components(separatedBy: "\n## ")
 		let cleanup = index(ofSection: cleanupSection, in: parts).map { parts[$0] } ?? ""
 		let new = tasks.filter { !cleanup.contains("](\($0.url))") }.map(\.line)
-		return withKeptTasks(new.map { KeptTask(section: cleanupSection, lines: [$0]) }, in: overview)
-	}
-
-	/// The text of the task of »Cleanup Work« that the app writes. The skill deletes the branches and the plans of Claude
-	/// Code, so the overview lists none of them.
-	static let declutterTask = "Run `/nn-declutter`."
-
-	/// A ticked ``declutterTask`` is in `overview`.
-	static func isDeclutterDone(in overview: String) -> Bool {
-		overview.components(separatedBy: "\n").contains { isTicked($0) && taskKey(of: $0) == declutterTask }
-	}
-
-	/// The overview with ``declutterTask`` as the first task of »Cleanup Work«, one time. A task with this text that the
-	/// section already has moves there with its sub-items. `done` gives the task a tick. Without »Cleanup Work«, the
-	/// section comes at the end.
-	static func withDeclutterTask(done: Bool = false, in overview: String) -> String {
-		let task = "- [\(done ? "x" : " ")] \(declutterTask)"
-		var parts = overview.components(separatedBy: "\n## ")
+		guard !new.isEmpty else { return overview }
 		guard let index = index(ofSection: cleanupSection, in: parts) else {
-			return withKeptTasks([KeptTask(section: cleanupSection, lines: [task])], in: overview)
+			return withKeptTasks(new.map { KeptTask(section: cleanupSection, lines: [$0]) }, in: overview)
 		}
 		var lines = parts[index].components(separatedBy: "\n")
-		var subItems: [String] = []
-		for block in taskBlocks(in: parts[index]).reversed() where taskKey(of: lines[block.lowerBound]) == declutterTask {
-			subItems = Array(lines[block].dropFirst())
-			lines.removeSubrange(block)
-		}
-		if let first = lines.firstIndex(where: { $0.hasPrefix("- ") }) {
-			lines.insert(contentsOf: [task] + subItems, at: first)
+		let subsection = lines.firstIndex { $0.hasPrefix("### ") }
+		if let last = taskBlocks(in: parts[index]).last(where: { $0.upperBound <= subsection ?? lines.count }) {
+			lines.insert(contentsOf: new, at: last.upperBound)
+		} else if let subsection {
+			lines.insert(contentsOf: new + [""], at: subsection)
 		} else {
 			lines.removeAll { $0 == "Nothing open." }
 			while lines.count > 1, lines.last?.isEmpty == true { lines.removeLast() }
-			lines += ["", task] + subItems + [""]
+			lines += [""] + new + [""]
 		}
 		parts[index] = lines.joined(separator: "\n")
 		return parts.joined(separator: "\n## ")
+	}
+
+	/// The overview without the code blocks of »Cleanup Work«, each with the empty line above it. A block without an end
+	/// stops before the next empty line or heading.
+	static func withoutDeleteCommands(in overview: String) -> String {
+		var parts = overview.components(separatedBy: "\n## ")
+		guard let index = index(ofSection: cleanupSection, in: parts) else { return overview }
+		var lines: [String] = []
+		var isInBlock = false
+		for line in parts[index].components(separatedBy: "\n") {
+			if line.hasPrefix("```") {
+				if !isInBlock, lines.count > 1, lines.last?.isEmpty == true { lines.removeLast() }
+				isInBlock.toggle()
+				continue
+			}
+			if isInBlock, line.isEmpty || line.hasPrefix("#") { isInBlock = false }
+			if !isInBlock { lines.append(line) }
+		}
+		parts[index] = lines.joined(separator: "\n")
+		return parts.joined(separator: "\n## ")
+	}
+
+	/// The overview with a code block below the tasks of each branch subsection of »Cleanup Work«. The block has one shell
+	/// command that deletes the branches of all open tasks of the subsection. Old blocks go away first.
+	static func withDeleteCommands(in overview: String) -> String {
+		var parts = withoutDeleteCommands(in: overview).components(separatedBy: "\n## ")
+		guard let index = index(ofSection: cleanupSection, in: parts) else { return overview }
+		var lines = parts[index].components(separatedBy: "\n")
+		for heading in lines.indices.reversed() where lines[heading].hasPrefix("### ") {
+			let end = lines[(heading + 1)...].firstIndex { $0.hasPrefix("### ") } ?? lines.count
+			let title = lines[heading].dropFirst(4).lowercased().replacingOccurrences(of: " and ", with: " & ")
+			let tasks = lines[heading..<end].filter { $0.hasPrefix("- [ ] ") }.compactMap(taskKey)
+			guard let command = deleteCommand(subsection: title, tasks: tasks),
+				let last = lines[heading..<end].lastIndex(where: { !$0.isEmpty }) else { continue }
+			lines.insert(contentsOf: ["", "```sh", command, "```"], at: last + 1)
+		}
+		parts[index] = lines.joined(separator: "\n")
+		return parts.joined(separator: "\n## ")
+	}
+
+	/// The overview with one task for all open tasks of the subsection »Remote« of »Cleanup Work« that have the same reason,
+	/// e.g. »Delete `origin/a` and `origin/b`, because `origin/dev` has all its commits.« The merged task takes the place of
+	/// the first task with its reason. A task with sub-items stays as it is.
+	static func withRemoteTasksMerged(in overview: String) -> String {
+		var parts = overview.components(separatedBy: "\n## ")
+		guard let index = index(ofSection: cleanupSection, in: parts) else { return overview }
+		var lines = parts[index].components(separatedBy: "\n")
+		guard let heading = lines.firstIndex(where: { $0.hasPrefix("### ") && $0.dropFirst(4).lowercased() == "remote" }) else { return overview }
+		let end = lines[(heading + 1)...].firstIndex { $0.hasPrefix("### ") } ?? lines.count
+		// The branches of each reason, in the order of the tasks.
+		var branches: [String: [String]] = [:]
+		var first: [String: Int] = [:]
+		var merged = Set<Int>()
+		for line in heading..<end where lines[line].hasPrefix("- [ ] ") && !(lines.indices.contains(line + 1) && indent(of: lines[line + 1]) > 0) {
+			guard let key = taskKey(of: lines[line]), let names = deletedBranches(in: key),
+				let reason = firstGroup(of: #"^Delete `[^`]+`(?:(?:, | and )`[^`]+`)*, because (.+)$"#, in: key) else { continue }
+			branches[reason, default: []] += names
+			if first[reason] == nil { first[reason] = line } else { merged.insert(line) }
+		}
+		guard !merged.isEmpty else { return overview }
+		for (reason, line) in first {
+			let names = branches[reason]!.map { "`\($0)`" }
+			let list = names.count == 1 ? names[0] : names.dropLast().joined(separator: ", ") + " and " + names.last!
+			lines[line] = "- [ ] Delete \(list), because \(reason)"
+		}
+		parts[index] = lines.enumerated().filter { !merged.contains($0.offset) }.map(\.element).joined(separator: "\n")
+		return parts.joined(separator: "\n## ")
+	}
+
+	/// The branches that the task text deletes, e.g. `["origin/a", "origin/b"]` for »Delete `origin/a` and `origin/b`,
+	/// because …«, or `nil` for another text.
+	static func deletedBranches(in task: String) -> [String]? {
+		guard let list = firstGroup(of: #"^Delete (`[^`]+`(?:(?:, | and )`[^`]+`)*), because "#, in: task) else { return nil }
+		return matches(of: "`[^`]+`", in: list).map { String($0.dropFirst().dropLast()) }
+	}
+
+	/// The shell command that deletes the branches of `tasks`, the task texts of the branch subsection `subsection` of
+	/// »Cleanup Work«, or `nil` for another subsection or without a branch. `-D` also deletes a branch that git does not
+	/// see as merged, e.g. after a squash merge.
+	static func deleteCommand(subsection: String, tasks: [String]) -> String? {
+		var local: [String] = []
+		// The branch names on each remote, in the order of the tasks.
+		var remote: [(name: String, branches: [String])] = []
+		func addUpstream(_ upstream: String) {
+			let pieces = upstream.split(separator: "/", maxSplits: 1).map(String.init)
+			guard pieces.count == 2 else { return }
+			if let index = remote.firstIndex(where: { $0.name == pieces[0] }) {
+				remote[index].branches.append(pieces[1])
+			} else {
+				remote.append((pieces[0], [pieces[1]]))
+			}
+		}
+		for task in tasks {
+			guard let first = firstGroup(of: "^Delete `([^`]+)`", in: task) else { continue }
+			switch subsection {
+			case "local & remote":
+				local.append(first)
+				if let upstream = firstGroup(of: "^Delete `[^`]+` and `([^`]+)`", in: task) { addUpstream(upstream) }
+			case "local": local.append(first)
+			case "remote": (deletedBranches(in: task) ?? [first]).forEach(addUpstream)
+			default: return nil
+			}
+		}
+		let commands = (local.isEmpty ? [] : ["git branch -D " + local.map(shellQuoted).joined(separator: " ")])
+			+ remote.map { "git push \(shellQuoted($0.name)) --delete " + $0.branches.map(shellQuoted).joined(separator: " ") }
+		return commands.isEmpty ? nil : commands.joined(separator: " && ")
+	}
+
+	/// The text as one word of a shell command, with quotes if it needs them.
+	private static func shellQuoted(_ text: String) -> String {
+		guard text.range(of: "^[A-Za-z0-9._/+-]+$", options: .regularExpression) == nil else { return text }
+		return "'" + text.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
 	}
 
 	/// The file with the ``OutdatedState`` of the last run that wrote an overview.

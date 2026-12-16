@@ -38,8 +38,8 @@ Bash runs only the commands that Claude Code knows as read-only. If one part of 
    - If `jira.error` exists, write »Jira not available: <jira.error>« in this section.
 4. Open branches: the `branches` in the JSON.
    - Leave out each branch that a listed PR or ticket already covers: the source branch of a PR, or a branch name with the ID of a listed ticket.
-   - If the only next action of a branch is to delete it, leave the branch out of all sections, because `/nn-declutter` covers it. Examples: `mergedInto` names a base branch, a merged PR has all its commits, or `track` is `[gone]` and the local branch has no new work.
-   - A branch with `empty: true` has no commit of its own. Leave it out of all sections. Either the work just started, or its only next action is to delete it.
+   - If the only next action of a branch is to delete it, put the branch only in »Cleanup Work«. Examples: `mergedInto` names a base branch, a merged PR has all its commits, or `track` is `[gone]` and the local branch has no new work.
+   - A branch with `empty: true` has no commit of its own. If its name has the ID of a ticket of the current sprint, the work just started. Then leave it out of all sections. Else, its only next action is to delete it, because it is empty.
    - For each other branch, give the next action. A branch with a choice stays here, for example »If you still need the commit, open a PR. Else delete the branch.« Examples:
      - If `track` is `[gone]` and the local branch has new work, push it again.
      - If the branch has no `upstream` and has commits, push it and open a PR.
@@ -52,16 +52,19 @@ Bash runs only the commands that Claude Code knows as read-only. If one part of 
    - The follow-ups in the memory of the project: `memoryIndex` in the JSON is the index of the memory folder. Read a memory file only for a line of the index that tells of an open follow-up.
    - The `sessions` in the JSON: the sessions of the last 3 days, with their titles. Do not read the transcripts. Do not write a task that only reminds of an open session, because the app shows the open sessions in its menu. Leave out each old task of that type too.
    - The `archivedSessions` in the JSON: the titles of the sessions that the user archived. An archived session is done. Leave out each old task and each next action that names such a session. Compare the titles without case.
-6. Cleanup work: find the forgotten tickets and the outdated files of the project folder, of all dates.
-   - The app writes the task »Run `/nn-declutter`.« itself. The skill `/nn-declutter` deletes the branches and the plans in `plans`. So never write the `/nn-declutter` task, a task that deletes a branch, or a task that deletes a file of `plans`. Leave out each old task of these types too, also the `###` headings of the branches.
-   - First keep the open tasks of »Cleanup Work« from the old overview that delete a file of `projectFiles`, each with `- [ ] KEEP <ID>`. Leave out the tasks with `[x]`, and the old tasks for forgotten tickets, because `jira.forgotten` gives them again. If an old task has sub-items, do not use KEEP for it: write each open sub-item again as its own one-line task, and leave out the old title line.
+6. Cleanup work: find the forgotten tickets, the branches to delete, and the outdated plans of the project folder, of all dates.
+   - First keep the open tasks of »Cleanup Work« from the old overview, each with `- [ ] KEEP <ID>`. Leave out the tasks with `[x]`, and the old tasks for forgotten tickets, because `jira.forgotten` gives them again. Also leave out the tasks that delete a branch that neither `branches` nor `remoteBranches` has. If an old task has sub-items, do not use KEEP for it: write each open sub-item again as its own one-line task, and leave out the old title line.
+   - Branches to delete: put each task that deletes a branch into one of these subsections. Put the subsections at the end of »Cleanup Work«, below all other tasks, in this order. Leave out a subsection with no task. Also put each kept old task into its subsection.
+     - `### Local & remote`: each branch from section 4 with an `upstream`, and `track` is not `[gone]`. Write »Delete `<branch>` and `<upstream>`, because <reason>.«
+     - `### Local`: each other branch from section 4. Write »Delete `<branch>`, because <reason>.«
+     - `### Remote`: the `remoteBranches` in the JSON. These are branches of the user on `origin` with no local branch. A base branch in `mergedInto` has all their commits. Leave out the source branch of an open PR. Use the rule of section 4 for `empty: true`. For a branch with `mergedInto`, write: »Delete `<name>`, because `<base>` has all its commits.« For an empty branch, write: »…, because it is empty.« The app merges the tasks with the same reason into one task.
    - Forgotten tickets: the IDs in `jira.forgotten`. These are the tickets of the user that are »In Progress« or »Untested« and in no sprint.
    - If `jira.error` exists, skip the forgotten tickets.
    - Write one task for each forgotten ticket, also for an »Untested« ticket. Example: »Put [PROJ-123] Short title into a sprint, or close it. It is »In Progress« and in no sprint.«
    - Outdated plans: the app found them in the `plans` and the `projectFiles` of the JSON. Each outdated file has `outdated` with the reason. A file with `checkFindings: true` needs a check now. Check only these files. An old task covers each other outdated file, or the app gives it to a later run. Section 1 tells what to do with such a file.
    - Leave out the plans that do not belong to the project folder.
    - Read the findings of each file with `checkFindings: true`, for example the findings of a review. For each finding, read the code of the project folder, and find out whether the finding still holds.
-   - If no finding of the file holds, the file is ready to delete. For a file of `projectFiles`, write one task with no sub-items: »Delete [<file name>], because <outdated>.« For a file of `plans`, write no task.
+   - If no finding of the file holds, the file is ready to delete. Write one task for each of these files, with no sub-items: »Delete [<file name>], because <outdated>.«
    - If findings of the file still hold, the file is no cleanup work. Put it in »Optional Work« instead, as one task »Solve the open findings of [<file name>]«. Give each finding that still holds one sub-item with the next action, for example »Move the null check in `foo.ts` above the loop.«
    - The new task of a file with `checkFindings: true` replaces its old tasks. Leave out its old tasks in all sections, also in »Cleanup Work«.
    - The app writes the task for each file with `appTask: true`, because its PR was declined. Do not write a task for such a file in any section. Also leave out its old tasks, and write no KEEP for them.
@@ -113,6 +116,18 @@ Open work that no PR, ticket or branch covers: uncommitted changes, unpushed com
 
 - [ ] Check status: [PROJ-789] Short title of the topic
 - [ ] Delete [plan.md], because PROJ-123 is »Done« and no finding holds.
+
+### Local & remote
+
+- [ ] Delete `feature/old-idea` and `origin/feature/old-idea`, because #1234 has all its commits.
+
+### Local
+
+- [ ] Delete `feature/try-this`, because `origin/dev` has all its commits.
+
+### Remote
+
+- [ ] Delete `origin/feature/done`, because `origin/dev` has all its commits.
 ```
 
 Rules:

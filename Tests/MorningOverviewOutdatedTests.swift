@@ -171,11 +171,14 @@ private func checked(_ files: [[String: Any]]) -> [String] {
 		#expect(result.deleteTasks.map(\.url) == [url])
 	}
 
-	@Test func deleteTasksGoToTheEndOfCleanupWork() {
+	@Test func deleteTasksGoAboveTheSubsectionsOfCleanupWork() {
 		let task = MorningOverview.DeleteTask(url: "file:///p/41-a.md", line: "- [ ] Delete [41-a.md](file:///p/41-a.md), because #41 was declined.")
-		let withTasks = "# O\n\n## Cleanup Work\n\n- [ ] Old\n\n## Optional Work\n\nNothing open.\n"
+		let withTasks = "# O\n\n## Cleanup Work\n\n- [ ] Old\n\n### Local\n\n- [ ] Delete `b`\n\n## Optional Work\n\nNothing open.\n"
 		#expect(MorningOverview.withDeleteTasks([task], in: withTasks)
-			== "# O\n\n## Cleanup Work\n\n- [ ] Old\n\(task.line)\n\n## Optional Work\n\nNothing open.\n")
+			== "# O\n\n## Cleanup Work\n\n- [ ] Old\n\(task.line)\n\n### Local\n\n- [ ] Delete `b`\n\n## Optional Work\n\nNothing open.\n")
+		let onlySubsection = "# O\n\n## Cleanup Work\n\n### Local\n\n- [ ] Delete `b`\n"
+		#expect(MorningOverview.withDeleteTasks([task], in: onlySubsection)
+			== "# O\n\n## Cleanup Work\n\n\(task.line)\n\n### Local\n\n- [ ] Delete `b`\n")
 		let empty = "# O\n\n## Cleanup Work\n\nNothing open.\n\n## Optional Work\n\nNothing open.\n"
 		#expect(MorningOverview.withDeleteTasks([task], in: empty) == "# O\n\n## Cleanup Work\n\n\(task.line)\n\n## Optional Work\n\nNothing open.\n")
 		// A kept old task with the link stays the only one.
