@@ -169,14 +169,14 @@ import Testing
 			calendar: utcCalendar) == nil)
 	}
 
-	@Test func theSectionComesBetweenTheNotesAndCleanupWork() {
+	@Test func theSectionComesBetweenTheNotesAndDaily() {
 		let old = "# Morning overview\n\n## My Notes\n\nNote\n\n## Mentions\n\n- [ ] Old mention\n\n## Daily\n\n- [ ] Mail\n"
 		let overview = MorningOverview.numbered(MorningOverview.withoutAppSections(
 			"# Morning overview\n\n## Mentions\n\n- [ ] Of Claude\n\n## Optional Work\n\n- [ ] Work\n\n## Cleanup Work\n\n- [ ] Delete\n"))
 		let section = "## Mentions\n\n- [ ] [`#30`](https://bb/30#comment-2) Rui, 07:00: New\n\n"
 		#expect(MorningOverview.withKeptSections(from: old, keepingTicks: true, belowNotes: section, in: overview)
-			== "# Morning overview\n\n## My Notes\n\nNote\n\n\(section)## 1 × Cleanup Work\n\n- [ ] `C1` Delete\n\n## Daily\n\n- [ ] Mail\n\n"
-			+ "## 1 × Optional Work\n\n- [ ] `O1` Work\n")
+			== "# Morning overview\n\n## My Notes\n\nNote\n\n\(section)## Daily\n\n- [ ] Mail\n\n"
+			+ "## 1 × Cleanup Work\n\n- [ ] `C1` Delete\n\n## 1 × Optional Work\n\n- [ ] `O1` Work\n")
 	}
 
 	@Test func aMentionGetsNoIDAndTheSectionNoCount() {

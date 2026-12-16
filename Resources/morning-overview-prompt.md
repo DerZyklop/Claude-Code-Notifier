@@ -28,7 +28,7 @@ Bash runs only the commands that Claude Code knows as read-only. If one part of 
    - A PR with `needsNewReview: true` got new commits after the review reports of the user. A merge of `dev` or of another target branch is no new commit. A PR that the user approved never has it. For a PR of the user, at least one of these commits is from the user. The app adds the next action »Run `/nn-review #<ID>` again« itself. For such a PR, write no other next action to review it again, also not with `/p-pr-review`. If a PR has no `needsNewReview`, write no next action to review it again for new commits. The user does not review merges of `dev`, and not the commits of others on the user's own PRs. For the PRs of others, keep each review step that a plan or a comment asks for.
    - If a PR has `isMyTurn: false`, the next step is not for the user. Write no next action for the PR. Also write no action for later. An example of such an action: »If Rui does not review it by tomorrow noon, ask Rui for a review.« Write only the title line.
    - Never write a next action that reminds a colleague to review a PR. Examples: »Remind Rui to review it« and »Ask Rui for the review again«. This applies to each PR, also to a PR that nobody changed for a long time. If the old overview has such a next action, leave it out.
-   - Do not write 🏓 or ⌛. The app puts 🏓 before the link of a PR where the next step is not for the user. It puts ⌛ before the link of a PR that nobody changed for 24 hours, and of a PR of the user that waits for a reviewer for a full workday.
+   - Do not write 🏓 or ⌛. The app puts 🏓 before the link of a PR where the next step is not for the user. It puts ⌛ before the link of a PR that nobody changed for 24 hours. It also puts ⌛ before the link of a PR of the user that waits for a reviewer for a full workday.
    - If a PR has `hasMergeConflict: true`, its task starts with this next action: »Merge `<destination branch>` into the branch and solve the merge conflict.« Take the branch from `destination.branch.name`. This applies in each section that names the PR.
 3. The tickets of the sprint: the IDs in `jira.sprint` in the JSON. These are the open tickets of the user in the open sprints.
    - `jira.tickets` has the facts of each ticket by its ID. It has the sprint tickets and the forgotten tickets. It also has the tickets in the PR titles, the branch names, the plans and the session titles. The same applies to the tickets in the names of the `projectFiles` and in the old overview. Each ticket has its `summary`, its Jira `status`, `done` and `blocked`. It also has the IDs of the open tickets in `blockedBy` and `blocks`. Use these facts in all sections.
@@ -104,14 +104,6 @@ Total open tasks: N
     - [ ] The next action.
     - [ ] The action after that.
 
-## Optional Work
-
-Open work that no PR, ticket or branch covers: uncommitted changes, unpushed commits, plan files that are not yet mentioned and handover files, and follow-ups in the memory.
-
-- [ ] Short title of the topic
-- [ ] Solve the open findings of [review.md]
-    - [ ] The next action for the first finding that still holds.
-
 ## Cleanup Work
 
 - [ ] Check status: [PROJ-789] Short title of the topic
@@ -128,6 +120,14 @@ Open work that no PR, ticket or branch covers: uncommitted changes, unpushed com
 ### Remote
 
 - [ ] Delete `origin/feature/done`, because `origin/dev` has all its commits.
+
+## Optional Work
+
+Open work that no PR, ticket or branch covers: uncommitted changes, unpushed commits, plan files that are not yet mentioned and handover files, and follow-ups in the memory.
+
+- [ ] Short title of the topic
+- [ ] Solve the open findings of [review.md]
+    - [ ] The next action for the first finding that still holds.
 ```
 
 Rules:

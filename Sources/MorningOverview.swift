@@ -575,8 +575,10 @@ enum MorningOverview {
 		return line[box] + (count > 0 ? String(repeating: "🔥", count: count) + " " : "") + title
 	}
 
-	/// The section that Claude writes and the app moves below »My Notes«.
+	/// The section that Claude writes and the app moves directly above ``optionalSection``.
 	static let cleanupSection = "Cleanup Work"
+	/// The last section of Claude, except for ``cleanupSection``.
+	static let optionalSection = "Optional Work"
 
 	/// The overview without the ticked tasks of »Cleanup Work«, and without a `###` subheading with no task left. A section
 	/// with no task left gets »Nothing open.«.
@@ -596,8 +598,8 @@ enum MorningOverview {
 		return parts.joined(separator: "\n## ")
 	}
 
-	/// The overview with the kept sections of `old` above its first section, and »Cleanup Work« below »My Notes«. »My Notes«
-	/// loses only its ticked tasks without an open sub-item. The tasks in »Daily« lose their tick on a new day. A section that `old` does not have starts empty.
+	/// The overview with the kept sections of `old` above its first section, and »Cleanup Work« directly above »Optional
+	/// Work«, or at the end without it. »My Notes« loses only its ticked tasks without an open sub-item. The tasks in »Daily« lose their tick on a new day. A section that `old` does not have starts empty.
 	/// - Parameter belowNotes: A section of the app that comes right below »My Notes«, with an empty line at its end.
 	/// - Parameter dailyTasks: The tasks that »Daily« always has. A missing one comes back as an open task at the end. On a
 	///   new day, one that was open gets one more 🔥, and one that was ticked loses each 🔥.
@@ -606,9 +608,9 @@ enum MorningOverview {
 		timeTasks: ((String) -> String)? = nil, in overview: String) -> String {
 		let oldSections = sections(in: old)
 		var parts = overview.components(separatedBy: "\n## ")
-		var cleanup = ""
 		if let index = index(ofSection: cleanupSection, in: parts) {
-			cleanup = "## " + parts.remove(at: index).trimmingCharacters(in: .newlines) + "\n\n"
+			let cleanup = parts.remove(at: index).trimmingCharacters(in: .newlines) + "\n"
+			parts.insert(cleanup, at: self.index(ofSection: optionalSection, in: parts) ?? parts.count)
 		}
 		let overview = parts.joined(separator: "\n## ")
 		let kept = keptSections.map { title in
@@ -631,7 +633,7 @@ enum MorningOverview {
 				if !missing.isEmpty, !lines.contains(where: isTask) { text += "\n" }
 				text += missing.map { "\n- [ ] \($0)" }.joined()
 			}
-			return text + "\n\n" + (title == "My Notes" ? belowNotes + cleanup : "")
+			return text + "\n\n" + (title == "My Notes" ? belowNotes : "")
 		}.joined()
 		guard let section = overview.range(of: "\n## ") else { return overview + "\n" + kept }
 		return overview.replacingCharacters(in: section, with: "\n" + kept + "## ")

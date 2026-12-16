@@ -66,8 +66,9 @@ project folder is `~/S/plano`. In the same place, »Plans Folder« and »Reviews
 reports of the project. The run reads only the `.md` files directly in these two folders, not the files in subfolders.
 If a field is empty, the run reads no files of that type. A relative path starts at the project folder. The plans of
 Claude Code in `~/.claude/plans` are always included. The file is a short list of open tasks in
-six sections: the open PRs of others, my open PRs, draft PRs, the tickets of the sprint, open branches and other
-work. »Open branches« lists only the local branches that no listed PR or ticket covers. In each section, the easiest
+seven sections: the open PRs of others, my open PRs, draft PRs, the tickets of the sprint, open branches, cleanup work
+and other work. »Cleanup Work« comes directly above »Optional Work«, so the file lists the topics in the order to work on
+them. »Open branches« lists only the local branches that no listed PR or ticket covers. In each section, the easiest
 tasks come first. Each task has a title line with the links of the PR and the ticket and a short title. Below it,
 each next action is a sub-item with a checkbox. A sub-item without a checkbox is no task and gets no ID. If the folder is the root of a git repository, the app adds the dated files to `.git/info/exclude`, so git never stages them.
 

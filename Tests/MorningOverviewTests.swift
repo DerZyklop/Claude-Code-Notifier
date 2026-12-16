@@ -949,12 +949,19 @@ extension ReportFixture {
 		#expect(MorningOverview.numbered("## 2 × My Notes\n\n- [ ] Note\n") == "## 2 × My Notes\n\n- [ ] Note\n")
 	}
 
-	@Test func cleanupWorkComesBelowMyNotes() {
+	@Test func cleanupWorkComesDirectlyAboveOptionalWork() {
 		let old = "# Morning overview\n\n## My Notes\n\nNote\n\n## Daily\n\n- [ ] Mail\n"
-		let overview = "# Morning overview\n\n## 0 × My Open PRs\n\nNothing open.\n\n## 1 × Cleanup Work\n\n- [ ] `C1` Delete\n\n## 0 × Optional Work\n"
+		let overview = "# Morning overview\n\n## 0 × My Open PRs\n\nNothing open.\n\n## 1 × Optional Work\n\n- [ ] `O1` Work\n\n"
+			+ "## 1 × Cleanup Work\n\n- [ ] `C1` Delete\n"
 		#expect(MorningOverview.withKeptSections(from: old, keepingTicks: true, in: overview)
-			== "# Morning overview\n\n## My Notes\n\nNote\n\n## 1 × Cleanup Work\n\n- [ ] `C1` Delete\n\n## Daily\n\n- [ ] Mail\n\n"
-			+ "## 0 × My Open PRs\n\nNothing open.\n\n## 0 × Optional Work\n")
+			== "# Morning overview\n\n## My Notes\n\nNote\n\n## Daily\n\n- [ ] Mail\n\n## 0 × My Open PRs\n\nNothing open.\n\n"
+			+ "## 1 × Cleanup Work\n\n- [ ] `C1` Delete\n\n## 1 × Optional Work\n\n- [ ] `O1` Work\n")
+	}
+
+	@Test func cleanupWorkComesLastWithoutOptionalWork() {
+		let overview = "# Morning overview\n\n## 1 × Cleanup Work\n\n- [ ] `C1` Delete\n\n## 0 × My Open PRs\n\nNothing open.\n"
+		#expect(MorningOverview.withKeptSections(from: "", keepingTicks: true, in: overview)
+			== "# Morning overview\n\n## My Notes\n\n## Daily\n\n## 0 × My Open PRs\n\nNothing open.\n\n## 1 × Cleanup Work\n\n- [ ] `C1` Delete\n")
 	}
 
 	@Test func myNotesLoseOnlyTheirDoneTasksWithoutSubItems() {
